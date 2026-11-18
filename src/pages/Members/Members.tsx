@@ -724,7 +724,7 @@ function ProfileModal({
 				setBadgesByMonth(data.byMonth || {});
 			}
 		} catch (e) {
-			console.error("Błąd pobierania odznak:", e);
+			logger.error("Błąd pobierania odznak:", e);
 		} finally {
 			setLoadingBadges(false);
 		}
@@ -811,7 +811,7 @@ function ProfileModal({
 				setVerifiedSkills(data.skills || []);
 			}
 		} catch (e) {
-			console.error("Błąd pobierania umiejętności:", e);
+			logger.error("Błąd pobierania umiejętności:", e);
 		} finally {
 			setLoadingVerifiedSkills(false);
 		}
@@ -892,7 +892,7 @@ function ProfileModal({
 				setChangeHistory(data.history || []);
 			}
 		} catch (e) {
-			console.error("Błąd pobierania historii:", e);
+			logger.error("Błąd pobierania historii:", e);
 		} finally {
 			setLoadingHistory(false);
 		}
@@ -2663,10 +2663,10 @@ export default function Members({ title }: { title?: string }) {
 				setContributionStats(data);
 				setMembers((prev) => [...prev]);
 			} else {
-				console.error(" [fetch] Błąd:", response.status);
+				logger.error(" [fetch] Błąd:", response.status);
 			}
 		} catch (error) {
-			console.error(" [fetch] Błąd:", error);
+			logger.error(" [fetch] Błąd:", error);
 		} finally {
 			setLoadingContributions(false);
 		}
@@ -2687,7 +2687,7 @@ export default function Members({ title }: { title?: string }) {
 				setAllContributions(data.contributions || {});
 			}
 		} catch (error) {
-			console.error(" Błąd pobierania składek dla wszystkich:", error);
+			logger.error(" Błąd pobierania składek dla wszystkich:", error);
 		} finally {
 			setLoadingAllContributions(false);
 		}

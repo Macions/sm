@@ -2,6 +2,7 @@
 import { X, Save } from "lucide-react";
 import toast from "react-hot-toast";
 import type { Grant } from "./GrantCard";
+import { logger } from "@/utils/logger";
 import styles from "./Grants.module.css";
 
 interface TeamMember {
@@ -95,7 +96,7 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 					setMembers(data.members || []);
 				}
 			} catch (e) {
-				console.error(e);
+				logger.error(e);
 			}
 		};
 		fetchMembers();

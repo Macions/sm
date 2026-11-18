@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { toast } from "react-hot-toast";
 import styles from "./Calendar.module.css";
+import { logger } from "@/utils/logger";
 import {
 	ChevronLeft,
 	ChevronRight,

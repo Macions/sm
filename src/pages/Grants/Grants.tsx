@@ -6,6 +6,7 @@ import { GrantCard, type Grant } from "./GrantCard";
 import { GrantModal } from "./GrantModal";
 import { GrantTeamSection } from "./GrantTeamSection";
 import { GrantDetailModal } from "./GrantDetailModal";
+import { logger } from "@/utils/logger";
 import { RecruitmentModal } from "./RecruitmentModal";
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -50,7 +51,7 @@ export default function Grants() {
 			setGrants(data.grants || []);
 			setCanManage(data.canManage || false);
 		} catch (err) {
-			console.error(err);
+			logger.error(err);
 			toast.error("Nie udało się pobrać grantów");
 		} finally {
 			setLoading(false);

@@ -12,17 +12,18 @@ import "@fontsource/ubuntu";
 import "@fontsource/ubuntu/300.css";
 import "@fontsource/ubuntu/500.css";
 import "@fontsource/ubuntu/700.css";
+import { logger } from "./utils/logger";
 
 const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
 if (!clientId) {
-	console.error(" BRAKUJE VITE_GOOGLE_CLIENT_ID w env!");
+	logger.error(" BRAKUJE VITE_GOOGLE_CLIENT_ID w env!");
 }
 
 createRoot(document.getElementById("root")!).render(
 	<GoogleOAuthProvider
 		clientId={clientId}
-		onScriptLoadError={() => console.error(" Google script error")}
+		onScriptLoadError={() => logger.error(" Google script error")}
 	>
 		<AuthProvider>
 			<UserProvider>

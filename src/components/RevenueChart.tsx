@@ -11,6 +11,7 @@ import {
 	Line,
 	Cell,
 } from "recharts";
+import { logger } from "@/utils/logger";
 import toast from "react-hot-toast";
 
 interface RevenueChartProps {
@@ -175,13 +176,13 @@ export function RevenueChart({
 
 					categoriesData = categoriesResult.data;
 				} else {
-					console.warn(
+					logger.warn(
 						"[RevenueChart] Nie udało się pobrać kategorii:",
 						categoriesResponse.status,
 					);
 				}
 			} catch (err) {
-				console.warn("[RevenueChart] Błąd pobierania kategorii:", err);
+				logger.warn("[RevenueChart] Błąd pobierania kategorii:", err);
 			}
 
 			if (result.success && result.data && result.data.months) {
@@ -209,7 +210,7 @@ export function RevenueChart({
 				setData(mappedData);
 			}
 		} catch (error) {
-			console.error("[RevenueChart] Błąd:", error);
+			logger.error("[RevenueChart] Błąd:", error);
 			setError(
 				error instanceof Error ? error.message : "Błąd pobierania danych",
 			);

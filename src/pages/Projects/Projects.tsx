@@ -1290,7 +1290,7 @@ export default function Projects() {
 					setTasks(mappedTasks);
 				}
 			} catch (error) {
-				console.error("Błąd pobierania zadań:", error);
+				logger.error("Błąd pobierania zadań:", error);
 			}
 		};
 		fetchTasks();
@@ -1299,7 +1299,7 @@ export default function Projects() {
 	const refreshAllData = useCallback(async () => {
 		const token = localStorage.getItem("accessToken");
 		if (!token) {
-			console.warn(" [REFRESH] Brak tokenu");
+			logger.warn(" [REFRESH] Brak tokenu");
 			return;
 		}
 
@@ -1407,7 +1407,7 @@ export default function Projects() {
 				setProjects(mappedProjects);
 			}
 		} catch (error) {
-			console.error(" [REFRESH] Błąd odświeżania:", error);
+			logger.error(" [REFRESH] Błąd odświeżania:", error);
 		}
 	}, []);
 

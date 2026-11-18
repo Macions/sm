@@ -9,6 +9,7 @@ import {
 	ResponsiveContainer,
 	Cell,
 } from "recharts";
+import { logger } from "@/utils/logger";
 import toast from "react-hot-toast";
 
 interface MeetingsChartProps {
@@ -130,7 +131,7 @@ export function MeetingsChart({
 
 			setData(mappedData);
 		} catch (error) {
-			console.error("[MeetingsChart] Błąd:", error);
+			logger.error("[MeetingsChart] Błąd:", error);
 			setError(
 				error instanceof Error ? error.message : "Błąd pobierania danych",
 			);

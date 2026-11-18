@@ -3668,7 +3668,7 @@ export default function SocialMedia({ title }: { title?: string }) {
 				setOnboardingContacts(data);
 			} else {
 				const error = await response.json();
-				console.error(" [onboarding] Błąd:", error);
+				logger.error(" [onboarding] Błąd:", error);
 			}
 		} catch (error) {
 			logger.error(" Błąd pobierania kontaktów onboardingu:", error);

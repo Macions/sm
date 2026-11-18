@@ -3376,7 +3376,7 @@ export default function Vacancies({ title }: { title?: string }) {
 					statuses[vacancy.id] = data.hasApplied;
 				}
 			} catch (error) {
-				console.error("Błąd sprawdzania:", error);
+				logger.error("Błąd sprawdzania:", error);
 				statuses[vacancy.id] = false;
 			}
 		}

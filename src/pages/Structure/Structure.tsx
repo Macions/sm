@@ -478,7 +478,7 @@ function TextView({ structureData }: { structureData: Node }) {
 				}
 			})
 			.catch((err) => {
-				console.error("Błąd kopiowania:", err);
+				logger.error("Błąd kopiowania:", err);
 				alert("Nie udało się skopiować");
 			});
 	};

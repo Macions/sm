@@ -1,5 +1,5 @@
 import axios from "axios";
-
+import { logger } from "@/utils/logger";
 const API_URL = "/api";
 const api = axios.create({
 	baseURL: API_URL,
@@ -273,7 +273,7 @@ window.fetch = function (...args) {
 					}
 				}
 			} catch (e) {
-				console.error("Refresh failed:", e);
+				logger.error("Refresh failed:", e);
 			}
 
 			handleLogout();

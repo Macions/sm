@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Lightbulb, Plus, CheckCircle2, Clock3, XCircle } from "lucide-react";
 import toast from "react-hot-toast";
 import styles from "./Ideas.module.css";
+import { logger } from "@/utils/logger";
 import { IdeaCard } from "./IdeaCard";
 import { ConfirmModal } from "./ConfirmModal";
 import { IdeaModal } from "./IdeaModal";
@@ -78,7 +79,7 @@ export default function Ideas() {
 			setIdeas(data.ideas || []);
 			setCanManage(data.canManage || false);
 		} catch (err) {
-			console.error(err);
+			logger.error(err);
 			toast.error("Nie udało się pobrać pomysłów");
 		} finally {
 			setLoading(false);
@@ -120,9 +121,7 @@ export default function Ideas() {
 			toast.success("Pomysł usunięty");
 			await fetchIdeas();
 		} catch (err) {
-			toast.error(
-				err instanceof Error ? err.message : "Nie udało się usunąć",
-			);
+			toast.error(err instanceof Error ? err.message : "Nie udało się usunąć");
 		} finally {
 			setConfirmBusy(false);
 		}
@@ -200,10 +199,7 @@ export default function Ideas() {
 					</p>
 				</div>
 
-				<button
-					className={styles.addBtn}
-					onClick={() => setIsCreateOpen(true)}
-				>
+				<button className={styles.addBtn} onClick={() => setIsCreateOpen(true)}>
 					<Plus size={16} />
 					Dodaj pomysł
 				</button>

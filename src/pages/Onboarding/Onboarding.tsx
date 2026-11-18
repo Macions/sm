@@ -266,7 +266,7 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 				} else {
 				}
 			} catch (error) {
-				console.error(" Błąd pobierania filarów:", error);
+				logger.error(" Błąd pobierania filarów:", error);
 			}
 		};
 
@@ -314,7 +314,7 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 					}
 				}
 			} catch (error) {
-				console.error(" [DEBUG] Błąd pobierania filarów użytkownika:", error);
+				logger.error(" [DEBUG] Błąd pobierania filarów użytkownika:", error);
 			}
 		};
 
@@ -359,7 +359,7 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 					handleInputChange("phone", formattedPhone);
 				}
 			} catch (e) {
-				console.error(" Błąd parsowania user data:", e);
+				logger.error(" Błąd parsowania user data:", e);
 			}
 		} else {
 		}
@@ -474,7 +474,7 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 						}
 					}
 				} catch (error) {
-					console.error(" [DEBUG] Błąd pobierania profilu:", error);
+					logger.error(" [DEBUG] Błąd pobierania profilu:", error);
 				}
 			}
 		};
@@ -625,7 +625,7 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 			}
 
 			if (!profileResponse.ok) {
-				console.warn(
+				logger.warn(
 					" [DEBUG] Nie udało się zaktualizować profilu:",
 					profileResult,
 				);
@@ -648,7 +648,7 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 					user.province = formData.province;
 					localStorage.setItem("user", JSON.stringify(user));
 				} catch (e) {
-					console.warn(
+					logger.warn(
 						" [DEBUG] Nie udało się zaktualizować user w localStorage",
 					);
 				}

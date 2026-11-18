@@ -306,7 +306,7 @@ export default function Dashboard() {
 				setBirthdays(data);
 			} catch (err) {
 				if (err instanceof Error && err.name === "AbortError") return;
-				console.error(" [Dashboard] Błąd pobierania urodzin:", err);
+				logger.error(" [Dashboard] Błąd pobierania urodzin:", err);
 			} finally {
 				setLoadingBirthdays(false);
 			}
@@ -330,7 +330,7 @@ export default function Dashboard() {
 				setStats(data);
 			} catch (err) {
 				if (err instanceof Error && err.name === "AbortError") return;
-				console.error(" [Dashboard] Błąd statystyk:", err);
+				logger.error(" [Dashboard] Błąd statystyk:", err);
 				setError("Nie udało się pobrać statystyk");
 			} finally {
 				setLoadingStats(false);
@@ -356,7 +356,7 @@ export default function Dashboard() {
 				setContributionStats(data);
 			} catch (err) {
 				if (err instanceof Error && err.name === "AbortError") return;
-				console.error(" [Dashboard] Błąd składek:", err);
+				logger.error(" [Dashboard] Błąd składek:", err);
 			} finally {
 				setLoadingContributions(false);
 			}
@@ -381,7 +381,7 @@ export default function Dashboard() {
 				setNotifications(data);
 			} catch (err) {
 				if (err instanceof Error && err.name === "AbortError") return;
-				console.error(" [Dashboard] Błąd powiadomień:", err);
+				logger.error(" [Dashboard] Błąd powiadomień:", err);
 				setError("Nie udało się pobrać powiadomień");
 			} finally {
 				setLoadingNotifs(false);
@@ -405,7 +405,7 @@ export default function Dashboard() {
 				setRecentBadges(data.badges || []);
 			} catch (err) {
 				if (err instanceof Error && err.name === "AbortError") return;
-				console.error(" [Dashboard] Błąd wyróżnień:", err);
+				logger.error(" [Dashboard] Błąd wyróżnień:", err);
 			} finally {
 				setLoadingBadges(false);
 			}

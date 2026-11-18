@@ -126,7 +126,7 @@ const downloadFile = async (url: string, fileName: string) => {
 		});
 
 		if (!response.ok) {
-			console.error(" Błąd pobierania:", response.status, response.statusText);
+			logger.error(" Błąd pobierania:", response.status, response.statusText);
 			throw new Error(`Błąd pobierania: ${response.status}`);
 		}
 
@@ -146,7 +146,7 @@ const downloadFile = async (url: string, fileName: string) => {
 
 		toast.success("Plik pobrany pomyślnie!");
 	} catch (error) {
-		console.error(" Błąd pobierania:", error);
+		logger.error(" Błąd pobierania:", error);
 		toast.error("Nie udało się pobrać pliku");
 	}
 };

@@ -140,7 +140,7 @@ const POLISH_PROVINCES = [
 	"Świętokrzyskie",
 	"Warmińsko-mazurskie",
 	"Wielkopolskie",
-	"Zachodniopomorskie"
+	"Zachodniopomorskie",
 ];
 
 const DEVELOPMENT_AREA_LABELS: Record<DevelopmentArea, string> = {
@@ -183,7 +183,6 @@ export default function Profile({
 	const [contributionStats, setContributionStats] = useState<any>(null);
 	const [contributionHistory, setContributionHistory] = useState<any[]>([]);
 
-
 	const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
 	const [newSkillName, setNewSkillName] = useState("");
 	const [isAddingSkill, setIsAddingSkill] = useState(false);
@@ -203,7 +202,7 @@ export default function Profile({
 			let targetUserId = userId;
 			if (!targetUserId) {
 				const profileRes = await fetch("/api/profile", {
-					headers: { Authorization: `Bearer ${token}` }
+					headers: { Authorization: `Bearer ${token}` },
 				});
 				if (profileRes.ok) {
 					const profile = await profileRes.json();
@@ -212,7 +211,7 @@ export default function Profile({
 			}
 
 			if (!targetUserId) {
-				console.warn("Brak ID użytkownika");
+				logger.warn("Brak ID użytkownika");
 				setLoadingTasks(false);
 				return;
 			}
@@ -230,10 +229,10 @@ export default function Profile({
 				const data = await response.json();
 				setCompletedTasks(data.tasks || []);
 			} else {
-				console.error("Błąd pobierania zadań:", response.status);
+				logger.error("Błąd pobierania zadań:", response.status);
 			}
 		} catch (error) {
-			console.error("Błąd:", error);
+			logger.error("Błąd:", error);
 		} finally {
 			setLoadingTasks(false);
 		}
@@ -274,7 +273,7 @@ export default function Profile({
 			let targetUserId = userId;
 			if (!targetUserId) {
 				const profileRes = await fetch("/api/profile", {
-					headers: { Authorization: `Bearer ${token}` }
+					headers: { Authorization: `Bearer ${token}` },
 				});
 				if (profileRes.ok) {
 					const profile = await profileRes.json();
@@ -297,7 +296,16 @@ export default function Profile({
 				const data = await response.json();
 
 				if (data.history) {
-					const groupedMap = new Map<string, { month: number; year: number; amount: number; status: string; months: number[] }>();
+					const groupedMap = new Map<
+						string,
+						{
+							month: number;
+							year: number;
+							amount: number;
+							status: string;
+							months: number[];
+						}
+					>();
 
 					data.history.forEach((item: any) => {
 						const key = `${item.month}-${item.year}`;
@@ -316,16 +324,17 @@ export default function Profile({
 								year: item.year,
 								amount: amount,
 								status: isPaid ? "PAID" : "PENDING",
-								months: [item.month]
+								months: [item.month],
 							});
 						}
 					});
 
-					const groupedHistory = Array.from(groupedMap.values())
-						.sort((a, b) => {
+					const groupedHistory = Array.from(groupedMap.values()).sort(
+						(a, b) => {
 							if (a.year !== b.year) return b.year - a.year;
 							return b.month - a.month;
-						});
+						},
+					);
 
 					setContributionHistory(groupedHistory);
 
@@ -339,10 +348,12 @@ export default function Profile({
 					const currentYear = currentDate.getFullYear();
 
 					const currentMonthData = groupedHistory.find(
-						(item: any) => item.month === currentMonth && item.year === currentYear
+						(item: any) =>
+							item.month === currentMonth && item.year === currentYear,
 					);
 
-					const isOverdue = !currentMonthData || currentMonthData.status !== "PAID";
+					const isOverdue =
+						!currentMonthData || currentMonthData.status !== "PAID";
 
 					setContributionStats({
 						currentMonth: currentMonthData || {
@@ -350,20 +361,20 @@ export default function Profile({
 							year: currentYear,
 							amount: 0,
 							status: "PENDING",
-							months: [currentMonth]
+							months: [currentMonth],
 						},
 						summary: {
 							totalPaid: totalPaid,
 							totalContributions: groupedHistory.length,
-							overdueMonths: isOverdue ? 1 : 0
-						}
+							overdueMonths: isOverdue ? 1 : 0,
+						},
 					});
 				}
 			} else {
-				console.error("Błąd:", response.status);
+				logger.error("Błąd:", response.status);
 			}
 		} catch (error) {
-			console.error("Błąd:", error);
+			logger.error("Błąd:", error);
 		} finally {
 			setLoadingContributions(false);
 		}
@@ -560,8 +571,18 @@ export default function Profile({
 
 	const getMonthName = (monthNumber: number): string => {
 		const months = [
-			"Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec",
-			"Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"
+			"Styczeń",
+			"Luty",
+			"Marzec",
+			"Kwiecień",
+			"Maj",
+			"Czerwiec",
+			"Lipiec",
+			"Sierpień",
+			"Wrzesień",
+			"Październik",
+			"Listopad",
+			"Grudzień",
 		];
 		return months[monthNumber - 1] || "Nieznany";
 	};
@@ -645,7 +666,7 @@ export default function Profile({
 							<div className={styles.profileCard__avatar}>
 								{displayUser.avatar ||
 									(displayUser.firstName?.[0] || "") +
-									(displayUser.lastName?.[0] || "")}
+										(displayUser.lastName?.[0] || "")}
 							</div>
 							<div className={styles.profileCard__userInfo}>
 								<h2 className={styles.profileCard__name}>
@@ -707,7 +728,6 @@ export default function Profile({
 				</div>
 
 				<div className={styles.sections}>
-
 					{selectedTab === "profile" && (
 						<>
 							<div className={styles.section}>
@@ -772,7 +792,9 @@ export default function Profile({
 											<select
 												className={styles.section__select}
 												value={editData.province || user.province || ""}
-												onChange={(e) => handleInputChange("province", e.target.value)}
+												onChange={(e) =>
+													handleInputChange("province", e.target.value)
+												}
 											>
 												<option value="">Wybierz województwo</option>
 												{POLISH_PROVINCES.map((province) => (
@@ -808,7 +830,9 @@ export default function Profile({
 									</div>
 
 									<div className={styles.section__item}>
-										<span className={styles.section__label}>Data dołączenia</span>
+										<span className={styles.section__label}>
+											Data dołączenia
+										</span>
 										<span className={styles.section__value}>
 											{formatDate(displayUser.joinDate)}
 										</span>
@@ -823,7 +847,9 @@ export default function Profile({
 								</h3>
 
 								<div className={styles.section__field}>
-									<label className={styles.section__label}>Obszary rozwoju</label>
+									<label className={styles.section__label}>
+										Obszary rozwoju
+									</label>
 									<div className={styles.section__areas}>
 										{Object.entries(DEVELOPMENT_AREA_LABELS).map(
 											([key, label]) => {
@@ -883,17 +909,27 @@ export default function Profile({
 								</div>
 
 								{isSkillModalOpen && (
-									<div className={styles.modalOverlay} onClick={handleCloseSkillModal}>
-										<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+									<div
+										className={styles.modalOverlay}
+										onClick={handleCloseSkillModal}
+									>
+										<div
+											className={styles.modal}
+											onClick={(e) => e.stopPropagation()}
+										>
 											<div className={styles.modalHeader}>
 												<h3 className={styles.modalTitle}>Dodaj umiejętność</h3>
-												<button className={styles.modalClose} onClick={handleCloseSkillModal}>
+												<button
+													className={styles.modalClose}
+													onClick={handleCloseSkillModal}
+												>
 													<X size={20} />
 												</button>
 											</div>
 											<div className={styles.modalBody}>
 												<p className={styles.modalDescription}>
-													Wpisz nazwę umiejętności, którą chcesz dodać do swojego profilu.
+													Wpisz nazwę umiejętności, którą chcesz dodać do
+													swojego profilu.
 												</p>
 												<input
 													type="text"
@@ -973,15 +1009,17 @@ export default function Profile({
 										{displayUser.leave?.history.map((leave) => (
 											<div key={leave.id} className={styles.section__leaveItem}>
 												<span>
-													{formatDate(leave.startDate)} - {formatDate(leave.endDate)}
+													{formatDate(leave.startDate)} -{" "}
+													{formatDate(leave.endDate)}
 												</span>
 												<span
-													className={`${styles.section__leaveStatus} ${leave.status === "approved"
-														? styles.leaveApproved
-														: leave.status === "pending"
-															? styles.leavePending
-															: styles.leaveRejected
-														}`}
+													className={`${styles.section__leaveStatus} ${
+														leave.status === "approved"
+															? styles.leaveApproved
+															: leave.status === "pending"
+																? styles.leavePending
+																: styles.leaveRejected
+													}`}
 												>
 													{leave.status === "approved"
 														? "Zatwierdzony"
@@ -1004,7 +1042,6 @@ export default function Profile({
 						</>
 					)}
 
-
 					{selectedTab === "activity" && (
 						<>
 							<div className={styles.section}>
@@ -1012,10 +1049,20 @@ export default function Profile({
 									<TrendingUp size={20} />
 									Ukończone zadania
 									{loadingTasks && (
-										<span className={styles.loadingSpinner} style={{ width: 20, height: 20, marginLeft: 8 }} />
+										<span
+											className={styles.loadingSpinner}
+											style={{ width: 20, height: 20, marginLeft: 8 }}
+										/>
 									)}
 									{!loadingTasks && completedTasks.length > 0 && (
-										<span style={{ fontSize: "14px", fontWeight: "normal", color: "#6b7280", marginLeft: "8px" }}>
+										<span
+											style={{
+												fontSize: "14px",
+												fontWeight: "normal",
+												color: "#6b7280",
+												marginLeft: "8px",
+											}}
+										>
 											({completedTasks.length})
 										</span>
 									)}
@@ -1024,37 +1071,57 @@ export default function Profile({
 								{!loadingTasks && completedTasks.length > 0 && (
 									<div className={styles.statsRow}>
 										<div className={styles.statBox}>
-											<span className={styles.statValue}>{completedTasks.length}</span>
+											<span className={styles.statValue}>
+												{completedTasks.length}
+											</span>
 											<span className={styles.statLabel}>Ukończone</span>
 										</div>
 										<div className={styles.statBox}>
 											<span className={styles.statValue}>
-												{completedTasks.filter((t: any) => t.rating && t.rating > 0).length}
+												{
+													completedTasks.filter(
+														(t: any) => t.rating && t.rating > 0,
+													).length
+												}
 											</span>
 											<span className={styles.statLabel}>Ocenione</span>
 										</div>
 										<div className={styles.statBox}>
 											<span className={styles.statValue}>
 												{completedTasks.length > 0
-													? (completedTasks.reduce((sum: number, t: any) => sum + (t.rating || 0), 0) / completedTasks.length).toFixed(1)
+													? (
+															completedTasks.reduce(
+																(sum: number, t: any) => sum + (t.rating || 0),
+																0,
+															) / completedTasks.length
+														).toFixed(1)
 													: "—"}
 											</span>
 											<span className={styles.statLabel}>Średnia ocena</span>
 										</div>
 										<div className={styles.statBox}>
-											<span className={styles.statValue} style={{ color: "#10b981" }}>
+											<span
+												className={styles.statValue}
+												style={{ color: "#10b981" }}
+											>
 												{completedTasks.filter((t: any) => t.isEarly).length}
 											</span>
 											<span className={styles.statLabel}>Przed czasem</span>
 										</div>
 										<div className={styles.statBox}>
-											<span className={styles.statValue} style={{ color: "#f59e0b" }}>
+											<span
+												className={styles.statValue}
+												style={{ color: "#f59e0b" }}
+											>
 												{completedTasks.filter((t: any) => t.isOnTime).length}
 											</span>
 											<span className={styles.statLabel}>Na czas</span>
 										</div>
 										<div className={styles.statBox}>
-											<span className={styles.statValue} style={{ color: "#ef4444" }}>
+											<span
+												className={styles.statValue}
+												style={{ color: "#ef4444" }}
+											>
 												{completedTasks.filter((t: any) => t.isLate).length}
 											</span>
 											<span className={styles.statLabel}>Po terminie</span>
@@ -1065,83 +1132,118 @@ export default function Profile({
 								{loadingTasks ? (
 									<div className={styles.emptyState}>Ładowanie zadań...</div>
 								) : completedTasks.length === 0 ? (
-									<div className={styles.emptyState}>Brak ukończonych zadań</div>
+									<div className={styles.emptyState}>
+										Brak ukończonych zadań
+									</div>
 								) : (
 									<div className={styles.tasksList}>
-										{completedTasks.slice(0, 20).map((task: any, index: number) => {
-											const getTimelineLabel = () => {
-												if (task.isEarly) return { label: "Przed czasem", color: "#10b981" };
-												if (task.isOnTime) return { label: "Na czas", color: "#f59e0b" };
-												if (task.isLate) return { label: "Po terminie", color: "#ef4444" };
-												return { label: "Brak terminu", color: "#6b7280" };
-											};
-											const timeline = getTimelineLabel();
-
-											const getPriorityLabel = (priority: string) => {
-												const map: Record<string, { label: string; color: string }> = {
-													urgent: { label: "Krytyczny", color: "#ef4444" },
-													high: { label: "Wysoki", color: "#f59e0b" },
-													medium: { label: "Średni", color: "#3b82f6" },
-													low: { label: "Niski", color: "#6b7280" },
+										{completedTasks
+											.slice(0, 20)
+											.map((task: any, index: number) => {
+												const getTimelineLabel = () => {
+													if (task.isEarly)
+														return { label: "Przed czasem", color: "#10b981" };
+													if (task.isOnTime)
+														return { label: "Na czas", color: "#f59e0b" };
+													if (task.isLate)
+														return { label: "Po terminie", color: "#ef4444" };
+													return { label: "Brak terminu", color: "#6b7280" };
 												};
-												return map[priority] || map.medium;
-											};
-											const priority = getPriorityLabel(task.priority);
+												const timeline = getTimelineLabel();
 
-											return (
-												<div
-													key={task.id || index}
-													className={`${styles.taskCard} ${task.isLate ? styles.taskCardLate : styles.taskCardDone}`}
-												>
-													<div className={styles.taskCardHeader}>
-														<div className={styles.taskCardInfo}>
-															<span className={styles.taskCardTitle}>
-																{task.title || "Bez tytułu"}
-															</span>
-															<div className={styles.taskCardTags}>
-																{task.projectName && (
-																	<span className={styles.taskCardTag}>
-																		{task.projectName}
-																	</span>
-																)}
-																{task.pillar && (
-																	<span className={styles.taskCardTag}>
-																		{task.pillar}
-																	</span>
-																)}
-																<span className={styles.taskCardTag} style={{ color: priority.color }}>
-																	{priority.label}
+												const getPriorityLabel = (priority: string) => {
+													const map: Record<
+														string,
+														{ label: string; color: string }
+													> = {
+														urgent: { label: "Krytyczny", color: "#ef4444" },
+														high: { label: "Wysoki", color: "#f59e0b" },
+														medium: { label: "Średni", color: "#3b82f6" },
+														low: { label: "Niski", color: "#6b7280" },
+													};
+													return map[priority] || map.medium;
+												};
+												const priority = getPriorityLabel(task.priority);
+
+												return (
+													<div
+														key={task.id || index}
+														className={`${styles.taskCard} ${task.isLate ? styles.taskCardLate : styles.taskCardDone}`}
+													>
+														<div className={styles.taskCardHeader}>
+															<div className={styles.taskCardInfo}>
+																<span className={styles.taskCardTitle}>
+																	{task.title || "Bez tytułu"}
 																</span>
+																<div className={styles.taskCardTags}>
+																	{task.projectName && (
+																		<span className={styles.taskCardTag}>
+																			{task.projectName}
+																		</span>
+																	)}
+																	{task.pillar && (
+																		<span className={styles.taskCardTag}>
+																			{task.pillar}
+																		</span>
+																	)}
+																	<span
+																		className={styles.taskCardTag}
+																		style={{ color: priority.color }}
+																	>
+																		{priority.label}
+																	</span>
+																</div>
+															</div>
+															<div className={styles.taskCardRating}>
+																{task.rating && task.rating > 0 && (
+																	<span className={styles.ratingStars}>
+																		{"⭐".repeat(Math.min(task.rating, 5))}
+																	</span>
+																)}
 															</div>
 														</div>
-														<div className={styles.taskCardRating}>
-															{task.rating && task.rating > 0 && (
-																<span className={styles.ratingStars}>
-																	{'⭐'.repeat(Math.min(task.rating, 5))}
+
+														<div className={styles.taskCardDetails}>
+															<span>
+																Utworzono:{" "}
+																{new Date(task.createdAt).toLocaleDateString(
+																	"pl-PL",
+																)}
+															</span>
+															{task.dueDate && (
+																<span>
+																	Termin:{" "}
+																	{new Date(task.dueDate).toLocaleDateString(
+																		"pl-PL",
+																	)}
 																</span>
 															)}
+															<span>
+																Ukończono:{" "}
+																{new Date(task.completedAt).toLocaleDateString(
+																	"pl-PL",
+																)}
+															</span>
+															<span>Czas: {task.daysToComplete} dni</span>
+															<span
+																style={{
+																	color: timeline.color,
+																	fontWeight: 500,
+																}}
+															>
+																{timeline.label}
+																{task.daysDiff !== 0 &&
+																	task.dueDate &&
+																	(task.isEarly
+																		? ` (${Math.abs(task.daysDiff)} dni wcześniej)`
+																		: task.isLate
+																			? ` (${Math.abs(task.daysDiff)} dni później)`
+																			: "")}
+															</span>
 														</div>
 													</div>
-
-													<div className={styles.taskCardDetails}>
-														<span>Utworzono: {new Date(task.createdAt).toLocaleDateString("pl-PL")}</span>
-														{task.dueDate && (
-															<span>Termin: {new Date(task.dueDate).toLocaleDateString("pl-PL")}</span>
-														)}
-														<span>Ukończono: {new Date(task.completedAt).toLocaleDateString("pl-PL")}</span>
-														<span>Czas: {task.daysToComplete} dni</span>
-														<span style={{ color: timeline.color, fontWeight: 500 }}>
-															{timeline.label}
-															{task.daysDiff !== 0 && task.dueDate && (
-																task.isEarly ? ` (${Math.abs(task.daysDiff)} dni wcześniej)` :
-																	task.isLate ? ` (${Math.abs(task.daysDiff)} dni później)` :
-																		""
-															)}
-														</span>
-													</div>
-												</div>
-											);
-										})}
+												);
+											})}
 										{completedTasks.length > 20 && (
 											<div className={styles.tasksMore}>
 												+ {completedTasks.length - 20} więcej zadań
@@ -1160,25 +1262,39 @@ export default function Profile({
 									<CreditCard size={20} />
 									Podsumowanie składek
 									{loadingContributions && (
-										<span className={styles.loadingSpinner} style={{ width: 20, height: 20, marginLeft: 8 }} />
+										<span
+											className={styles.loadingSpinner}
+											style={{ width: 20, height: 20, marginLeft: 8 }}
+										/>
 									)}
 								</h3>
 
 								<div className={styles.contributionsGrid}>
 									<div className={styles.contributionItem}>
-										<span className={styles.contributionLabel}>Bieżący miesiąc</span>
+										<span className={styles.contributionLabel}>
+											Bieżący miesiąc
+										</span>
 										<span className={styles.contributionValue}>
 											{loadingContributions ? (
 												"Ładowanie..."
 											) : contributionStats?.currentMonth?.status === "paid" ? (
 												<span className={styles.contributionPaid}>
 													<CheckCircle size={14} />
-													Opłacona ({Number(contributionStats.currentMonth.amount || 0).toFixed(2)} zł)
+													Opłacona (
+													{Number(
+														contributionStats.currentMonth.amount || 0,
+													).toFixed(2)}{" "}
+													zł)
 												</span>
-											) : contributionStats?.currentMonth?.status === "pending" ? (
+											) : contributionStats?.currentMonth?.status ===
+											  "pending" ? (
 												<span className={styles.contributionPending}>
 													<AlertCircle size={14} />
-													Nieopłacona ({Number(contributionStats.currentMonth.amount || 0).toFixed(2)} zł)
+													Nieopłacona (
+													{Number(
+														contributionStats.currentMonth.amount || 0,
+													).toFixed(2)}{" "}
+													zł)
 												</span>
 											) : (
 												"Brak danych"
@@ -1203,13 +1319,13 @@ export default function Profile({
 									</div>
 
 									<div className={styles.contributionItem}>
-										<span className={styles.contributionLabel}>Łącznie opłacone</span>
+										<span className={styles.contributionLabel}>
+											Łącznie opłacone
+										</span>
 										<span className={styles.contributionValue}>
-											{loadingContributions ? (
-												"Ładowanie..."
-											) : (
-												`${Number(contributionStats?.summary?.totalPaid || 0).toFixed(2)} zł`
-											)}
+											{loadingContributions
+												? "Ładowanie..."
+												: `${Number(contributionStats?.summary?.totalPaid || 0).toFixed(2)} zł`}
 										</span>
 									</div>
 								</div>
@@ -1219,19 +1335,33 @@ export default function Profile({
 										Historia składek
 										{contributionHistory.length > 0 && (
 											<span className={styles.historyRange}>
-												({Math.min(...contributionHistory.map((i: any) => i.year))} - {Math.max(...contributionHistory.map((i: any) => i.year))})
+												(
+												{Math.min(
+													...contributionHistory.map((i: any) => i.year),
+												)}{" "}
+												-{" "}
+												{Math.max(
+													...contributionHistory.map((i: any) => i.year),
+												)}
+												)
 											</span>
 										)}
 									</h4>
 
 									{loadingHistory ? (
-										<div className={styles.historyEmpty}>Ładowanie historii...</div>
+										<div className={styles.historyEmpty}>
+											Ładowanie historii...
+										</div>
 									) : contributionHistory.length === 0 ? (
-										<div className={styles.historyEmpty}>Brak historii składek</div>
+										<div className={styles.historyEmpty}>
+											Brak historii składek
+										</div>
 									) : (
 										<div className={styles.historyList}>
 											{contributionHistory.map((item: any, index: number) => {
-												const isPaid = item.status === "PAID" || item.status?.toLowerCase() === "paid";
+												const isPaid =
+													item.status === "PAID" ||
+													item.status?.toLowerCase() === "paid";
 												return (
 													<div
 														key={index}
@@ -1256,15 +1386,14 @@ export default function Profile({
 						</>
 					)}
 
-
 					{selectedTab === "contributions" && user?.status === "trial" && (
 						<div className={styles.section}>
 							<div className={styles.trialInfo}>
 								<AlertCircle size={32} color="#F5A623" />
 								<h3>Jesteś na okresie próbnym</h3>
 								<p>
-									Informacje o składkach są dostępne dopiero po zakończeniu okresu próbnego.
-									Skontaktuj się z Zarządem w razie pytań.
+									Informacje o składkach są dostępne dopiero po zakończeniu
+									okresu próbnego. Skontaktuj się z Zarządem w razie pytań.
 								</p>
 							</div>
 						</div>
@@ -1288,7 +1417,9 @@ export default function Profile({
 									<div className={styles.contactsGrid}>
 										{displayUser.contacts.salaContacts.length > 0 && (
 											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>Kontakty do sal</span>
+												<span className={styles.contactLabel}>
+													Kontakty do sal
+												</span>
 												<ul className={styles.contactList}>
 													{displayUser.contacts.salaContacts.map((contact) => (
 														<li key={contact}>{contact}</li>
@@ -1298,7 +1429,9 @@ export default function Profile({
 										)}
 										{displayUser.contacts.mpContacts.length > 0 && (
 											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>Kontakty do posłów</span>
+												<span className={styles.contactLabel}>
+													Kontakty do posłów
+												</span>
 												<ul className={styles.contactList}>
 													{displayUser.contacts.mpContacts.map((contact) => (
 														<li key={contact}>{contact}</li>
@@ -1308,17 +1441,23 @@ export default function Profile({
 										)}
 										{displayUser.contacts.institutionContacts.length > 0 && (
 											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>Kontakty do instytucji</span>
+												<span className={styles.contactLabel}>
+													Kontakty do instytucji
+												</span>
 												<ul className={styles.contactList}>
-													{displayUser.contacts.institutionContacts.map((contact) => (
-														<li key={contact}>{contact}</li>
-													))}
+													{displayUser.contacts.institutionContacts.map(
+														(contact) => (
+															<li key={contact}>{contact}</li>
+														),
+													)}
 												</ul>
 											</div>
 										)}
 										{displayUser.contacts.otherContacts.length > 0 && (
 											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>Inne kontakty</span>
+												<span className={styles.contactLabel}>
+													Inne kontakty
+												</span>
 												<ul className={styles.contactList}>
 													{displayUser.contacts.otherContacts.map((contact) => (
 														<li key={contact}>{contact}</li>

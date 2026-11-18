@@ -10,6 +10,7 @@ import {
 	Globe,
 	Lock,
 } from "lucide-react";
+import { logger } from "@/utils/logger";
 import { toast } from "react-hot-toast";
 import styles from "./UserGroupManager.module.css";
 
@@ -70,7 +71,7 @@ export function UserGroupManager({
 				onGroupsChange?.(data);
 			}
 		} catch (error) {
-			console.error("Błąd pobierania grup:", error);
+			logger.error("Błąd pobierania grup:", error);
 			toast.error("Nie udało się pobrać grup");
 		} finally {
 			setLoading(false);
@@ -160,7 +161,7 @@ export function UserGroupManager({
 				toast.error(error.error || "Błąd zapisu");
 			}
 		} catch (error) {
-			console.error("Błąd zapisu grupy:", error);
+			logger.error("Błąd zapisu grupy:", error);
 			toast.error("Nie udało się zapisać grupy");
 		}
 	};
@@ -184,7 +185,7 @@ export function UserGroupManager({
 				toast.error(error.error || "Błąd usuwania");
 			}
 		} catch (error) {
-			console.error("Błąd usuwania:", error);
+			logger.error("Błąd usuwania:", error);
 			toast.error("Nie udało się usunąć grupy");
 		} finally {
 			setIsDeleting(false);
