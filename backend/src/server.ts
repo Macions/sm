@@ -35,6 +35,19 @@ import multer from "multer";
 import { logger } from "./utils/logger";
 import { syncMembers } from "./jobs/syncMembers";
 import dotenv from "dotenv";
+import {
+	subscribe,
+	confirm,
+	unsubscribe,
+	unsubscribeOneClick,
+	listSubscribers,
+	listCampaigns,
+	createCampaign,
+	sendCampaign,
+	deleteCampaign,
+	addSubscriber,
+	removeSubscriber,
+} from "./controllers/newsletter.controller";
 dotenv.config();
 
 /* ═══════════════════════════════════════════════════════════
@@ -90,7 +103,7 @@ updateLeaveStatus();
 cron.schedule("0 7,14,21 * * *", async () => {
 	try {
 		await syncAttendance();
-	} catch (error) { }
+	} catch (error) {}
 });
 
 cron.schedule("1 0 * * *", async () => {
@@ -234,7 +247,18 @@ app.use(
 app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-
+app.post("/api/newsletter/subscribe", subscribe);
+app.get("/api/newsletter/confirm/:token", confirm);
+app.get("/api/newsletter/unsubscribe/:token", unsubscribe);
+app.post("/api/newsletter/unsubscribe", unsubscribeOneClick);
+app.get("/api/newsletter/subscribers", authMiddleware, listSubscribers);
+app.get("/api/newsletter/campaigns", authMiddleware, listCampaigns);
+app.post("/api/newsletter/campaigns", authMiddleware, createCampaign);
+app.post("/api/newsletter/campaigns/:id/send", authMiddleware, sendCampaign);
+// app.use("/api", newsletterRoutes);
+app.get("/api/__ping-server", (_req, res) =>
+	res.json({ ok: true, v: "server.ts" }),
+);
 app.post("/api/auth/google", async (req, res) => {
 	try {
 		const { credential } = req.body;
@@ -1123,7 +1147,7 @@ app.post("/api/ideas", authMiddleware, async (req: any, res) => {
 					vote_type: "up",
 				},
 			});
-		} catch (voteError) { }
+		} catch (voteError) {}
 
 		const voteCounts = await getVoteCounts(idea.id);
 
@@ -1681,7 +1705,7 @@ app.get("/api/dashboard/stats", authMiddleware, async (req: any, res) => {
 					) {
 						attendance = `${Number(user.attendance_percentage).toFixed(1)}%`;
 					}
-				} catch (fallbackError) { }
+				} catch (fallbackError) {}
 			}
 		}
 
@@ -2863,7 +2887,7 @@ app.get("/api/applications", authMiddleware, async (req: any, res) => {
 				userId: app.user_id.toString(),
 				userName: app.user
 					? `${app.user.first_name || ""} ${app.user.last_name || ""}`.trim() ||
-					"Nieznany"
+						"Nieznany"
 					: "Nieznany",
 				userEmail: app.user?.email || "",
 				message: app.message || "",
@@ -2974,7 +2998,7 @@ app.get(
 					userId: app.user_id.toString(),
 					userName: app.user
 						? `${app.user.first_name || ""} ${app.user.last_name || ""}`.trim() ||
-						"Nieznany"
+							"Nieznany"
 						: "Nieznany",
 					userEmail: app.user?.email || "",
 					message: app.message || "",
@@ -4154,14 +4178,14 @@ app.put("/api/leaves/:id", authMiddleware, async (req: any, res) => {
 					: existingLeave.attachments,
 				status: status || existingLeave.status,
 				...(status === "approved" ||
-					status === "rejected" ||
-					status === "cancelled"
+				status === "rejected" ||
+				status === "cancelled"
 					? {
-						approved_by:
-							`${currentUser?.first_name || ""} ${currentUser?.last_name || ""}`.trim() ||
-							"Nieznany",
-						approved_at: new Date(),
-					}
+							approved_by:
+								`${currentUser?.first_name || ""} ${currentUser?.last_name || ""}`.trim() ||
+								"Nieznany",
+							approved_at: new Date(),
+						}
 					: {}),
 			},
 			include: { user: true },
@@ -5254,7 +5278,7 @@ app.post("/api/onboarding/save", authMiddleware, async (req: any, res) => {
 					},
 				});
 			}
-		} catch (notificationError) { }
+		} catch (notificationError) {}
 
 		res.status(200).json({
 			success: true,
@@ -6736,12 +6760,12 @@ app.get(
 					is_active: true,
 					...(search
 						? {
-							OR: [
-								{ first_name: { contains: search as string } },
-								{ last_name: { contains: search as string } },
-								{ email: { contains: search as string } },
-							],
-						}
+								OR: [
+									{ first_name: { contains: search as string } },
+									{ last_name: { contains: search as string } },
+									{ email: { contains: search as string } },
+								],
+							}
 						: {}),
 				},
 				select: {
@@ -6815,7 +6839,7 @@ app.get(
 							) {
 								attendance = Number(result[0].attendance_percentage);
 							}
-						} catch (dbError) { }
+						} catch (dbError) {}
 					}
 
 					const teams = user.team_members
@@ -7230,23 +7254,23 @@ app.get("/api/admin/logs", authMiddleware, async (req: any, res) => {
 cron.schedule("0 1,17 * * *", async () => {
 	try {
 		await syncContributions();
-	} catch (error) { }
+	} catch (error) {}
 });
 
 setTimeout(async () => {
 	try {
 		await syncContributions();
-	} catch (error) { }
+	} catch (error) {}
 }, 15000);
 setTimeout(async () => {
 	try {
 		await syncAttendance();
-	} catch (error) { }
+	} catch (error) {}
 }, 10000);
 setTimeout(async () => {
 	try {
 		await syncMembers();
-	} catch (error) { }
+	} catch (error) {}
 }, 5000);
 
 app.get(
@@ -10375,6 +10399,8 @@ async function geocodeAddress(
 		return null;
 	}
 }
+app.post("/api/newsletter/subscribers", authMiddleware, addSubscriber);
+app.delete("/api/newsletter/subscribers/:id", authMiddleware, removeSubscriber);
 
 /* ─── Geokoduj brakujące adresy (admin) ─── */
 app.post(
@@ -10828,7 +10854,7 @@ app.get(
 		}
 	},
 );
-
+app.delete("/api/newsletter/campaigns/:id", authMiddleware, deleteCampaign);
 async function getSmConnection() {
 	return mysql.createConnection({
 		host: process.env.EWIDENCJA_DB_HOST || "57.128.253.89",
@@ -10993,12 +11019,12 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 					is_leader: tm.is_leader || false,
 					attendance: att
 						? {
-							total_meetings: att.total_meetings,
-							present_count: att.present_count,
-							absent_count: att.absent_count,
-							excused_count: att.excused_count,
-							attendance_percentage: att.attendance_percentage,
-						}
+								total_meetings: att.total_meetings,
+								present_count: att.present_count,
+								absent_count: att.absent_count,
+								excused_count: att.excused_count,
+								attendance_percentage: att.attendance_percentage,
+							}
 						: null,
 				};
 			})
@@ -11018,6 +11044,7 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się pobrać frekwencji zespołu" });
 	}
 });
+
 app.get(
 	"/api/admin/members-with-card",
 	authMiddleware,
@@ -11222,27 +11249,27 @@ app.get("/api/my-team", authMiddleware, async (req: any, res) => {
 		const tasksByAssignedTo =
 			memberIds.length > 0
 				? await prisma.task.findMany({
-					where: { assigned_to: { in: memberIds } },
-					select: {
-						id: true,
-						title: true,
-						status: true,
-						priority: true,
-						rating: true,
-						difficulty: true,
-						rating_comment: true,
-						rated_at: true,
-						rated_by: true,
-						rated_by_name: true,
-						assigned_to: true,
-						assigned_users: true,
-						pillar: true,
-						project_id: true,
-						due_date: true,
-						created_at: true,
-						updated_at: true,
-					},
-				})
+						where: { assigned_to: { in: memberIds } },
+						select: {
+							id: true,
+							title: true,
+							status: true,
+							priority: true,
+							rating: true,
+							difficulty: true,
+							rating_comment: true,
+							rated_at: true,
+							rated_by: true,
+							rated_by_name: true,
+							assigned_to: true,
+							assigned_users: true,
+							pillar: true,
+							project_id: true,
+							due_date: true,
+							created_at: true,
+							updated_at: true,
+						},
+					})
 				: [];
 
 		// ═══ KROK 2: Taski przez assigned_users (JSON string) ═══
@@ -11302,9 +11329,9 @@ app.get("/api/my-team", authMiddleware, async (req: any, res) => {
 			const projectsForFilter =
 				projectIdsToCheck.length > 0
 					? await prisma.project.findMany({
-						where: { id: { in: projectIdsToCheck } },
-						select: { id: true, pillar: true },
-					})
+							where: { id: { in: projectIdsToCheck } },
+							select: { id: true, pillar: true },
+						})
 					: [];
 
 			const projectPillarMap = new Map(
@@ -11334,15 +11361,17 @@ app.get("/api/my-team", authMiddleware, async (req: any, res) => {
 		const finalProjects =
 			finalProjectIds.length > 0
 				? await prisma.project.findMany({
-					where: { id: { in: finalProjectIds } },
-					select: { id: true, name: true, pillar: true },
-				})
+						where: { id: { in: finalProjectIds } },
+						select: { id: true, name: true, pillar: true },
+					})
 				: [];
 		const finalProjectMap = new Map(finalProjects.map((p) => [p.id, p]));
 
 		tasks = tasks.map((t) => ({
 			...t,
-			project: t.project_id ? finalProjectMap.get(t.project_id) ?? null : null,
+			project: t.project_id
+				? (finalProjectMap.get(t.project_id) ?? null)
+				: null,
 		}));
 
 		const userTasksMap: Record<number, any[]> = {};
@@ -11358,7 +11387,7 @@ app.get("/api/my-team", authMiddleware, async (req: any, res) => {
 							const n = parseInt(uid);
 							if (!isNaN(n) && !ids.includes(n)) ids.push(n);
 						});
-				} catch { }
+				} catch {}
 			}
 			ids.forEach((uid) => {
 				if (userTasksMap[uid]) userTasksMap[uid].push(task);
@@ -11387,12 +11416,12 @@ app.get("/api/my-team", authMiddleware, async (req: any, res) => {
 				const avgRating =
 					ratedTasks.length > 0
 						? ratedTasks.reduce((s: number, t: any) => s + t.rating, 0) /
-						ratedTasks.length
+							ratedTasks.length
 						: null;
 				const avgDifficulty =
 					diffTasks.length > 0
 						? diffTasks.reduce((s: number, t: any) => s + t.difficulty, 0) /
-						diffTasks.length
+							diffTasks.length
 						: null;
 				return {
 					id: u.id,
@@ -11473,12 +11502,12 @@ app.get("/api/my-team", authMiddleware, async (req: any, res) => {
 			average_rating:
 				allRated.length > 0
 					? allRated.reduce((s: number, t: any) => s + t.rating, 0) /
-					allRated.length
+						allRated.length
 					: null,
 			average_difficulty:
 				allDiff.length > 0
 					? allDiff.reduce((s: number, t: any) => s + t.difficulty, 0) /
-					allDiff.length
+						allDiff.length
 					: null,
 			total_rated: allRated.length,
 		};
@@ -11628,12 +11657,12 @@ app.get(
 					average_rating:
 						rated.length > 0
 							? rated.reduce((s: number, t: any) => s + t.rating, 0) /
-							rated.length
+								rated.length
 							: null,
 					average_difficulty:
 						diff.length > 0
 							? diff.reduce((s: number, t: any) => s + t.difficulty, 0) /
-							diff.length
+								diff.length
 							: null,
 				},
 			});
@@ -11872,9 +11901,9 @@ app.put("/api/pillar-requests/:id", authMiddleware, async (req: any, res) => {
 			reviewerId === null
 				? null
 				: await prisma.user.findUnique({
-					where: { id: reviewerId },
-					select: { first_name: true, last_name: true },
-				});
+						where: { id: reviewerId },
+						select: { first_name: true, last_name: true },
+					});
 		const reviewerName =
 			`${reviewer?.first_name || ""} ${reviewer?.last_name || ""}`.trim() ||
 			"Zarząd";
@@ -13454,7 +13483,6 @@ app.patch(
 	},
 );
 
-
 /* ═══════════════════════════════════════════════════════════
    FREKWENCJA — endpointy (Prisma, nowa struktura)
    ═══════════════════════════════════════════════════════════ */
@@ -13650,7 +13678,10 @@ app.get("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 		}
 
 		if (scope === "current") {
-			where.OR = [{ meetingDate: { gte: today } }, { attendanceChecked: false }];
+			where.OR = [
+				{ meetingDate: { gte: today } },
+				{ attendanceChecked: false },
+			];
 		} else if (scope === "archive") {
 			where.meetingDate = { lt: today };
 			where.attendanceChecked = true;
@@ -13743,8 +13774,8 @@ app.put(
 			logger.info(`[ATTENDANCE-DEBUG] meetingId=${meetingId}`);
 			logger.info(
 				`[ATTENDANCE-DEBUG] records w body=${JSON.stringify(
-					records.map((r: any) => ({ id: r.id, status: r.status }))
-				)}`
+					records.map((r: any) => ({ id: r.id, status: r.status })),
+				)}`,
 			);
 
 			const statusMap: Record<string, "PRESENT" | "ABSENT" | "EXCUSED"> = {
@@ -13770,7 +13801,9 @@ app.put(
 				},
 			});
 			logger.info(`[ATTENDANCE-DEBUG] recordIds=${JSON.stringify(recordIds)}`);
-			logger.info(`[ATTENDANCE-DEBUG] oldRecords=${JSON.stringify(oldRecords)}`);
+			logger.info(
+				`[ATTENDANCE-DEBUG] oldRecords=${JSON.stringify(oldRecords)}`,
+			);
 			const oldStatusMap = new Map<number, "PRESENT" | "ABSENT" | "EXCUSED">();
 			oldRecords.forEach((r) => {
 				oldStatusMap.set(r.id, r.status);
@@ -13797,9 +13830,7 @@ app.put(
 			]);
 
 			// ⬇️⬇️⬇️ 3. Powiadomienia TYLKO dla zmienionych na ABSENT ⬇️⬇️⬇️
-			const meetingDateStr = meeting.meetingDate
-				.toISOString()
-				.split("T")[0];
+			const meetingDateStr = meeting.meetingDate.toISOString().split("T")[0];
 
 			const notifications: Array<{
 				user_id: number;
@@ -13849,10 +13880,7 @@ app.put(
 						`[ATTENDANCE] Wysłano ${notifications.length} powiadomień o nieobecności (spotkanie ${meetingId})`,
 					);
 				} catch (notifError) {
-					logger.error(
-						"[ATTENDANCE] Błąd wysyłki powiadomień:",
-						notifError,
-					);
+					logger.error("[ATTENDANCE] Błąd wysyłki powiadomień:", notifError);
 				}
 			}
 
@@ -13910,7 +13938,7 @@ app.post("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 		const meeting = await prisma.attendanceMeeting.create({
 			data: {
 				pillarId: parseInt(pillarId),
-				subteamId: subteamIdInt,   // ⬅️ NOWE
+				subteamId: subteamIdInt, // ⬅️ NOWE
 				title: title.trim(),
 				meetingDate: new Date(meetingDate),
 				createdBy: access.userId,
@@ -13943,7 +13971,7 @@ app.post("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 			success: true,
 			id: meeting.id,
 			pillar_id: meeting.pillarId,
-			subteam_id: meeting.subteamId,   // ⬅️ NOWE
+			subteam_id: meeting.subteamId, // ⬅️ NOWE
 			title: meeting.title,
 			meeting_date: meeting.meetingDate.toISOString().split("T")[0],
 			records_created: membersAdded,
@@ -14044,122 +14072,114 @@ app.get(
    ═══════════════════════════════════════════════════════════ */
 
 /* 1. Lista podzespołów (opcjonalnie filtrowana po pillarId) */
-app.get(
-	"/api/attendance/subteams",
-	authMiddleware,
-	async (req: any, res) => {
-		const access = await checkAttendanceAccess(req);
-		if (!access.allowed) return res.status(403).json({ error: "Brak uprawnień" });
+app.get("/api/attendance/subteams", authMiddleware, async (req: any, res) => {
+	const access = await checkAttendanceAccess(req);
+	if (!access.allowed) return res.status(403).json({ error: "Brak uprawnień" });
 
-		try {
-			const { pillarId } = req.query;
+	try {
+		const { pillarId } = req.query;
 
-			// Buduj filtr
-			const where: any = {
-				role: "Podzespół", // ⬅️ tylko teamy z rolą "Podzespół"
-			};
+		// Buduj filtr
+		const where: any = {
+			role: "Podzespół", // ⬅️ tylko teamy z rolą "Podzespół"
+		};
 
-			if (pillarId) {
-				// Znajdź team_id filaru
-				const pillar = await prisma.attendancePillar.findUnique({
-					where: { id: parseInt(pillarId as string) },
-					select: { teamId: true },
-				});
-				if (!pillar || !pillar.teamId) {
-					return res.json({ subteams: [], total: 0 });
-				}
-				where.parent_id = pillar.teamId;
-			}
-
-			const subteams = await prisma.team.findMany({
-				where,
-				select: {
-					id: true,
-					name: true,
-					description: true,
-					parent_id: true,
-					parent: { select: { id: true, name: true } },
-					_count: {
-						select: {
-							meetings: true,
-						},
-					},
-				},
-				orderBy: { name: "asc" },
-			});
-
-			// Pobierz też liczbę spotkań per podzespół
-			const mapped = await Promise.all(
-				subteams.map(async (st) => {
-					const meetingsCount = await prisma.attendanceMeeting.count({
-						where: { subteamId: st.id },
-					});
-					return {
-						id: st.id,
-						name: st.name,
-						description: st.description,
-						pillar_id: st.parent?.id ?? null,
-						pillar_name: st.parent?.name ?? null,
-						meetings_count: meetingsCount,
-					};
-				}),
-			);
-
-			res.json({ subteams: mapped, total: mapped.length });
-		} catch (error) {
-			logger.error("[ATTENDANCE] Błąd subteams:", error);
-			res.status(500).json({ error: "Nie udało się pobrać podzespołów" });
-		}
-	},
-);
-
-/* 2. Utworzenie podzespołu (tylko admin/board) */
-app.post(
-	"/api/attendance/subteams",
-	authMiddleware,
-	async (req: any, res) => {
-		const access = await checkAttendanceAccess(req);
-		if (!access.allowed) return res.status(403).json({ error: "Brak uprawnień" });
-		if (!access.isAdminOrBoard) {
-			return res.status(403).json({ error: "Tylko admin/zarząd" });
-		}
-
-		try {
-			const { pillarId, name, description } = req.body;
-			if (!pillarId || !name) {
-				return res.status(400).json({ error: "pillarId i name są wymagane" });
-			}
-
+		if (pillarId) {
+			// Znajdź team_id filaru
 			const pillar = await prisma.attendancePillar.findUnique({
-				where: { id: parseInt(pillarId) },
+				where: { id: parseInt(pillarId as string) },
 				select: { teamId: true },
 			});
 			if (!pillar || !pillar.teamId) {
-				return res.status(404).json({ error: "Filar nie ma teamu" });
+				return res.json({ subteams: [], total: 0 });
 			}
-
-			const subteam = await prisma.team.create({
-				data: {
-					name: name.trim(),
-					role: "Podzespół",
-					description: description?.trim() || null,
-					parent_id: pillar.teamId,
-					status: "active",
-				},
-			});
-
-			res.status(201).json({
-				id: subteam.id,
-				name: subteam.name,
-				description: subteam.description,
-				pillar_id: pillar.teamId,
-			});
-		} catch (error) {
-			logger.error("[ATTENDANCE] Błąd tworzenia podzespołu:", error);
-			res.status(500).json({ error: "Nie udało się utworzyć podzespołu" });
+			where.parent_id = pillar.teamId;
 		}
-	},
-);
+
+		const subteams = await prisma.team.findMany({
+			where,
+			select: {
+				id: true,
+				name: true,
+				description: true,
+				parent_id: true,
+				parent: { select: { id: true, name: true } },
+				_count: {
+					select: {
+						meetings: true,
+					},
+				},
+			},
+			orderBy: { name: "asc" },
+		});
+
+		// Pobierz też liczbę spotkań per podzespół
+		const mapped = await Promise.all(
+			subteams.map(async (st) => {
+				const meetingsCount = await prisma.attendanceMeeting.count({
+					where: { subteamId: st.id },
+				});
+				return {
+					id: st.id,
+					name: st.name,
+					description: st.description,
+					pillar_id: st.parent?.id ?? null,
+					pillar_name: st.parent?.name ?? null,
+					meetings_count: meetingsCount,
+				};
+			}),
+		);
+
+		res.json({ subteams: mapped, total: mapped.length });
+	} catch (error) {
+		logger.error("[ATTENDANCE] Błąd subteams:", error);
+		res.status(500).json({ error: "Nie udało się pobrać podzespołów" });
+	}
+});
+
+/* 2. Utworzenie podzespołu (tylko admin/board) */
+app.post("/api/attendance/subteams", authMiddleware, async (req: any, res) => {
+	const access = await checkAttendanceAccess(req);
+	if (!access.allowed) return res.status(403).json({ error: "Brak uprawnień" });
+	if (!access.isAdminOrBoard) {
+		return res.status(403).json({ error: "Tylko admin/zarząd" });
+	}
+
+	try {
+		const { pillarId, name, description } = req.body;
+		if (!pillarId || !name) {
+			return res.status(400).json({ error: "pillarId i name są wymagane" });
+		}
+
+		const pillar = await prisma.attendancePillar.findUnique({
+			where: { id: parseInt(pillarId) },
+			select: { teamId: true },
+		});
+		if (!pillar || !pillar.teamId) {
+			return res.status(404).json({ error: "Filar nie ma teamu" });
+		}
+
+		const subteam = await prisma.team.create({
+			data: {
+				name: name.trim(),
+				role: "Podzespół",
+				description: description?.trim() || null,
+				parent_id: pillar.teamId,
+				status: "active",
+			},
+		});
+
+		res.status(201).json({
+			id: subteam.id,
+			name: subteam.name,
+			description: subteam.description,
+			pillar_id: pillar.teamId,
+		});
+	} catch (error) {
+		logger.error("[ATTENDANCE] Błąd tworzenia podzespołu:", error);
+		res.status(500).json({ error: "Nie udało się utworzyć podzespołu" });
+	}
+});
 
 /* 3. Edycja podzespołu (tylko admin/board) */
 app.put(
@@ -14167,7 +14187,8 @@ app.put(
 	authMiddleware,
 	async (req: any, res) => {
 		const access = await checkAttendanceAccess(req);
-		if (!access.allowed) return res.status(403).json({ error: "Brak uprawnień" });
+		if (!access.allowed)
+			return res.status(403).json({ error: "Brak uprawnień" });
 		if (!access.isAdminOrBoard) {
 			return res.status(403).json({ error: "Tylko admin/zarząd" });
 		}
@@ -14182,11 +14203,17 @@ app.put(
 				where: { id },
 				data: {
 					...(name && { name: name.trim() }),
-					...(description !== undefined && { description: description?.trim() || null }),
+					...(description !== undefined && {
+						description: description?.trim() || null,
+					}),
 				},
 			});
 
-			res.json({ id: subteam.id, name: subteam.name, description: subteam.description });
+			res.json({
+				id: subteam.id,
+				name: subteam.name,
+				description: subteam.description,
+			});
 		} catch (error) {
 			logger.error("[ATTENDANCE] Błąd edycji podzespołu:", error);
 			res.status(500).json({ error: "Nie udało się zapisać" });
@@ -14200,7 +14227,8 @@ app.delete(
 	authMiddleware,
 	async (req: any, res) => {
 		const access = await checkAttendanceAccess(req);
-		if (!access.allowed) return res.status(403).json({ error: "Brak uprawnień" });
+		if (!access.allowed)
+			return res.status(403).json({ error: "Brak uprawnień" });
 		if (!access.isAdminOrBoard) {
 			return res.status(403).json({ error: "Tylko admin/zarząd" });
 		}
@@ -14234,11 +14262,13 @@ app.put(
 	authMiddleware,
 	async (req: any, res) => {
 		const access = await checkAttendanceAccess(req);
-		if (!access.allowed) return res.status(403).json({ error: "Brak uprawnień" });
+		if (!access.allowed)
+			return res.status(403).json({ error: "Brak uprawnień" });
 
 		try {
 			const meetingId = parseInt(req.params.id);
-			if (isNaN(meetingId)) return res.status(400).json({ error: "Nieprawidłowe ID" });
+			if (isNaN(meetingId))
+				return res.status(400).json({ error: "Nieprawidłowe ID" });
 
 			const { subteamId } = req.body; // null = usuń przypisanie
 
@@ -14246,7 +14276,8 @@ app.put(
 				where: { id: meetingId },
 				include: { pillar: { select: { name: true } } },
 			});
-			if (!meeting) return res.status(404).json({ error: "Nie znaleziono spotkania" });
+			if (!meeting)
+				return res.status(404).json({ error: "Nie znaleziono spotkania" });
 
 			if (
 				!access.isAdminOrBoard &&
@@ -14266,7 +14297,9 @@ app.put(
 					select: { parent_id: true },
 				});
 				if (!subteam || !pillar || subteam.parent_id !== pillar.teamId) {
-					return res.status(400).json({ error: "Podzespół nie należy do tego filaru" });
+					return res
+						.status(400)
+						.json({ error: "Podzespół nie należy do tego filaru" });
 				}
 			}
 
@@ -14297,7 +14330,28 @@ app.get("/api/status/maintenance", async (_req, res) => {
 		res.json({ enabled: false });
 	}
 });
-
+app.get("/api/__routes", (_req, res) => {
+	const routes: string[] = [];
+	const walk = (stack: any[], prefix = "") => {
+		stack.forEach((layer: any) => {
+			if (layer.route) {
+				const methods = Object.keys(layer.route.methods)
+					.join(",")
+					.toUpperCase();
+				routes.push(`${methods} ${prefix}${layer.route.path}`);
+			} else if (layer.name === "router" && layer.handle?.stack) {
+				const match = layer.regexp?.toString().match(/\\\/([^\\]+)/);
+				const sub = match ? `/${match[1]}` : "";
+				walk(layer.handle.stack, prefix + sub);
+			}
+		});
+	};
+	walk((app as any)._router.stack);
+	res.json({
+		total: routes.length,
+		routes: routes.filter((r) => r.includes("newsletter") || r.includes("__")),
+	});
+});
 // Admin — przełącza
 app.put("/api/admin/maintenance", authMiddleware, async (req: any, res) => {
 	try {

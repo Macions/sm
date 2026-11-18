@@ -20,6 +20,9 @@ const Profile = lazy(() => import("@/pages/Profile/Profile"));
 const Calendar = lazy(() => import("@/pages/Calendar/Calendar"));
 const Grants = lazy(() => import("@/pages/Grants/Grants"));
 const Tasks = lazy(() => import("@/pages/Tasks/Tasks"));
+import Newsletter from "./pages/Newsletter/Newsletter";
+import NewsletterConfirm from "./pages/Newsletter/NewsletterConfirm";
+import NewsletterUnsubscribe from "./pages/Newsletter/NewsletterUnsubscribe";
 const TrialPeriods = lazy(() => import("@/pages/TrialPeriods/TrialPeriods"));
 const Ideas = lazy(() => import("@/pages/Ideas/Ideas"));
 const Attendance = lazy(() => import("@/pages/Attendance/AttendancePage"));
@@ -154,6 +157,14 @@ function AppRoutes() {
 			<Suspense fallback={<LoadingSpinner />}>
 				<Routes>
 					<Route path="/login" element={<Login />} />
+					<Route
+						path="/newsletter/confirm/:token"
+						element={<NewsletterConfirm />}
+					/>
+					<Route
+						path="/newsletter/unsubscribe/:token"
+						element={<NewsletterUnsubscribe />}
+					/>
 					<Route path="*" element={<Navigate to="/login" replace />} />
 				</Routes>
 			</Suspense>
@@ -166,10 +177,18 @@ function AppRoutes() {
 				<Route path="/login" element={<Navigate to="/dashboard" replace />} />
 				<Route
 					path="/onboarding"
-					element={<Onboarding onComplete={() => { }} />}
+					element={<Onboarding onComplete={() => {}} />}
 				/>
 				<Route path="/404" element={<NotFound />} />
 				<Route path="*" element={<NotFound />} />
+				<Route
+					path="/newsletter/confirm/:token"
+					element={<NewsletterConfirm />}
+				/>
+				<Route
+					path="/newsletter/unsubscribe/:token"
+					element={<NewsletterUnsubscribe />}
+				/>
 				<Route element={<DashboardLayout />}>
 					<Route path="/" element={<Dashboard />} />
 					<Route path="/dashboard" element={<Dashboard />} />
@@ -178,6 +197,7 @@ function AppRoutes() {
 					<Route path="/projects" element={<Projects />} />
 					<Route path="/myTeam" element={<MyTeam />} />
 					<Route path="/guides" element={<Tutorials />} />
+					<Route path="/newsletter" element={<Newsletter />} />
 					<Route path="/faq" element={<FAQ title="Najczęstsze pytania" />} />
 					<Route path="/members" element={<Members />} />
 					<Route path="/vacancies" element={<Vacancies />} />

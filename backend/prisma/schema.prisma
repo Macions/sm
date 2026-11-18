@@ -1184,3 +1184,44 @@ model AppSetting {
   value     String
   updatedAt DateTime @updatedAt
 }
+
+// ============================================
+// MODUŁ NEWSLETTERA
+// ============================================
+
+model NewsletterSubscriber {
+  id              Int       @id @default(autoincrement())
+  email           String    @unique @db.VarChar(255)
+  status          String    @default("pending") @db.VarChar(20)
+  confirm_token   String?   @unique @db.VarChar(64)
+  unsub_token     String    @unique @db.VarChar(64)
+  consent_at      DateTime? @db.DateTime(0)
+  consent_ip      String?   @db.VarChar(45)
+  confirmed_at    DateTime? @db.DateTime(0) // ← DODAJ
+  unsubscribed_at DateTime? @db.DateTime(0) // ← DODAJ
+  created_at      DateTime  @default(now()) @db.DateTime(0)
+  updated_at      DateTime  @default(now()) @updatedAt @db.DateTime(0)
+
+  @@index([status])
+  @@index([created_at])
+  @@map("newsletter_subscribers")
+}
+
+model NewsletterCampaign {
+  id                Int       @id @default(autoincrement())
+  name              String    @db.VarChar(255)
+  subject           String    @db.VarChar(255)
+  preheader         String?   @db.VarChar(255)
+  html_content      String    @db.LongText
+  status            String    @default("draft") @db.VarChar(20)
+  brevo_campaign_id Int?
+  sent_at           DateTime? @db.DateTime(0)
+  sent_count        Int       @default(0)
+  created_by        Int?
+  created_at        DateTime  @default(now()) @db.DateTime(0)
+  updated_at        DateTime  @default(now()) @updatedAt @db.DateTime(0)
+
+  @@index([status])
+  @@index([created_at])
+  @@map("newsletter_campaigns")
+}

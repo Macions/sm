@@ -36,6 +36,9 @@ const PUBLIC_ENDPOINTS = [
 	"/calendar/callback",
 	"/auth",
 	"/callback",
+	"/api/newsletter/subscribe",
+	"/api/newsletter/confirm",
+	"/api/newsletter/unsubscribe",
 	"/uploads",
 ];
 

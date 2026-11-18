@@ -15,7 +15,6 @@ import {
 	Link2,
 	AlertCircle,
 } from "lucide-react";
-import { logger } from "@/utils/logger";
 type TaskStatus = "todo" | "in_progress" | "review" | "done";
 type TaskPriority = "low" | "medium" | "high" | "urgent";
 
@@ -355,7 +354,6 @@ export default function Calendar() {
 		});
 	};
 
-
 	const canReportAbsence = (eventDate: string): boolean => {
 		if (!eventDate) return false;
 		const now = new Date();
@@ -377,7 +375,6 @@ export default function Calendar() {
 		return diffDays >= 1;
 	};
 
-
 	const handleReportGoogleAbsence = async (
 		eventId: string,
 		eventTitle: string,
@@ -390,7 +387,6 @@ export default function Calendar() {
 				toast.error("Musisz być zalogowany");
 				return;
 			}
-
 
 			const cleanId = eventId.replace(/^google-/, "");
 			const url = `${API_URL}/api/calendar/events/${cleanId}/absence`;
@@ -789,8 +785,6 @@ export default function Calendar() {
 										</div>
 									)}
 
-
-
 									{selectedTask.source === "google" &&
 										selectedTask.hangoutLink && (
 											<a
@@ -804,7 +798,6 @@ export default function Calendar() {
 												<Link2 size={14} />
 											</a>
 										)}
-
 
 									{selectedTask.source === "google" && (
 										<>
@@ -882,8 +875,8 @@ export default function Calendar() {
 																				? "#0b57d0"
 																				: "#4285f4"
 																			: STATUS_COLORS[
-																			event.status as TaskStatus
-																			],
+																					event.status as TaskStatus
+																				],
 																}}
 															/>
 															<div className={styles.taskInfo}>
@@ -921,13 +914,13 @@ export default function Calendar() {
 																	style={{
 																		color:
 																			PRIORITY_COLORS[
-																			event.priority as TaskPriority
+																				event.priority as TaskPriority
 																			],
 																	}}
 																>
 																	{
 																		PRIORITY_LABELS[
-																		event.priority as TaskPriority
+																			event.priority as TaskPriority
 																		]
 																	}
 																</span>

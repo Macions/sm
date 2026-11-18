@@ -29,7 +29,7 @@
     "mysql2": "^3.24.5",
     "node-cron": "^4.6.0",
     "nodemailer": "^10.0.11",
-    "uuid": "^14.0.1"
+    "uuid": "^8.3.2"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
@@ -41,7 +41,7 @@
     "@types/multer": "^2.2.0",
     "@types/node": "^26.6.5",
     "@types/nodemailer": "^8.0.2",
-    "@types/uuid": "^10.0.0",
+    "@types/uuid": "^8.3.4",
     "prisma": "^6.19.3",
     "stylelint": "^17.14.1",
     "stylelint-config-standard": "^40.0.0",
