@@ -2007,6 +2007,7 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 								contains: `"${userId}"`,
 							},
 						},
+						{ created_by: parseInt(userId) }, // ← DODAJ TĘ LINIĘ
 					],
 				};
 

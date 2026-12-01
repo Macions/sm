@@ -264,7 +264,7 @@ function ArchivedTasksList({
 							onView={onView}
 							onEdit={undefined}
 							onDelete={onDelete}
-							onStatusChange={() => { }}
+							onStatusChange={() => {}}
 							onFeedback={undefined}
 						/>
 					))}
@@ -793,10 +793,10 @@ function TaskDetailModal({
 							<div className={styles.detailValue}>
 								{task.assignedUsers && task.assignedUsers.length > 0 ? (
 									currentUser.role === "admin" ||
-										currentUser.role === "board" ||
-										currentUser.role === "Prezes" ||
-										currentUser.role === "Wiceprezes" ||
-										currentUser.id === task.createdBy ? (
+									currentUser.role === "board" ||
+									currentUser.role === "Prezes" ||
+									currentUser.role === "Wiceprezes" ||
+									currentUser.id === task.createdBy ? (
 										<div className={styles.detailAssigneesWrapper}>
 											<div className={styles.detailAssigneesSummary}>
 												<Users size={16} />
@@ -1028,13 +1028,13 @@ function TaskCard({
 
 	const currentUserStatus = isMultiUser
 		? task.assignees?.find((a) => a.userId === currentUser.id)?.status ||
-		task.status
+			task.status
 		: task.status;
 
 	const canChangeStatus = isMultiUser
 		? task.assignedUsers?.includes(currentUser.id) || false
 		: task.assignedTo === currentUser.id ||
-		(task.assignedUsers && task.assignedUsers.includes(currentUser.id));
+			(task.assignedUsers && task.assignedUsers.includes(currentUser.id));
 
 	const getAssignedNames = () => {
 		if (isMultiUser && task.assignees && task.assignees.length > 0) {
@@ -2183,8 +2183,9 @@ export default function Tasks() {
 		currentUser.isLeader === true;
 	const canViewTask = (task: Task, user: User): boolean => {
 		const userId = String(user.id);
-		const taskCreatedBy = String(task.createdBy);
+		const taskCreatedBy = String(task.createdBy || "");
 
+		// Admini i zarząd widzą wszystko
 		if (user.role === "admin" || user.role === "board") {
 			return true;
 		}
@@ -2193,39 +2194,30 @@ export default function Tasks() {
 			return true;
 		}
 
-		if (userId === taskCreatedBy) {
+		// Twórca zawsze widzi swoje zadanie
+		if (taskCreatedBy && userId === taskCreatedBy) {
 			return true;
 		}
 
-		if (user.isLeader === true) {
-			if (userId === taskCreatedBy) {
-				return true;
-			}
-
-			if (task.pillar && user.pillarName) {
-				if (
-					task.pillar === user.pillarName ||
-					task.pillar.includes(user.pillarName) ||
-					user.pillarName.includes(task.pillar)
-				) {
-					return true;
-				}
-			}
-
-			const assignedTo = String(task.assignedTo || "");
-			const assignedUsers = (task.assignedUsers || []).map((id) => String(id));
-
-			if (assignedTo === userId || assignedUsers.includes(userId)) {
-				return true;
-			}
-
-			return false;
-		}
-
+		// Przypisanie (dotyczy wszystkich rol, także lidera)
 		const assignedTo = String(task.assignedTo || "");
 		const assignedUsers = (task.assignedUsers || []).map((id) => String(id));
+		if (assignedTo === userId || assignedUsers.includes(userId)) {
+			return true;
+		}
 
-		return assignedTo === userId || assignedUsers.includes(userId);
+		// Lider zespołu — widzi zadania swojego filaru
+		if (user.isLeader === true && task.pillar && user.pillarName) {
+			if (
+				task.pillar === user.pillarName ||
+				task.pillar.includes(user.pillarName) ||
+				user.pillarName.includes(task.pillar)
+			) {
+				return true;
+			}
+		}
+
+		return false;
 	};
 	const fetchData = useCallback(async () => {
 		try {
@@ -2346,7 +2338,9 @@ export default function Tasks() {
 							task.assigned_to_name || task.assignedToName || "Nieznany",
 						assignedUsers: assignedUsers,
 						projectName: task.project?.name || task.projectName || undefined,
-						createdBy: String(task.created_by ?? task.createdBy ?? ""),
+						createdBy: String(
+							task.created_by ?? task.createdBy ?? task.created_by_id ?? "",
+						),
 						createdByName:
 							task.created_by_name || task.createdByName || "Nieznany",
 						assignees: assignees,
@@ -2359,7 +2353,33 @@ export default function Tasks() {
 						title: t.title,
 						createdBy: t.createdBy,
 						createdByType: typeof t.createdBy,
+						createdByName: t.createdByName,
+						pillar: t.pillar,
+						assignedTo: t.assignedTo,
+						assignedUsers: t.assignedUsers,
+						status: t.status,
 					})),
+				);
+
+				const myNewTask = mappedTasks.find(
+					(t: Task) => t.title === "TYTUŁ_TWOJEGO_ZADANIA",
+				);
+				console.log("🔍 TWOJE ZADANIE:", myNewTask);
+				console.log("🔍 currentUser.id:", userData.id);
+				console.log("🔍 currentUser.pillarName:", userData.pillarName);
+				console.log("🔍 currentUser.isLeader:", userData.isLeader);
+				console.log(
+					"🔍 canViewTask wynik:",
+					myNewTask
+						? canViewTask(myNewTask, {
+								id: userData.id?.toString() || "",
+								name: "test",
+								role: userData.role || "member",
+								pillarName: userData.pillarName,
+								teamName: userData.teamName,
+								isLeader: userData.isLeader === true,
+							} as User)
+						: "NIE ZNALEZIONO",
 				);
 				const visibleTasks = mappedTasks.filter((task: Task) =>
 					canViewTask(task, {
@@ -2529,13 +2549,13 @@ export default function Tasks() {
 					tasks.map((t) =>
 						t.id === task.id
 							? {
-								...t,
-								feedbackText: data.feedbackText || feedbackText,
-								feedbackFile: data.feedbackFile,
-								feedbackFileName: data.feedbackFileName,
-								feedbackSubmittedAt:
-									data.feedbackSubmittedAt || new Date().toISOString(),
-							}
+									...t,
+									feedbackText: data.feedbackText || feedbackText,
+									feedbackFile: data.feedbackFile,
+									feedbackFileName: data.feedbackFileName,
+									feedbackSubmittedAt:
+										data.feedbackSubmittedAt || new Date().toISOString(),
+								}
 							: t,
 					),
 				);
@@ -2708,6 +2728,7 @@ export default function Tasks() {
 				recurrencePattern: task.recurrencePattern || "weekly",
 				recurrenceEndDate: task.recurrenceEndDate || null,
 				pillar: task.pillar || null,
+				createdBy: task.createdBy || currentUser.id,
 			};
 
 			const response = await fetch(url, {
@@ -2726,6 +2747,10 @@ export default function Tasks() {
 
 				toast.success(
 					`Zadanie "${task.title}" zostało ${isEdit ? "zaktualizowane" : "dodane"}`,
+				);
+			} else if (response.status === 403) {
+				toast.error(
+					"Brak uprawnień do utworzenia zadania dla tego filaru/zespołu",
 				);
 			} else {
 				const errorText = await response.text();
@@ -2934,13 +2959,13 @@ export default function Tasks() {
 						currentUser.role === "board" ||
 						currentUser.isLeader === true ||
 						currentUser.isPillarCoordinator === true) && (
-							<button
-								className={`${styles.archivedToggleBtn} ${showArchived ? styles.archivedToggleBtnActive : ""}`}
-								onClick={() => setShowArchived(!showArchived)}
-							>
-								{showArchived ? "Pokaż aktywne" : "Zarchiwizowane"}
-							</button>
-						)}
+						<button
+							className={`${styles.archivedToggleBtn} ${showArchived ? styles.archivedToggleBtnActive : ""}`}
+							onClick={() => setShowArchived(!showArchived)}
+						>
+							{showArchived ? "Pokaż aktywne" : "Zarchiwizowane"}
+						</button>
+					)}
 				</div>
 			</div>
 
