@@ -12,6 +12,7 @@ import contributionRoutes from "./routes/contribution.routes";
 import calendarRoutes from "./routes/calendar.routes";
 import { syncContributions } from "./jobs/syncContributions";
 import cookieParser from "cookie-parser";
+import { checkAndSendOverdueTaskEmails } from "./jobs/checkOverdueTasks";
 import { syncAttendance } from "./jobs/syncAttendance";
 import { inactiveReminderTemplate } from "./emails/inactiveReminderTemplate";
 import { sendMail } from "./lib/sendMail";
@@ -28,10 +29,11 @@ import { verifyMailer } from "./lib/mailer";
 import { enqueueMail } from "./lib/mailQueue";
 import { notifyInactiveUsers } from "./jobs/notifyInactiveUsers";
 import grantRoutes from "./routes/grants.routes";
-
+import { checkUnassignedMembers } from "./jobs/checkUnassignedMembers";
 import { newTaskEmail, leaveDecisionEmail } from "./emails/templates";
 import fs from "fs";
 import multer from "multer";
+import { checkProjectsWithoutTasks } from "./jobs/checkProjectsWithoutTasks";
 import { logger } from "./utils/logger";
 import { syncMembers } from "./jobs/syncMembers";
 import dotenv from "dotenv";
@@ -105,7 +107,31 @@ cron.schedule("0 7,14,21 * * *", async () => {
 		await syncAttendance();
 	} catch (error) {}
 });
+cron.schedule("0 8 * * *", async () => {
+	try {
+		await checkUnassignedMembers();
+	} catch (error) {
+		logger.error("[CRON] Błąd checkUnassignedMembers:", error);
+	}
+});
 
+setTimeout(() => {
+	checkUnassignedMembers().catch((err) =>
+		logger.error("[INIT] Błąd checkUnassignedMembers:", err),
+	);
+}, 5000);
+cron.schedule("15 8 * * *", async () => {
+	try {
+		await checkProjectsWithoutTasks();
+	} catch (error) {
+		logger.error("[CRON] Błąd checkProjectsWithoutTasks:", error);
+	}
+});
+setTimeout(() => {
+	checkProjectsWithoutTasks({ force: true }).catch((err) =>
+		logger.error("[INIT] Błąd checkProjectsWithoutTasks:", err),
+	);
+}, 5000);
 cron.schedule("1 0 * * *", async () => {
 	await updateLeaveStatus();
 });
@@ -185,14 +211,31 @@ type LogCategory =
 function generateId(): string {
 	return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
 }
-
 const app = express();
 const port = process.env.PORT || 3000;
 const JWT_SECRET =
 	process.env.JWT_SECRET || "your-secret-key-here-change-in-production";
 
 const prisma = new PrismaClient();
+const runOverdueTaskCheck = () =>
+	checkAndSendOverdueTaskEmails(prisma, async ({ to, subject, html }) => {
+		await sendMail({ to, subject, html });
+	});
 
+// Codziennie o 8:30 sprawdzenie zadań po terminie
+cron.schedule("30 8 * * *", async () => {
+	try {
+		await runOverdueTaskCheck();
+	} catch (error) {
+		logger.error("[CRON] Błąd checkAndSendOverdueTaskEmails:", error);
+	}
+});
+// Opcjonalnie: jednorazowe sprawdzenie krótko po starcie serwera
+setTimeout(() => {
+	runOverdueTaskCheck().catch((err) =>
+		logger.error("[INIT] Błąd checkAndSendOverdueTaskEmails:", err),
+	);
+}, 7000);
 // ⬇️⬇️⬇️ DODAJ TO — publiczny endpoint stanu maintenance ⬇️⬇️⬇️
 app.get("/api/status/maintenance", async (_req, res) => {
 	try {
@@ -11853,6 +11896,17 @@ app.put("/api/pillar-requests/:id", authMiddleware, async (req: any, res) => {
 			},
 		});
 
+		const reviewer =
+			reviewerId === null
+				? null
+				: await prisma.user.findUnique({
+						where: { id: reviewerId },
+						select: { first_name: true, last_name: true },
+					});
+		const reviewerName =
+			`${reviewer?.first_name || ""} ${reviewer?.last_name || ""}`.trim() ||
+			"Zarząd";
+
 		if (status === "approved") {
 			if (request.from_pillar_id) {
 				await prisma.teamMember.deleteMany({
@@ -11896,18 +11950,43 @@ app.put("/api/pillar-requests/:id", authMiddleware, async (req: any, res) => {
 				where: { id: request.user_id },
 				data: { pillars: pillarNames || null },
 			});
-		}
 
-		const reviewer =
-			reviewerId === null
-				? null
-				: await prisma.user.findUnique({
-						where: { id: reviewerId },
-						select: { first_name: true, last_name: true },
-					});
-		const reviewerName =
-			`${reviewer?.first_name || ""} ${reviewer?.last_name || ""}`.trim() ||
-			"Zarząd";
+			const userFullName =
+				`${request.user.first_name || ""} ${request.user.last_name || ""}`.trim() ||
+				request.user.email ||
+				`Użytkownik #${request.user_id}`;
+			const fromPillarName =
+				request.fromPillar?.name || "Brak poprzedniego filaru";
+			const toPillarName =
+				request.toPillar?.name || `Filar #${request.to_pillar_id}`;
+
+			try {
+				await sendMail({
+					to: "it@silamlodych.pl",
+					subject: `[Zmiana filaru] ${userFullName}: ${fromPillarName} -> ${toPillarName}`,
+					html: `
+						<p>Wniosek o zmianę filaru został <strong>zatwierdzony</strong>.</p>
+						<ul>
+							<li><strong>Użytkownik:</strong> ${userFullName} (${request.user.email || "brak e-maila"})</li>
+							<li><strong>Poprzedni filar:</strong> ${fromPillarName}</li>
+							<li><strong>Nowy filar:</strong> ${toPillarName}</li>
+							<li><strong>Aktualne filary użytkownika:</strong> ${pillarNames || "brak"}</li>
+							<li><strong>Zatwierdził:</strong> ${reviewerName}</li>
+							<li><strong>ID wniosku:</strong> ${requestId}</li>
+						</ul>
+						<p>Prośba o aktualizację dostępów i przypisań w systemach IT.</p>
+					`,
+				});
+				logger.info(
+					`[PILLAR-REQ] Wysłano maila do IT dla wniosku #${requestId} (${userFullName})`,
+				);
+			} catch (mailError) {
+				logger.error(
+					`[PILLAR-REQ] Błąd wysyłki maila do IT dla wniosku #${requestId}:`,
+					mailError,
+				);
+			}
+		}
 
 		const statusText =
 			status === "approved"
@@ -12083,7 +12162,276 @@ app.post("/api/board", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się dodać członka zarządu" });
 	}
 });
+app.get("/api/admin/tasks-stats", authMiddleware, async (req: any, res) => {
+	try {
+		if (
+			req.user?.role !== "admin" &&
+			req.user?.role !== "board" &&
+			req.user?.role !== "zarząd"
+		) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
 
+		const now = new Date();
+		const year = parseInt(String(req.query.year || now.getFullYear()), 10);
+		const month = parseInt(String(req.query.month || now.getMonth() + 1), 10);
+
+		const startDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
+		const endDate = new Date(Date.UTC(year, month, 1, 0, 0, 0));
+
+		const tasks = await prisma.task.findMany({
+			where: {
+				OR: [
+					{ created_at: { gte: startDate, lt: endDate } },
+					{ due_date: { gte: startDate, lt: endDate } },
+				],
+			},
+			include: {
+				project: {
+					select: {
+						id: true,
+						name: true,
+						pillar: true,
+					},
+				},
+				assignedTo: {
+					select: {
+						id: true,
+						first_name: true,
+						last_name: true,
+						email: true,
+						pillars: true,
+						team: true,
+					},
+				},
+				assignees: {
+					include: {
+						user: {
+							select: {
+								id: true,
+								first_name: true,
+								last_name: true,
+								email: true,
+								pillars: true,
+								team: true,
+							},
+						},
+					},
+				},
+			},
+		});
+
+		const statsByTeam = new Map<
+			string,
+			{
+				teamName: string;
+				total: number;
+				completedOnTime: number;
+				completedLate: number;
+				overdueOpen: number;
+				inProgressOnTrack: number;
+			}
+		>();
+
+		const statsByUser = new Map<
+			string,
+			{
+				userId: number;
+				fullName: string;
+				email: string | null;
+				teamName: string;
+				total: number;
+				completedOnTime: number;
+				completedLate: number;
+				overdueOpen: number;
+				inProgressOnTrack: number;
+			}
+		>();
+
+		const classifyTask = (
+			statusValue: string | null | undefined,
+			dueDate: Date,
+			completedAt: Date | null,
+		) => {
+			const norm = String(statusValue || "").toLowerCase();
+			const isCompleted =
+				norm === "done" ||
+				norm === "completed" ||
+				norm === "finished" ||
+				Boolean(completedAt);
+
+			if (isCompleted) {
+				if (completedAt && completedAt > dueDate) {
+					return "late" as const;
+				}
+				return "on_time" as const;
+			}
+			if (dueDate < now) {
+				return "overdue_open" as const;
+			}
+			return "in_progress" as const;
+		};
+
+		for (const task of tasks) {
+			const teamName =
+				task.pillar?.trim() ||
+				task.project?.pillar?.trim() ||
+				task.assigned_group?.trim() ||
+				task.assignedTo?.pillars?.trim() ||
+				task.assignedTo?.team?.trim() ||
+				"Bez przypisanego zespołu / filaru";
+
+			if (!statsByTeam.has(teamName)) {
+				statsByTeam.set(teamName, {
+					teamName,
+					total: 0,
+					completedOnTime: 0,
+					completedLate: 0,
+					overdueOpen: 0,
+					inProgressOnTrack: 0,
+				});
+			}
+
+			const teamRow = statsByTeam.get(teamName)!;
+			teamRow.total += 1;
+
+			const dueDate = new Date(task.due_date);
+			const assigneeCompletedDates = (task.assignees || [])
+				.map((a) => (a.completed_at ? new Date(a.completed_at) : null))
+				.filter((d): d is Date => d !== null);
+
+			const latestCompletedAt =
+				assigneeCompletedDates.length > 0
+					? new Date(
+							Math.max(...assigneeCompletedDates.map((d) => d.getTime())),
+						)
+					: null;
+
+			const bucket = classifyTask(task.status, dueDate, latestCompletedAt);
+			if (bucket === "on_time") teamRow.completedOnTime += 1;
+			else if (bucket === "late") teamRow.completedLate += 1;
+			else if (bucket === "overdue_open") teamRow.overdueOpen += 1;
+			else teamRow.inProgressOnTrack += 1;
+
+			// Zbieramy przypisane osoby z TaskAssignee, a jeśli puste — z Task.assignedTo
+			const peopleToCount: Array<{
+				user: {
+					id: number;
+					first_name: string;
+					last_name: string;
+					email: string | null;
+				};
+				status?: string | null;
+				completedAt?: Date | null;
+			}> = [];
+
+			if (task.assignees && task.assignees.length > 0) {
+				for (const a of task.assignees) {
+					if (a.user) {
+						peopleToCount.push({
+							user: a.user,
+							status: a.status || task.status,
+							completedAt: a.completed_at ? new Date(a.completed_at) : null,
+						});
+					}
+				}
+			} else if (task.assignedTo) {
+				peopleToCount.push({
+					user: task.assignedTo,
+					status: task.status,
+					completedAt: null,
+				});
+			}
+
+			for (const person of peopleToCount) {
+				const userKey = `${person.user.id}::${teamName}`;
+				if (!statsByUser.has(userKey)) {
+					const fullName =
+						`${person.user.first_name || ""} ${person.user.last_name || ""}`.trim() ||
+						person.user.email ||
+						`Użytkownik #${person.user.id}`;
+					statsByUser.set(userKey, {
+						userId: person.user.id,
+						fullName,
+						email: person.user.email || null,
+						teamName,
+						total: 0,
+						completedOnTime: 0,
+						completedLate: 0,
+						overdueOpen: 0,
+						inProgressOnTrack: 0,
+					});
+				}
+
+				const userRow = statsByUser.get(userKey)!;
+				userRow.total += 1;
+
+				const personBucket = classifyTask(
+					person.status,
+					dueDate,
+					person.completedAt || null,
+				);
+				if (personBucket === "on_time") userRow.completedOnTime += 1;
+				else if (personBucket === "late") userRow.completedLate += 1;
+				else if (personBucket === "overdue_open") userRow.overdueOpen += 1;
+				else userRow.inProgressOnTrack += 1;
+			}
+		}
+
+		const teams = Array.from(statsByTeam.values())
+			.map((item) => ({
+				...item,
+				onTimeRate:
+					item.total > 0
+						? Math.round((item.completedOnTime / item.total) * 100)
+						: 0,
+			}))
+			.sort((a, b) => {
+				if (b.onTimeRate !== a.onTimeRate) return b.onTimeRate - a.onTimeRate;
+				if (b.completedOnTime !== a.completedOnTime)
+					return b.completedOnTime - a.completedOnTime;
+				return a.teamName.localeCompare(b.teamName, "pl");
+			});
+
+		const users = Array.from(statsByUser.values())
+			.map((item) => ({
+				...item,
+				onTimeRate:
+					item.total > 0
+						? Math.round((item.completedOnTime / item.total) * 100)
+						: 0,
+			}))
+			.sort((a, b) => {
+				if (b.onTimeRate !== a.onTimeRate) return b.onTimeRate - a.onTimeRate;
+				if (b.completedOnTime !== a.completedOnTime)
+					return b.completedOnTime - a.completedOnTime;
+				return a.fullName.localeCompare(b.fullName, "pl");
+			});
+
+		const summary = teams.reduce(
+			(acc, item) => {
+				acc.total += item.total;
+				acc.completedOnTime += item.completedOnTime;
+				acc.completedLate += item.completedLate;
+				acc.overdueOpen += item.overdueOpen;
+				acc.inProgressOnTrack += item.inProgressOnTrack;
+				return acc;
+			},
+			{
+				total: 0,
+				completedOnTime: 0,
+				completedLate: 0,
+				overdueOpen: 0,
+				inProgressOnTrack: 0,
+			},
+		);
+
+		res.json({ year, month, summary, teams, users });
+	} catch (error) {
+		logger.error("[ADMIN-TASKS-STATS] Błąd pobierania statystyk zadań:", error);
+		res.status(500).json({ error: "Nie udało się pobrać statystyk zadań" });
+	}
+});
 app.put("/api/board/:id", authMiddleware, async (req: any, res) => {
 	try {
 		const userRole = req.user?.role;
@@ -12930,6 +13278,49 @@ app.post(
 		}
 	},
 );
+app.get("/api/admin/unassigned-and-projects-overview", async (_req, res) => {
+	try {
+		const [projectsWithoutTasks, unassignedMembers] = await Promise.all([
+			prisma.project.findMany({
+				where: {
+					tasks: {
+						none: {},
+					},
+				},
+				select: {
+					id: true,
+					name: true,
+				},
+				orderBy: {
+					id: "asc",
+				},
+			}),
+			prisma.user.findMany({
+				where: {
+					is_active: true,
+					team_members: {
+						none: {},
+					},
+				},
+				select: {
+					id: true,
+					first_name: true,
+					last_name: true,
+					email: true,
+				},
+				orderBy: [{ last_name: "asc" }, { first_name: "asc" }],
+			}),
+		]);
+
+		res.json({
+			projectsWithoutTasks,
+			unassignedMembers,
+		});
+	} catch (error) {
+		logger.error("Błąd pobierania danych do podglądu admina:", error);
+		res.status(500).json({ error: "Nie udało się pobrać danych" });
+	}
+});
 app.get(
 	"/api/my-team/:teamId/leaves",
 	authMiddleware,
@@ -14374,7 +14765,6 @@ app.put("/api/admin/maintenance", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się zmienić trybu" });
 	}
 });
-/* 6. Rozszerzenie GET /meetings o subteamId i filtr subteamId */
 app.listen(port, () => {
 	console.log(`Serwer uruchomiony na porcie ${port}`);
 	verifyMailer();

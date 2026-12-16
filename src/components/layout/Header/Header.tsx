@@ -23,13 +23,13 @@ import styles from "./Header.module.css";
 export interface SearchResult {
 	id: string;
 	type:
-	| "member"
-	| "project"
-	| "guide"
-	| "task"
-	| "vacancy"
-	| "structure"
-	| "social";
+		| "member"
+		| "project"
+		| "guide"
+		| "task"
+		| "vacancy"
+		| "structure"
+		| "social";
 	title: string;
 	subtitle?: string;
 	description?: string;
@@ -65,6 +65,8 @@ interface Notification {
 	time?: string;
 }
 
+const MESSAGE_PREVIEW_LIMIT = 120;
+
 export default function Header({
 	title,
 	onMenuClick,
@@ -82,6 +84,9 @@ export default function Header({
 	const [unreadCount, setUnreadCount] = useState(0);
 	const [_loading, setLoading] = useState(false);
 	const [visibleCount, setVisibleCount] = useState(15);
+	const [expandedNotificationIds, setExpandedNotificationIds] = useState<
+		Record<string, boolean>
+	>({});
 	const dropdownRef = useRef<HTMLDivElement>(null);
 	const [localSearchQuery, setLocalSearchQuery] = useState(searchQuery);
 	const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -184,6 +189,17 @@ export default function Header({
 		} catch (error) {
 			logger.error("Błąd usuwania powiadomienia:", error);
 		}
+	};
+
+	const toggleExpandNotification = (
+		id: string,
+		e: React.MouseEvent<HTMLButtonElement>,
+	) => {
+		e.stopPropagation();
+		setExpandedNotificationIds((prev) => ({
+			...prev,
+			[id]: !prev[id],
+		}));
 	};
 
 	const filteredNotifications = notifications;
@@ -297,8 +313,9 @@ export default function Header({
 				</button>
 
 				<button
-					className={`${styles.topbar__burger} ${isMobileMenuOpen ? styles.topbar__burgerHidden : ""
-						}`}
+					className={`${styles.topbar__burger} ${
+						isMobileMenuOpen ? styles.topbar__burgerHidden : ""
+					}`}
 					onClick={onMobileMenuToggle}
 					aria-label="Menu mobilne"
 				>
@@ -484,55 +501,84 @@ export default function Header({
 										</div>
 									) : (
 										<>
-											{displayedNotifications.map((notification) => (
-												<div
-													key={notification.id}
-													className={`${styles.notification} ${!notification.read ? styles.notification__unread : ""}`}
-													onClick={() => handleNotificationClick(notification)}
-												>
-													<div className={styles.notification__icon}>
-														{getTypeIcon(notification.type)}
-													</div>
-													<div className={styles.notification__content}>
-														<div className={styles.notification__header}>
-															<span className={styles.notification__title}>
-																{notification.title}
-															</span>
-															<button
-																className={styles.notification__delete}
-																onClick={(e) => {
-																	e.stopPropagation();
-																	deleteNotification(notification.id);
-																}}
-																aria-label="Usuń powiadomienie"
-															>
-																<X size={12} />
-															</button>
+											{displayedNotifications.map((notification) => {
+												const isLong =
+													(notification.message?.length || 0) >
+													MESSAGE_PREVIEW_LIMIT;
+												const isExpanded =
+													!!expandedNotificationIds[notification.id];
+												const displayedMessage =
+													isLong && !isExpanded
+														? `${notification.message
+																.slice(0, MESSAGE_PREVIEW_LIMIT)
+																.trimEnd()}...`
+														: notification.message;
+
+												return (
+													<div
+														key={notification.id}
+														className={`${styles.notification} ${!notification.read ? styles.notification__unread : ""}`}
+														onClick={() =>
+															handleNotificationClick(notification)
+														}
+													>
+														<div className={styles.notification__icon}>
+															{getTypeIcon(notification.type)}
 														</div>
-														<p className={styles.notification__message}>
-															{notification.message}
-														</p>
-														<div className={styles.notification__footer}>
-															<span className={styles.notification__time}>
-																<Clock size={12} />
-																{notification.time || "przed chwilą"}
-															</span>
-															{!notification.read && (
-																<span
-																	className={styles.notification__unreadDot}
+														<div className={styles.notification__content}>
+															<div className={styles.notification__header}>
+																<span className={styles.notification__title}>
+																	{notification.title}
+																</span>
+																<button
+																	className={styles.notification__delete}
+																	onClick={(e) => {
+																		e.stopPropagation();
+																		deleteNotification(notification.id);
+																	}}
+																	aria-label="Usuń powiadomienie"
 																>
-																	Nowe
-																</span>
+																	<X size={12} />
+																</button>
+															</div>
+															<p className={styles.notification__message}>
+																{displayedMessage}
+															</p>
+															{isLong && (
+																<button
+																	type="button"
+																	className={styles.notification__expandBtn}
+																	onClick={(e) =>
+																		toggleExpandNotification(notification.id, e)
+																	}
+																>
+																	{isExpanded ? "Zwiń listę" : "Rozwiń listę"}
+																</button>
 															)}
-															{notification.link && (
-																<span className={styles.notification__linkHint}>
-																	Kliknij aby przejść
+															<div className={styles.notification__footer}>
+																<span className={styles.notification__time}>
+																	<Clock size={12} />
+																	{notification.time || "przed chwilą"}
 																</span>
-															)}
+																{!notification.read && (
+																	<span
+																		className={styles.notification__unreadDot}
+																	>
+																		Nowe
+																	</span>
+																)}
+																{notification.link && (
+																	<span
+																		className={styles.notification__linkHint}
+																	>
+																		Kliknij aby przejść
+																	</span>
+																)}
+															</div>
 														</div>
 													</div>
-												</div>
-											))}
+												);
+											})}
 
 											{hasMore && (
 												<button

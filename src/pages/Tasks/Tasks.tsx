@@ -1,11 +1,4 @@
-declare global {
-	interface Window {
-		__tasks?: any;
-		__currentUser?: any;
-	}
-}
-import { useState, useEffect, useCallback } from "react";
-
+import React, { useState, useEffect, useCallback, useMemo, memo } from "react";
 import { toast } from "react-hot-toast";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { UserGroupManager } from "./UserGroupManager";
@@ -28,6 +21,11 @@ import {
 	MessageCircle,
 	ChevronDown,
 	ChevronUp,
+	ChevronRight,
+	ChevronsUpDown,
+	ChevronsDownUp,
+	ArrowUp,
+	ArrowDown,
 	AlertCircle,
 } from "lucide-react";
 import { FiInfo } from "react-icons/fi";
@@ -37,8 +35,28 @@ import { TaskRatingModal } from "./TaskRatingModal";
 
 type TaskStatus = "todo" | "in_progress" | "review" | "done";
 type TaskPriority = "low" | "medium" | "high" | "urgent";
+type GroupByMode =
+	| "role"
+	| "status"
+	| "priority"
+	| "due"
+	| "assignee"
+	| "project"
+	| "none";
+type SortByMode = "priority" | "dueDate" | "title" | "status" | "assignee";
+type SortDir = "asc" | "desc";
+type QuickView = "all" | "mine" | "overdue" | "week";
 
-type Task = {
+interface TaskAssignee {
+	id: string;
+	userId: string;
+	userName: string;
+	status: TaskStatus;
+	startedAt: string | null;
+	completedAt: string | null;
+}
+
+interface Task {
 	id: string;
 	title: string;
 	description: string;
@@ -52,6 +70,7 @@ type Task = {
 	dueDate: string;
 	createdAt: string;
 	updatedAt: string;
+	completedAt?: string;
 	tags: string[];
 	projectId?: string;
 	projectName?: string;
@@ -63,7 +82,6 @@ type Task = {
 	feedbackFileSize?: number;
 	feedbackFileType?: string;
 	feedbackSubmittedAt?: string;
-
 	assignedType?: "user" | "team" | "pillar" | "role";
 	assignedGroup?: string;
 	isRecurring?: boolean;
@@ -85,27 +103,18 @@ type Task = {
 		createdAt: string;
 	}[];
 	pillar?: string;
-
 	rating?: number;
 	rating_comment?: string;
 	rated_at?: string;
 	rated_by?: string;
 	rated_by_name?: string;
-	assignees?: {
-		id: string;
-		userId: string;
-		userName: string;
-		status: TaskStatus;
-		startedAt: string | null;
-		completedAt: string | null;
-	}[];
-};
+	assignees?: TaskAssignee[];
+}
 
-type User = {
+interface CurrentUser {
 	id: string;
 	name: string;
 	role: string;
-
 	teamId?: string;
 	teamName?: string;
 	pillarId?: string;
@@ -113,8 +122,9 @@ type User = {
 	isLeader?: boolean;
 	isTeamCoordinator?: boolean;
 	isPillarCoordinator?: boolean;
-};
-type UserGroup = {
+}
+
+interface UserGroup {
 	id: string;
 	name: string;
 	description: string | null;
@@ -125,73 +135,13 @@ type UserGroup = {
 	user_ids: string[];
 	created_at: string;
 	updated_at: string;
-};
-const STATUS_LABELS: Record<TaskStatus, string> = {
-	todo: "Do zrobienia",
-	in_progress: "W trakcie",
-	review: "Do weryfikacji",
-	done: "Zakończone",
-};
+}
 
-const STATUS_COLORS: Record<TaskStatus, string> = {
-	todo: styles.statusTodo,
-	in_progress: styles.statusInProgress,
-	review: styles.statusReview,
-	done: styles.statusDone,
-};
-
-const PRIORITY_LABELS: Record<TaskPriority, string> = {
-	low: "Niski",
-	medium: "Średni",
-	high: "Wysoki",
-	urgent: "Krytyczny",
-};
-
-const PRIORITY_COLORS: Record<TaskPriority, string> = {
-	low: styles.priorityLow,
-	medium: styles.priorityMedium,
-	high: styles.priorityHigh,
-	urgent: styles.priorityUrgent,
-};
-
-const canManageTask = (user: User, task: Task): boolean => {
-	if (user.role === "admin" || user.role === "board") {
-		return true;
-	}
-
-	if (user.role === "Prezes" || user.role === "Wiceprezes") {
-		return true;
-	}
-
-	if (user.id === task.createdBy) {
-		return true;
-	}
-
-	if (user.isLeader === true) {
-		if (user.pillarName && task.pillar && task.pillar === user.pillarName) {
-			return true;
-		}
-
-		if (
-			user.teamName &&
-			task.assignedGroup &&
-			task.assignedGroup === user.teamName
-		) {
-			return true;
-		}
-	}
-
-	return false;
-};
-
-interface TaskCardProps {
-	task: Task;
-	currentUser: User;
-	onView: (task: Task) => void;
-	onEdit?: (task: Task) => void;
-	onDelete?: (task: Task) => void;
-	onStatusChange: (task: Task, status: TaskStatus, userId?: string) => void;
-	onFeedback?: (task: Task) => void;
+interface ArchivedTask extends Task {
+	completedAt: string;
+	daysToComplete: number;
+	timelineStatus: "early" | "on_time" | "late";
+	daysDiff: number;
 }
 
 interface Comment {
@@ -203,33 +153,324 @@ interface Comment {
 	createdAt: string;
 }
 
-const calculateDaysToComplete = (task: any) => {
+interface TaskRowProps {
+	task: Task;
+	currentUser: CurrentUser;
+	onView: (task: Task) => void;
+	onEdit?: (task: Task) => void;
+	onDelete?: (task: Task) => void;
+	onStatusChange: (task: Task, status: TaskStatus, userId?: string) => void;
+	onFeedback?: (task: Task) => void;
+}
+
+interface TaskDetailModalProps {
+	isOpen: boolean;
+	task: Task | null;
+	currentUser: CurrentUser;
+	onClose: () => void;
+	onEdit?: () => void;
+}
+
+interface FeedbackModalProps {
+	isOpen: boolean;
+	task: Task | null;
+	onClose: () => void;
+	onSubmit: (task: Task, feedbackText: string, file?: File) => void;
+}
+
+interface TaskModalProps {
+	isOpen: boolean;
+	task: Task | null;
+	currentUser: CurrentUser;
+	members: { id: string; name: string }[];
+	projects: { id: string; name: string }[];
+	teams?: string[];
+	pillars?: string[];
+	onClose: () => void;
+	onSave: (task: Task) => void;
+}
+
+interface TaskGroup {
+	key: string;
+	title: string;
+	items: Task[];
+	overdue: number;
+}
+
+declare global {
+	interface Window {
+		__tasks?: Task[];
+		__currentUser?: CurrentUser;
+	}
+}
+
+const PAGE_SIZE = 40;
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+	todo: "Do zrobienia",
+	in_progress: "W trakcie",
+	review: "Do weryfikacji",
+	done: "Zakończone",
+};
+
+const PRIORITY_LABELS: Record<TaskPriority, string> = {
+	low: "Niski",
+	medium: "Średni",
+	high: "Wysoki",
+	urgent: "Krytyczny",
+};
+
+const PRIORITY_ORDER: Record<TaskPriority, number> = {
+	urgent: 0,
+	high: 1,
+	medium: 2,
+	low: 3,
+};
+
+const STATUS_ORDER: Record<TaskStatus, number> = {
+	in_progress: 0,
+	review: 1,
+	todo: 2,
+	done: 3,
+};
+
+const hasElevatedRole = (user: CurrentUser): boolean =>
+	user.role === "admin" ||
+	user.role === "board" ||
+	user.role === "Prezes" ||
+	user.role === "Wiceprezes";
+
+const canManageTask = (user: CurrentUser, task: Task): boolean => {
+	if (hasElevatedRole(user)) return true;
+	if (String(user.id) === String(task.createdBy)) return true;
+
+	if (user.isLeader === true) {
+		if (user.pillarName && task.pillar && user.pillarName === task.pillar) {
+			return true;
+		}
+		if (
+			user.teamName &&
+			task.assignedGroup &&
+			user.teamName === task.assignedGroup
+		) {
+			return true;
+		}
+	}
+
+	return false;
+};
+
+const canViewTask = (task: Task, user: CurrentUser): boolean => {
+	const userId = String(user.id);
+	const taskCreatedBy = String(task.createdBy || "");
+
+	if (hasElevatedRole(user)) return true;
+	if (taskCreatedBy && userId === taskCreatedBy) return true;
+
+	const assignedTo = String(task.assignedTo || "");
+	const assignedUsers = (task.assignedUsers || []).map((id) => String(id));
+	if (assignedTo === userId || assignedUsers.includes(userId)) {
+		return true;
+	}
+
+	if (user.isLeader === true && task.pillar && user.pillarName) {
+		if (
+			task.pillar === user.pillarName ||
+			task.pillar.includes(user.pillarName) ||
+			user.pillarName.includes(task.pillar)
+		) {
+			return true;
+		}
+	}
+
+	return false;
+};
+
+const isTaskAssignedToUser = (task: Task, userId: string): boolean => {
+	const id = String(userId);
+	return (
+		String(task.assignedTo) === id ||
+		Boolean(task.assignedUsers?.map(String).includes(id))
+	);
+};
+
+const calculateDaysToComplete = (task: Task): number => {
 	const created = new Date(task.createdAt);
 	const completed = new Date(task.completedAt || task.updatedAt);
 	const diffTime = Math.abs(completed.getTime() - created.getTime());
 	return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 };
 
-const getTimelineStatus = (task: any) => {
-	const dueDate = new Date(task.dueDate);
-	const completed = new Date(task.completedAt || task.updatedAt);
-
-	const diffDays = Math.ceil(
-		(completed.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24),
-	);
-
-	if (diffDays < -1) return "early";
-	if (diffDays <= 0) return "on_time";
-	return "late";
-};
-
-const calculateDaysDiff = (task: any) => {
+const calculateDaysDiff = (task: Task): number => {
 	const dueDate = new Date(task.dueDate);
 	const completed = new Date(task.completedAt || task.updatedAt);
 	return Math.ceil(
 		(completed.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24),
 	);
 };
+
+const getTimelineStatus = (task: Task): "early" | "on_time" | "late" => {
+	const diffDays = calculateDaysDiff(task);
+	if (diffDays < -1) return "early";
+	if (diffDays <= 0) return "on_time";
+	return "late";
+};
+
+/* ---------- Helpery widoku ---------- */
+
+const getInitials = (name: string): string => {
+	const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+	if (parts.length === 0) return "?";
+	if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+	return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
+
+const isTaskOverdue = (task: Task): boolean =>
+	Boolean(task.dueDate) &&
+	task.status !== "done" &&
+	new Date(task.dueDate).getTime() < Date.now();
+
+const formatDueShort = (date: string): string => {
+	if (!date) return "Brak terminu";
+	const d = new Date(date);
+	const today = new Date();
+	const tomorrow = new Date(today);
+	tomorrow.setDate(tomorrow.getDate() + 1);
+
+	if (d.toDateString() === today.toDateString()) return "Dzisiaj";
+	if (d.toDateString() === tomorrow.toDateString()) return "Jutro";
+	const sameYear = d.getFullYear() === today.getFullYear();
+	return d.toLocaleDateString("pl-PL", {
+		day: "numeric",
+		month: "short",
+		...(sameYear ? {} : { year: "numeric" }),
+	});
+};
+
+type DueBucket = "overdue" | "today" | "week" | "later" | "none" | "done";
+
+const DUE_BUCKETS: { key: DueBucket; title: string }[] = [
+	{ key: "overdue", title: "Po terminie" },
+	{ key: "today", title: "Na dziś" },
+	{ key: "week", title: "Najbliższe 7 dni" },
+	{ key: "later", title: "Później" },
+	{ key: "none", title: "Bez terminu" },
+	{ key: "done", title: "Zakończone" },
+];
+
+const getDueBucket = (task: Task): DueBucket => {
+	if (task.status === "done") return "done";
+	if (!task.dueDate) return "none";
+	const due = new Date(task.dueDate).getTime();
+	const now = new Date();
+	const endOfToday = new Date(now);
+	endOfToday.setHours(23, 59, 59, 999);
+	const endOfWeek = new Date(endOfToday);
+	endOfWeek.setDate(endOfWeek.getDate() + 7);
+
+	if (due < now.getTime()) return "overdue";
+	if (due <= endOfToday.getTime()) return "today";
+	if (due <= endOfWeek.getTime()) return "week";
+	return "later";
+};
+
+const isDueWithinWeek = (task: Task): boolean => {
+	const bucket = getDueBucket(task);
+	return bucket === "today" || bucket === "week";
+};
+
+const makeGroup = (key: string, title: string, items: Task[]): TaskGroup => ({
+	key,
+	title,
+	items,
+	overdue: items.filter(isTaskOverdue).length,
+});
+
+const buildGroups = (
+	items: Task[],
+	mode: GroupByMode,
+	userId: string,
+): TaskGroup[] => {
+	if (mode === "none") {
+		return [makeGroup("all", "Wszystkie zadania", items)];
+	}
+
+	if (mode === "status") {
+		const order: TaskStatus[] = ["in_progress", "review", "todo", "done"];
+		return order
+			.map((st) =>
+				makeGroup(
+					st,
+					STATUS_LABELS[st],
+					items.filter((t) => t.status === st),
+				),
+			)
+			.filter((g) => g.items.length > 0);
+	}
+
+	if (mode === "priority") {
+		const order: TaskPriority[] = ["urgent", "high", "medium", "low"];
+		return order
+			.map((pr) =>
+				makeGroup(
+					pr,
+					PRIORITY_LABELS[pr],
+					items.filter((t) => t.priority === pr),
+				),
+			)
+			.filter((g) => g.items.length > 0);
+	}
+
+	if (mode === "due") {
+		return DUE_BUCKETS.map((b) =>
+			makeGroup(
+				b.key,
+				b.title,
+				items.filter((t) => getDueBucket(t) === b.key),
+			),
+		).filter((g) => g.items.length > 0);
+	}
+
+	if (mode === "assignee" || mode === "project") {
+		const emptyLabel = mode === "assignee" ? "Bez wykonawcy" : "Bez projektu";
+		const map = new Map<string, Task[]>();
+		items.forEach((t) => {
+			const raw = mode === "assignee" ? t.assignedToName : t.projectName || "";
+			const key = raw && raw !== "Nieznany" ? raw : emptyLabel;
+			const list = map.get(key);
+			if (list) list.push(t);
+			else map.set(key, [t]);
+		});
+		return Array.from(map.entries())
+			.sort(([a], [b]) => {
+				if (a === emptyLabel) return 1;
+				if (b === emptyLabel) return -1;
+				return a.localeCompare(b, "pl");
+			})
+			.map(([key, list]) => makeGroup(key, key, list));
+	}
+
+	const mine = items.filter((t) => isTaskAssignedToUser(t, userId));
+	const created = items.filter(
+		(t) =>
+			String(t.createdBy) === String(userId) &&
+			!isTaskAssignedToUser(t, userId),
+	);
+	const others = items.filter(
+		(t) =>
+			!isTaskAssignedToUser(t, userId) &&
+			String(t.createdBy) !== String(userId),
+	);
+
+	return [
+		makeGroup("mine", "Moje zadania", mine),
+		makeGroup("created", "Utworzone przeze mnie", created),
+		makeGroup("others", "Pozostałe", others),
+	].filter((g) => g.items.length > 0);
+};
+
+/* ---------- Archiwum ---------- */
+
 function ArchivedTasksList({
 	tasks,
 	currentUser,
@@ -237,48 +478,66 @@ function ArchivedTasksList({
 	onDelete,
 }: {
 	tasks: ArchivedTask[];
-	currentUser: User;
+	currentUser: CurrentUser;
 	onView: (task: Task) => void;
 	onDelete?: (task: Task) => void;
 }) {
-	return (
-		<div className={styles.archivedSection}>
-			<div className={styles.tasksSectionHeader}>
-				<h2 className={styles.tasksSectionTitle}>
-					Zarchiwizowane zadania
-					<span className={styles.tasksSectionCount}>{tasks.length}</span>
-				</h2>
-			</div>
+	const [limit, setLimit] = useState(PAGE_SIZE);
+	const visible = tasks.slice(0, limit);
+	const hidden = tasks.length - visible.length;
 
-			{tasks.length === 0 ? (
-				<div className={styles.archivedEmpty}>
-					<p>Brak zarchiwizowanych zadań</p>
+	if (tasks.length === 0) {
+		return <div className={styles.empty}>Brak zarchiwizowanych zadań.</div>;
+	}
+
+	return (
+		<div className={styles.table}>
+			<div className={styles.thead}>
+				<span className={styles.thStatic}>Zadanie</span>
+				<span className={styles.thStatic}>Status</span>
+				<span className={styles.thStatic}>Priorytet</span>
+				<span className={styles.thStatic}>Wykonawca</span>
+				<span className={styles.thStatic}>Termin</span>
+				<span />
+			</div>
+			<section className={styles.group}>
+				<div className={`${styles.groupHead} ${styles.groupHeadOpen}`}>
+					<span className={styles.groupTitle}>Zarchiwizowane</span>
+					<span className={styles.groupCount}>{tasks.length}</span>
 				</div>
-			) : (
-				<div className={styles.tasksGrid}>
-					{tasks.map((task) => (
-						<TaskCard
-							key={task.id}
-							task={task as Task}
-							currentUser={currentUser}
-							onView={onView}
-							onEdit={undefined}
-							onDelete={onDelete}
-							onStatusChange={() => {}}
-							onFeedback={undefined}
-						/>
-					))}
-				</div>
-			)}
+				{visible.map((task) => (
+					<TaskRow
+						key={task.id}
+						task={task}
+						currentUser={currentUser}
+						onView={onView}
+						onEdit={undefined}
+						onDelete={onDelete}
+						onStatusChange={() => {}}
+						onFeedback={undefined}
+					/>
+				))}
+				{hidden > 0 && (
+					<button
+						type="button"
+						className={styles.showMore}
+						onClick={() => setLimit((l) => l + PAGE_SIZE)}
+					>
+						<ChevronDown size={14} />
+						Pokaż więcej ({hidden})
+					</button>
+				)}
+			</section>
 		</div>
 	);
 }
-function Comments({ taskId }: { taskId: string; currentUser: User }) {
+
+function Comments({ taskId }: { taskId: string; currentUser: CurrentUser }) {
 	const [comments, setComments] = useState<Comment[]>([]);
 	const [newComment, setNewComment] = useState("");
 	const [loading, setLoading] = useState(true);
 
-	const fetchComments = async () => {
+	const fetchComments = useCallback(async () => {
 		try {
 			const token = localStorage.getItem("accessToken");
 			const response = await fetch(`/api/tasks/${taskId}/comments`, {
@@ -286,14 +545,18 @@ function Comments({ taskId }: { taskId: string; currentUser: User }) {
 			});
 			if (response.ok) {
 				const data = await response.json();
-				setComments(data);
+				setComments(Array.isArray(data) ? data : []);
 			}
 		} catch (error) {
 			logger.error("Błąd pobierania komentarzy:", error);
 		} finally {
 			setLoading(false);
 		}
-	};
+	}, [taskId]);
+
+	useEffect(() => {
+		fetchComments();
+	}, [fetchComments]);
 
 	const addComment = async () => {
 		if (!newComment.trim()) return;
@@ -311,9 +574,9 @@ function Comments({ taskId }: { taskId: string; currentUser: User }) {
 
 			if (response.ok) {
 				const comment = await response.json();
-				setComments([...comments, comment]);
+				setComments((prev) => [...prev, comment]);
 				setNewComment("");
-				toast.success("Komentarz dodany!");
+				toast.success("Komentarz dodany");
 			}
 		} catch (error) {
 			logger.error("Błąd dodawania komentarza:", error);
@@ -321,31 +584,26 @@ function Comments({ taskId }: { taskId: string; currentUser: User }) {
 		}
 	};
 
-	useEffect(() => {
-		fetchComments();
-	}, [taskId]);
-
-	if (loading)
-		return (
-			<div className={styles.commentsLoading}>Ładowanie komentarzy...</div>
-		);
+	if (loading) {
+		return <div className={styles.muted}>Ładowanie komentarzy…</div>;
+	}
 
 	return (
-		<div className={styles.commentsSection}>
-			<h4 className={styles.commentsTitle}>
-				<MessageCircle size={16} />
+		<div className={styles.comments}>
+			<h4 className={styles.detail__heading}>
+				<MessageCircle size={14} />
 				Komentarze ({comments.length})
 			</h4>
 
-			<div className={styles.commentsList}>
+			<div className={styles.comments__list}>
 				{comments.map((comment) => (
-					<div key={comment.id} className={styles.commentItem}>
-						<div className={styles.commentHeader}>
-							<span className={styles.commentAuthor}>
-								<User size={14} />
+					<div key={comment.id} className={styles.comment}>
+						<div className={styles.comment__top}>
+							<span className={styles.comment__author}>
+								<User size={12} />
 								{comment.userName}
 							</span>
-							<span className={styles.commentDate}>
+							<span className={styles.comment__date}>
 								{new Date(comment.createdAt).toLocaleDateString("pl-PL", {
 									day: "numeric",
 									month: "short",
@@ -354,52 +612,34 @@ function Comments({ taskId }: { taskId: string; currentUser: User }) {
 								})}
 							</span>
 						</div>
-						<p className={styles.commentContent}>{comment.content}</p>
+						<p className={styles.comment__body}>{comment.content}</p>
 					</div>
 				))}
 				{comments.length === 0 && (
-					<p className={styles.commentsEmpty}>Brak komentarzy</p>
+					<p className={styles.muted}>Brak komentarzy.</p>
 				)}
 			</div>
 
-			<div className={styles.commentInput}>
+			<div className={styles.comment__form}>
 				<textarea
-					className={styles.commentTextarea}
+					className={styles.textarea}
 					value={newComment}
 					onChange={(e) => setNewComment(e.target.value)}
-					placeholder="Dodaj komentarz..."
+					placeholder="Dodaj komentarz…"
 					rows={2}
 				/>
 				<button
-					className={styles.commentSubmitBtn}
+					type="button"
+					className={styles.btnPrimary}
 					onClick={addComment}
 					disabled={!newComment.trim()}
 				>
-					<Send size={14} />
+					<Send size={13} />
 					Wyślij
 				</button>
 			</div>
 		</div>
 	);
-}
-interface ArchivedTask extends Task {
-	completedAt: string;
-	daysToComplete: number;
-	timelineStatus: "early" | "on_time" | "late";
-	daysDiff: number;
-}
-interface TaskDetailModalProps {
-	isOpen: boolean;
-	task: Task | null;
-	currentUser: User;
-	onClose: () => void;
-	onEdit?: () => void;
-}
-interface FeedbackModalProps {
-	isOpen: boolean;
-	task: Task | null;
-	onClose: () => void;
-	onSubmit: (task: Task, feedbackText: string, file?: File) => void;
 }
 
 function FeedbackModal({
@@ -423,15 +663,15 @@ function FeedbackModal({
 	if (!isOpen || !task) return null;
 
 	const validateForm = () => {
-		const newErrors: Record<string, string> = {};
+		const nextErrors: Record<string, string> = {};
 		if (task.feedbackType === "text" && !feedbackText.trim()) {
-			newErrors.feedbackText = "Odpowiedź tekstowa jest wymagana";
+			nextErrors.feedbackText = "Odpowiedź tekstowa jest wymagana";
 		}
 		if (task.feedbackType === "file" && !file) {
-			newErrors.file = "Plik jest wymagany";
+			nextErrors.file = "Plik jest wymagany";
 		}
-		setErrors(newErrors);
-		return Object.keys(newErrors).length === 0;
+		setErrors(nextErrors);
+		return Object.keys(nextErrors).length === 0;
 	};
 
 	const handleSubmit = (e: React.FormEvent) => {
@@ -442,131 +682,126 @@ function FeedbackModal({
 	};
 
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
+		<div className={styles.backdrop} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
+				<div className={styles.modal__head}>
 					<h2 className={styles.modal__title}>
 						Odpowiedź zwrotna: {task.title}
 					</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
+					<button
+						type="button"
+						className={styles.iconBtn}
+						onClick={onClose}
+						aria-label="Zamknij"
+					>
+						<X size={16} />
 					</button>
 				</div>
 
 				<form onSubmit={handleSubmit} className={styles.modal__form}>
 					<div className={styles.modal__body}>
-						<p className={styles.feedbackInfo}>
+						<p className={styles.muted}>
 							{task.feedbackType === "text"
 								? "Wpisz odpowiedź tekstową dla tego zadania."
 								: "Załącz plik z odpowiedzią dla tego zadania."}
 						</p>
 
 						{task.feedbackType === "text" ? (
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
-									Odpowiedź tekstowa{" "}
-									<span className={styles.modal__required}>*</span>
+							<div className={styles.field}>
+								<label className={styles.label}>
+									Odpowiedź tekstowa <span className={styles.req}>*</span>
 								</label>
 								<textarea
-									className={`${styles.modal__input} ${styles.modal__textarea} ${errors.feedbackText ? styles.modal__inputError : ""}`}
+									className={`${styles.textarea} ${
+										errors.feedbackText ? styles.inputError : ""
+									}`}
 									value={feedbackText}
 									onChange={(e) => {
 										setFeedbackText(e.target.value);
-										if (errors.feedbackText)
-											setErrors({ ...errors, feedbackText: "" });
+										if (errors.feedbackText) {
+											setErrors((prev) => ({ ...prev, feedbackText: "" }));
+										}
 									}}
-									rows={6}
-									placeholder="Napisz swoją odpowiedź..."
+									rows={5}
+									placeholder="Treść odpowiedzi…"
 								/>
 								{errors.feedbackText && (
-									<span className={styles.modal__error}>
-										{errors.feedbackText}
-									</span>
+									<span className={styles.err}>{errors.feedbackText}</span>
 								)}
 							</div>
 						) : (
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
-									Załącz plik <span className={styles.modal__required}>*</span>
+							<div className={styles.field}>
+								<label className={styles.label}>
+									Plik <span className={styles.req}>*</span>
 								</label>
-
-								<div className={styles.fileInputWrapper}>
-									<input
-										type="file"
-										id="feedbackFileInput"
-										className={styles.fileInputHidden}
-										onChange={(e) => {
-											if (e.target.files && e.target.files.length > 0) {
-												setFile(e.target.files[0]);
-												if (errors.file) setErrors({ ...errors, file: "" });
+								<input
+									type="file"
+									id="feedbackFileInput"
+									className={styles.fileHidden}
+									onChange={(e) => {
+										if (e.target.files?.[0]) {
+											setFile(e.target.files[0]);
+											if (errors.file) {
+												setErrors((prev) => ({ ...prev, file: "" }));
 											}
-										}}
-									/>
-									<label
-										htmlFor="feedbackFileInput"
-										className={styles.fileInputLabel}
-									>
-										<FileIcon size={18} />
-
-										<span className={styles.fileInputText}>
-											{file ? (
-												<span className={styles.fileName}>{file.name}</span>
-											) : (
-												"Kliknij lub przeciągnij plik"
-											)}
-										</span>
-										{file && (
-											<button
-												type="button"
-												className={styles.fileRemoveBtn}
-												onClick={(e) => {
-													e.stopPropagation();
-													setFile(null);
-
-													const input = document.getElementById(
-														"feedbackFileInput",
-													) as HTMLInputElement;
-													if (input) input.value = "";
-												}}
-											>
-												<X size={14} />
-											</button>
-										)}
-									</label>
-								</div>
-
+										}
+									}}
+								/>
+								<label htmlFor="feedbackFileInput" className={styles.fileBox}>
+									<FileIcon size={15} />
+									<span className={styles.fileBox__name}>
+										{file ? file.name : "Wybierz plik"}
+									</span>
+									{file && (
+										<button
+											type="button"
+											className={styles.iconBtn}
+											aria-label="Usuń plik"
+											onClick={(e) => {
+												e.preventDefault();
+												e.stopPropagation();
+												setFile(null);
+												const input = document.getElementById(
+													"feedbackFileInput",
+												) as HTMLInputElement | null;
+												if (input) input.value = "";
+											}}
+										>
+											<X size={13} />
+										</button>
+									)}
+								</label>
 								{errors.file && (
-									<span className={styles.modal__error}>{errors.file}</span>
+									<span className={styles.err}>{errors.file}</span>
 								)}
 								{file && (
-									<p className={styles.fileInfo}>
-										{file.name} ({(file.size / 1024).toFixed(1)} KB)
-									</p>
+									<span className={styles.muted}>
+										{(file.size / 1024).toFixed(1)} KB
+									</span>
 								)}
 							</div>
 						)}
 					</div>
 
-					<div className={styles.modal__actions}>
-						<div className={styles.modal__actionsRight}>
-							<button
-								type="button"
-								className={styles.modal__btnCancel}
-								onClick={onClose}
-							>
-								Anuluj
-							</button>
-							<button type="submit" className={styles.modal__btnSave}>
-								<Send size={16} />
-								Wyślij odpowiedź
-							</button>
-						</div>
+					<div className={styles.modal__foot}>
+						<button
+							type="button"
+							className={styles.btnSecondary}
+							onClick={onClose}
+						>
+							Anuluj
+						</button>
+						<button type="submit" className={styles.btnPrimary}>
+							<Send size={14} />
+							Wyślij
+						</button>
 					</div>
 				</form>
 			</div>
 		</div>
 	);
 }
+
 function TaskDetailModal({
 	isOpen,
 	task,
@@ -574,29 +809,29 @@ function TaskDetailModal({
 	onClose,
 	onEdit,
 }: TaskDetailModalProps) {
-	if (!isOpen || !task) return null;
 	const [showAllAssigneesDetail, setShowAllAssigneesDetail] = useState(false);
 
-	const isArchived = (task as any).completedAt !== undefined;
+	if (!isOpen || !task) return null;
 
-	const formatDate = (date: string) => {
-		return new Date(date).toLocaleDateString("pl-PL", {
+	const isArchived = Boolean(task.completedAt);
+	const archivedTask = task as ArchivedTask;
+
+	const formatDate = (date: string) =>
+		new Date(date).toLocaleDateString("pl-PL", {
 			year: "numeric",
 			month: "long",
 			day: "numeric",
 			hour: "2-digit",
 			minute: "2-digit",
 		});
-	};
 
 	const getDaysText = (days: number) => {
-		if (days === 0) return "mniej niż dzień";
+		if (days === 0) return "poniżej 1 dnia";
 		if (days === 1) return "1 dzień";
-		if (days < 5) return `${days} dni`;
 		return `${days} dni`;
 	};
 
-	const getTimelineLabel = (status: string) => {
+	const getTimelineLabel = (status?: string) => {
 		switch (status) {
 			case "early":
 				return "Przed terminem";
@@ -609,36 +844,17 @@ function TaskDetailModal({
 		}
 	};
 
-	const getTimelineColor = (status: string) => {
-		switch (status) {
-			case "early":
-				return "#059669";
-			case "on_time":
-				return "#2563eb";
-			case "late":
-				return "#dc2626";
-			default:
-				return "#6b7280";
-		}
-	};
-
 	const handleDownloadFile = async (fileUrl: string, fileName: string) => {
 		try {
 			const token = localStorage.getItem("accessToken");
-
 			const decodedFileName = decodeURIComponent(fileName);
-
-			let fullUrl = fileUrl;
-			if (fileUrl.startsWith("/uploads")) {
-				fullUrl = `/api${fileUrl}`;
-			}
+			const fullUrl = fileUrl.startsWith("/uploads")
+				? `/api${fileUrl}`
+				: fileUrl;
 
 			const response = await fetch(fullUrl, {
-				headers: {
-					Authorization: `Bearer ${token}`,
-				},
+				headers: { Authorization: `Bearer ${token}` },
 			});
-
 			if (!response.ok) {
 				throw new Error(`Błąd pobierania: ${response.status}`);
 			}
@@ -651,222 +867,175 @@ function TaskDetailModal({
 			document.body.appendChild(link);
 			link.click();
 			document.body.removeChild(link);
-
-			setTimeout(() => {
-				window.URL.revokeObjectURL(url);
-			}, 5000);
-
-			toast.success("Plik pobrany!");
+			setTimeout(() => window.URL.revokeObjectURL(url), 5000);
+			toast.success("Plik pobrany");
 		} catch (error) {
 			logger.error("Błąd pobierania pliku:", error);
 			toast.error("Nie udało się pobrać pliku");
 		}
 	};
 
-	const getStatusLabel = (status: TaskStatus) => {
-		const labels: Record<TaskStatus, string> = {
-			todo: "Do zrobienia",
-			in_progress: "W trakcie",
-			review: "Do weryfikacji",
-			done: "Zakończone",
-		};
-		return labels[status] || status;
-	};
-
-	const getPriorityLabel = (priority: TaskPriority) => {
-		const labels: Record<TaskPriority, string> = {
-			low: "Niski",
-			medium: "Średni",
-			high: "Wysoki",
-			urgent: "Krytyczny",
-		};
-		return labels[priority] || priority;
-	};
+	const canInspectAllAssignees =
+		hasElevatedRole(currentUser) ||
+		String(currentUser.id) === String(task.createdBy);
 
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
+		<div className={styles.backdrop} onClick={onClose}>
 			<div
-				className={`${styles.modal} ${styles.detailModal}`}
+				className={`${styles.modal} ${styles.modalWide}`}
 				onClick={(e) => e.stopPropagation()}
 			>
-				<div className={styles.modal__header}>
+				<div className={styles.modal__head}>
 					<h2 className={styles.modal__title}>{task.title}</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
+					<button
+						type="button"
+						className={styles.iconBtn}
+						onClick={onClose}
+						aria-label="Zamknij"
+					>
+						<X size={16} />
 					</button>
 				</div>
 
 				<div className={styles.modal__body}>
-					<div className={styles.detailRow}>
-						<div className={styles.detailItem}>
-							<span className={styles.detailLabel}>Status</span>
-							<span
-								className={`${styles.detailValue} ${STATUS_COLORS[task.status]}`}
-							>
-								{getStatusLabel(task.status)}
+					<div className={styles.detail__metaRow}>
+						<div>
+							<span className={styles.detail__label}>Status: </span>
+							<span className={styles.badge}>{STATUS_LABELS[task.status]}</span>
+						</div>
+						<div>
+							<span className={styles.detail__label}>Priorytet: </span>
+							<span className={styles.badge}>
+								{PRIORITY_LABELS[task.priority]}
 							</span>
 						</div>
-						<div className={styles.detailItem}>
-							<span className={styles.detailLabel}>Priorytet</span>
-							<span
-								className={`${styles.detailValue} ${PRIORITY_COLORS[task.priority]}`}
-							>
-								{getPriorityLabel(task.priority)}
-							</span>
-						</div>
+						{task.pillar && (
+							<div>
+								<span className={styles.detail__label}>Filar: </span>
+								<span>{task.pillar}</span>
+							</div>
+						)}
 					</div>
 
 					{isArchived && (
-						<div className={styles.detailArchivedInfo}>
-							<div className={styles.detailRow}>
-								<div className={styles.detailItem}>
-									<span className={styles.detailLabel}>Data ukończenia</span>
-									<span className={styles.detailValue}>
-										{formatDate((task as any).completedAt)}
-									</span>
-								</div>
-								<div className={styles.detailItem}>
-									<span className={styles.detailLabel}>Czas wykonania</span>
-									<span className={styles.detailValue}>
-										{getDaysText((task as any).daysToComplete || 0)}
-									</span>
-								</div>
-							</div>
-							<div className={styles.detailRow}>
-								<div className={styles.detailItem}>
-									<span className={styles.detailLabel}>Terminowość</span>
-									<span
-										className={styles.detailValue}
-										style={{
-											color: getTimelineColor((task as any).timelineStatus),
-											fontWeight: 600,
-										}}
-									>
-										{getTimelineLabel((task as any).timelineStatus)}
-									</span>
-								</div>
+						<div className={styles.box}>
+							<div className={styles.detail__metaRow}>
+								<span>
+									<strong>Ukończono:</strong>{" "}
+									{formatDate(archivedTask.completedAt || task.updatedAt)}
+								</span>
+								<span>
+									<strong>Czas:</strong>{" "}
+									{getDaysText(
+										archivedTask.daysToComplete ??
+											calculateDaysToComplete(task),
+									)}
+								</span>
+								<span>
+									<strong>Terminowość:</strong>{" "}
+									{getTimelineLabel(
+										archivedTask.timelineStatus ?? getTimelineStatus(task),
+									)}
+								</span>
 							</div>
 						</div>
 					)}
 
-					<div className={styles.detailSection}>
-						<h4 className={styles.detailSectionTitle}>Opis</h4>
-						<p className={styles.detailDescription}>{task.description}</p>
+					<div className={styles.detail__section}>
+						<h4 className={styles.detail__heading}>Opis</h4>
+						<p className={styles.detail__desc}>
+							{task.description || "Brak opisu."}
+						</p>
 					</div>
 
-					<div className={styles.detailGrid}>
-						<div className={styles.detailItem}>
-							<span className={styles.detailLabel}>Przypisany do</span>
-							<span className={styles.detailValue}>
-								<User size={16} />
-								{task.assignedUsers && task.assignedUsers.length > 0
-									? task.assignees && task.assignees.length > 0
-										? task.assignees[0].userName
-										: task.assignedToName
+					<div className={styles.detail__grid}>
+						<div>
+							<span className={styles.detail__label}>Wykonawca</span>
+							<div className={styles.detail__val}>
+								<User size={14} />
+								{task.assignedUsers &&
+								task.assignedUsers.length > 0 &&
+								task.assignees &&
+								task.assignees.length > 0
+									? task.assignees[0].userName
 									: task.assignedToName}
-							</span>
+							</div>
 						</div>
+
 						{task.projectId && task.projectName && (
-							<div className={styles.detailItem}>
-								<span className={styles.detailLabel}>Projekt</span>
-								<span className={styles.detailValue}>
-									<FolderKanban size={16} />
+							<div>
+								<span className={styles.detail__label}>Projekt</span>
+								<div className={styles.detail__val}>
+									<FolderKanban size={14} />
 									{task.projectName}
-								</span>
+								</div>
 							</div>
 						)}
-						<div className={styles.detailItem}>
-							<span className={styles.detailLabel}>Termin</span>
-							<span className={styles.detailValue}>
-								<Calendar size={16} />
+
+						<div>
+							<span className={styles.detail__label}>Termin</span>
+							<div className={styles.detail__val}>
+								<Calendar size={14} />
 								{formatDate(task.dueDate)}
-							</span>
+							</div>
 						</div>
-						<div className={styles.detailItem}>
-							<span className={styles.detailLabel}>Utworzone</span>
-							<span className={styles.detailValue}>
+
+						<div>
+							<span className={styles.detail__label}>Utworzone</span>
+							<div className={styles.detail__val}>
 								{formatDate(task.createdAt)}
-							</span>
+							</div>
 						</div>
-						<div className={styles.detailItem}>
-							<span className={styles.detailLabel}>Przypisani</span>
-							<div className={styles.detailValue}>
+
+						<div>
+							<span className={styles.detail__label}>Przypisani</span>
+							<div className={styles.detail__val}>
 								{task.assignedUsers && task.assignedUsers.length > 0 ? (
-									currentUser.role === "admin" ||
-									currentUser.role === "board" ||
-									currentUser.role === "Prezes" ||
-									currentUser.role === "Wiceprezes" ||
-									currentUser.id === task.createdBy ? (
-										<div className={styles.detailAssigneesWrapper}>
-											<div className={styles.detailAssigneesSummary}>
-												<Users size={16} />
-												<span className={styles.assigneesCount}>
-													{task.assignedUsers.length}{" "}
-													{task.assignedUsers.length === 1
-														? "osoba"
-														: task.assignedUsers.length < 5
-															? "osoby"
-															: "osób"}
-												</span>
+									canInspectAllAssignees ? (
+										<div className={styles.assigneesDetail}>
+											<div className={styles.assigneesDetail__top}>
+												<Users size={14} />
+												<span>{task.assignedUsers.length} osób</span>
 												{task.assignees && task.assignees.length > 2 && (
 													<button
-														className={styles.toggleAssigneesBtn}
+														type="button"
+														className={styles.linkBtn}
 														onClick={() =>
-															setShowAllAssigneesDetail(!showAllAssigneesDetail)
+															setShowAllAssigneesDetail((prev) => !prev)
 														}
 													>
 														{showAllAssigneesDetail ? (
-															<ChevronUp size={16} />
+															<ChevronUp size={14} />
 														) : (
-															<ChevronDown size={16} />
+															<ChevronDown size={14} />
 														)}
 													</button>
 												)}
 											</div>
-
-											{showAllAssigneesDetail && task.assignees && (
-												<div className={styles.detailAssigneesList}>
-													{task.assignees.map((a) => (
-														<div key={a.id} className={styles.detailAssignee}>
-															<span className={styles.detailAssigneeName}>
+											{task.assignees && task.assignees.length > 0 && (
+												<div className={styles.assigneesDetail__list}>
+													{(showAllAssigneesDetail || task.assignees.length <= 2
+														? task.assignees
+														: task.assignees.slice(0, 2)
+													).map((a) => (
+														<div key={a.id} className={styles.assigneeChip}>
+															<span>
 																{a.userName}
-																{a.userId === currentUser.id && " (Ty)"}
+																{a.userId === currentUser.id ? " (Ty)" : ""}
 															</span>
-															<span
-																className={`${styles.detailAssigneeStatus} ${styles[`status_${a.status}`]}`}
-															>
+															<span className={styles.badge}>
 																{STATUS_LABELS[a.status]}
 															</span>
 														</div>
 													))}
 												</div>
 											)}
-
-											{task.assignees &&
-												task.assignees.length <= 2 &&
-												task.assignees.length > 0 && (
-													<div className={styles.detailAssigneesList}>
-														{task.assignees.map((a) => (
-															<div key={a.id} className={styles.detailAssignee}>
-																<span className={styles.detailAssigneeName}>
-																	{a.userName}
-																	{a.userId === currentUser.id && " (Ty)"}
-																</span>
-																<span
-																	className={`${styles.detailAssigneeStatus} ${styles[`status_${a.status}`]}`}
-																>
-																	{STATUS_LABELS[a.status]}
-																</span>
-															</div>
-														))}
-													</div>
-												)}
 										</div>
 									) : (
 										<span>
-											Ty{" "}
+											Ty
 											{task.assignedUsers.length > 1
-												? `(+${task.assignedUsers.length - 1} innych)`
+												? ` (+${task.assignedUsers.length - 1} innych)`
 												: ""}
 										</span>
 									)
@@ -878,12 +1047,12 @@ function TaskDetailModal({
 					</div>
 
 					{task.tags.length > 0 && (
-						<div className={styles.detailSection}>
-							<h4 className={styles.detailSectionTitle}>Tagi</h4>
-							<div className={styles.detailTags}>
+						<div className={styles.detail__section}>
+							<h4 className={styles.detail__heading}>Tagi</h4>
+							<div className={styles.chips}>
 								{task.tags.map((tag) => (
-									<span key={tag} className={styles.detailTag}>
-										<Tag size={12} />
+									<span key={tag} className={styles.chip}>
+										<Tag size={11} />
 										{tag}
 									</span>
 								))}
@@ -892,31 +1061,24 @@ function TaskDetailModal({
 					)}
 
 					{task.requiresFeedback && (
-						<div className={styles.detailSection}>
-							<h4 className={styles.detailSectionTitle}>
-								Odpowiedź zwrotna
-								{task.feedbackSubmittedAt ? (
-									<span className={styles.feedbackSubmitted}>Przesłana</span>
-								) : (
-									<span className={styles.feedbackPending}>Oczekuje</span>
-								)}
+						<div className={styles.detail__section}>
+							<h4 className={styles.detail__heading}>
+								Odpowiedź zwrotna —{" "}
+								{task.feedbackSubmittedAt ? "Przesłana" : "Oczekuje"}
 							</h4>
 							{task.feedbackSubmittedAt ? (
-								<div className={styles.feedbackContent}>
-									<p className={styles.feedbackMeta}>
+								<div className={styles.box}>
+									<span className={styles.muted}>
 										Przesłano: {formatDate(task.feedbackSubmittedAt)}
-									</p>
+									</span>
 									{task.feedbackType === "text" && task.feedbackText && (
-										<div className={styles.feedbackText}>
-											<strong>Odpowiedź:</strong>
-											<p>{task.feedbackText}</p>
-										</div>
+										<p className={styles.detail__desc}>{task.feedbackText}</p>
 									)}
 									{task.feedbackType === "file" && task.feedbackFile && (
-										<div className={styles.feedbackFile}>
-											<strong>Załącznik:</strong>
+										<div>
 											<button
-												className={styles.feedbackDownloadBtn}
+												type="button"
+												className={styles.btnSecondary}
 												onClick={() =>
 													handleDownloadFile(
 														task.feedbackFile!,
@@ -926,15 +1088,11 @@ function TaskDetailModal({
 											>
 												{task.feedbackFileName || "Pobierz plik"}
 											</button>
-
-											<div className={styles.detailSection}>
-												<Comments taskId={task.id} currentUser={currentUser} />
-											</div>
 										</div>
 									)}
 								</div>
 							) : (
-								<p className={styles.feedbackEmpty}>Brak odpowiedzi zwrotnej</p>
+								<p className={styles.muted}>Brak odpowiedzi zwrotnej.</p>
 							)}
 						</div>
 					)}
@@ -942,57 +1100,57 @@ function TaskDetailModal({
 					{task.rating !== undefined &&
 						task.rating !== null &&
 						task.rating > 0 && (
-							<div className={styles.detailSection}>
-								<h4 className={styles.detailSectionTitle}>
-									Ocena trudności zadania
-								</h4>
-								<div className={styles.ratingDisplay}>
-									<div className={styles.ratingStars}>
-										{[1, 2, 3, 4, 5].map((star) => (
-											<span
-												key={star}
-												className={`${styles.ratingStar} ${star <= (task.rating || 0) ? styles.ratingStarFilled : ""}`}
-											></span>
-										))}
-										<span className={styles.ratingValue}>{task.rating}/5</span>
+							<div className={styles.detail__section}>
+								<h4 className={styles.detail__heading}>Ocena trudności</h4>
+								<div className={styles.box}>
+									<div>
+										<strong>{task.rating}/5</strong>
 									</div>
 									{task.rating_comment && (
-										<div className={styles.ratingComment}>
-											<strong>Komentarz:</strong>
-											<p>{task.rating_comment}</p>
-										</div>
+										<p className={styles.detail__desc}>{task.rating_comment}</p>
 									)}
 									{task.rated_at && (
-										<div className={styles.ratingMeta}>
-											<span>Oceniono: {formatDate(task.rated_at)}</span>
-											{task.rated_by_name && (
-												<span>Ocenił: {task.rated_by_name}</span>
-											)}
-										</div>
+										<span className={styles.muted}>
+											Oceniono: {formatDate(task.rated_at)}
+											{task.rated_by_name ? ` — ${task.rated_by_name}` : ""}
+										</span>
 									)}
 								</div>
 							</div>
 						)}
+
+					<div className={styles.detail__section}>
+						<Comments taskId={task.id} currentUser={currentUser} />
+					</div>
 				</div>
 
-				<div className={styles.modal__actions}>
-					<div className={styles.modal__actionsRight}>
-						<button className={styles.modal__btnCancel} onClick={onClose}>
-							Zamknij
+				<div className={styles.modal__foot}>
+					<button
+						type="button"
+						className={styles.btnSecondary}
+						onClick={onClose}
+					>
+						Zamknij
+					</button>
+					{!isArchived && onEdit && canManageTask(currentUser, task) && (
+						<button
+							type="button"
+							className={styles.btnPrimary}
+							onClick={onEdit}
+						>
+							<Edit size={14} />
+							Edytuj
 						</button>
-						{!isArchived && onEdit && canManageTask(currentUser, task) && (
-							<button className={styles.modal__btnSave} onClick={onEdit}>
-								<Edit size={16} />
-								Edytuj
-							</button>
-						)}
-					</div>
+					)}
 				</div>
 			</div>
 		</div>
 	);
 }
-function TaskCard({
+
+/* ---------- Wiersz zadania ---------- */
+
+const TaskRow = memo(function TaskRow({
 	task,
 	currentUser,
 	onView,
@@ -1000,302 +1158,279 @@ function TaskCard({
 	onDelete,
 	onStatusChange,
 	onFeedback,
-}: TaskCardProps) {
-	const canManage = canManageTask(currentUser, task);
-	const isAssignedToMe =
-		task.assignedTo === currentUser.id ||
-		(task.assignedUsers && task.assignedUsers.includes(currentUser.id));
+}: TaskRowProps) {
 	const [showAllAssignees, setShowAllAssignees] = useState(false);
 
-	const isArchived = (task as any).completedAt !== undefined;
+	const canManage = canManageTask(currentUser, task);
+	const isAssignedToMe = isTaskAssignedToUser(task, currentUser.id);
+	const isArchived = Boolean(task.completedAt);
+	const overdue = isTaskOverdue(task);
 
-	const formatDate = (date: string) => {
-		const d = new Date(date);
-		const today = new Date();
-		const tomorrow = new Date(today);
-		tomorrow.setDate(tomorrow.getDate() + 1);
+	const isMultiUser = Boolean(
+		task.assignedUsers && task.assignedUsers.length > 1,
+	);
 
-		if (d.toDateString() === today.toDateString()) return "Dzisiaj";
-		if (d.toDateString() === tomorrow.toDateString()) return "Jutro";
-		return d.toLocaleDateString("pl-PL", { day: "numeric", month: "short" });
-	};
-
-	const isOverdue =
-		task.dueDate &&
-		new Date(task.dueDate) < new Date() &&
-		task.status !== "done";
-	const isMultiUser = task.assignedUsers && task.assignedUsers.length > 1;
-
-	const currentUserStatus = isMultiUser
-		? task.assignees?.find((a) => a.userId === currentUser.id)?.status ||
-			task.status
+	const currentUserStatus: TaskStatus = isMultiUser
+		? task.assignees?.find((a) => String(a.userId) === String(currentUser.id))
+				?.status || task.status
 		: task.status;
 
 	const canChangeStatus = isMultiUser
-		? task.assignedUsers?.includes(currentUser.id) || false
-		: task.assignedTo === currentUser.id ||
-			(task.assignedUsers && task.assignedUsers.includes(currentUser.id));
+		? Boolean(task.assignedUsers?.map(String).includes(String(currentUser.id)))
+		: isAssignedToMe;
 
-	const getAssignedNames = () => {
+	const canSeeAllAssignees =
+		hasElevatedRole(currentUser) ||
+		String(currentUser.id) === String(task.createdBy);
+
+	const getAssignedLabel = () => {
 		if (isMultiUser && task.assignees && task.assignees.length > 0) {
-			const canSeeAll =
-				currentUser.role === "admin" ||
-				currentUser.role === "board" ||
-				currentUser.role === "Prezes" ||
-				currentUser.role === "Wiceprezes" ||
-				currentUser.id === task.createdBy;
-
-			if (canSeeAll) {
+			if (canSeeAllAssignees) {
 				return `${task.assignees.length} przypisanych`;
-			} else {
-				const currentUserAssignee = task.assignees.find(
-					(a) => a.userId === currentUser.id,
-				);
-				if (currentUserAssignee) {
-					return `Ty ${task.assignees.length > 1 ? `+ ${task.assignees.length - 1} ${task.assignees.length - 1 === 1 ? "inny" : "innych"}` : ""}`;
-				}
-				return "Przypisany do Ciebie";
 			}
+			const mine = task.assignees.find(
+				(a) => String(a.userId) === String(currentUser.id),
+			);
+			if (mine) {
+				const others = task.assignees.length - 1;
+				return others > 0
+					? `Ty + ${others} ${others === 1 ? "inny" : "innych"}`
+					: "Ty";
+			}
+			return "Przypisany do Ciebie";
 		}
-
 		return task.assignedToName;
 	};
 
+	const assignedLabel = getAssignedLabel();
+	const showAuthor =
+		currentUser.role === "admin" || currentUser.role === "board";
+	const canToggleAssignees =
+		isMultiUser &&
+		Boolean(task.assignees && task.assignees.length > 0) &&
+		canSeeAllAssignees;
+
 	return (
-		<div
-			className={`${styles.taskCard} ${isOverdue ? styles.taskCardOverdue : ""} ${isAssignedToMe ? styles.taskCardMyTask : ""} ${isArchived ? styles.taskCardArchived : ""}`}
+		<article
+			className={`${styles.row} ${styles[`prio_${task.priority}`] || ""} ${
+				isArchived ? styles.rowMuted : ""
+			}`}
 		>
-			<div className={styles.taskCard__header}>
-				<div className={styles.taskCard__titleRow}>
-					<h3 className={styles.taskCard__title}>{task.title}</h3>
+			<div className={styles.cellMain}>
+				<button
+					type="button"
+					className={styles.rowTitle}
+					onClick={() => onView(task)}
+					title={task.description || task.title}
+				>
+					{task.title}
+				</button>
+				<div className={styles.rowSub}>
+					{task.projectId && task.projectName && (
+						<span className={styles.subItem}>
+							<FolderKanban size={12} />
+							{task.projectName}
+						</span>
+					)}
+					{task.tags.slice(0, 2).map((tag) => (
+						<span key={tag} className={styles.tag}>
+							{tag}
+						</span>
+					))}
+					{task.tags.length > 2 && (
+						<span className={styles.tag}>+{task.tags.length - 2}</span>
+					)}
+					{!isArchived &&
+						task.requiresFeedback &&
+						task.status === "done" &&
+						!task.feedbackSubmittedAt &&
+						onFeedback && (
+							<button
+								type="button"
+								className={styles.linkBtn}
+								onClick={() => onFeedback(task)}
+							>
+								<Send size={12} />
+								Dodaj odpowiedź
+							</button>
+						)}
+					{!isArchived && task.requiresFeedback && task.feedbackSubmittedAt && (
+						<span className={`${styles.subItem} ${styles.subOk}`}>
+							<Check size={12} />
+							Odpowiedź przesłana
+						</span>
+					)}
+					{showAuthor && (
+						<span className={styles.subItem}>
+							{String(task.createdBy) === String(currentUser.id)
+								? "Autor: Ty"
+								: `Autor: ${task.createdByName || "Nieznany"}`}
+						</span>
+					)}
+				</div>
+			</div>
+
+			<div className={styles.rowMeta}>
+				<div className={styles.cell}>
+					<span className={`${styles.dot} ${styles[`st_${task.status}`]}`} />
+					<span className={styles.cellLabel}>{STATUS_LABELS[task.status]}</span>
+				</div>
+
+				<div className={styles.cell}>
 					<span
-						className={`${styles.taskCard__priority} ${PRIORITY_COLORS[task.priority]}`}
+						className={`${styles.prioMark} ${styles[`pm_${task.priority}`]}`}
+						aria-hidden="true"
+					>
+						<i />
+						<i />
+						<i />
+					</span>
+					<span
+						className={`${styles.cellLabel} ${
+							styles[`prioText_${task.priority}`] || ""
+						}`}
 					>
 						{PRIORITY_LABELS[task.priority]}
 					</span>
 				</div>
-				<span
-					className={`${styles.taskCard__status} ${STATUS_COLORS[task.status]}`}
-				>
-					{STATUS_LABELS[task.status]}
-				</span>
-			</div>
 
-			<p className={styles.taskCard__description}>{task.description}</p>
-
-			<div className={styles.taskCard__meta}>
-				<div className={styles.taskCard__metaItem}>
-					<User size={14} />
-					<span>{getAssignedNames()}</span>
+				<div className={styles.cell}>
+					<span
+						className={`${styles.avatar} ${isMultiUser ? styles.avatarGroup : ""}`}
+						aria-hidden="true"
+					>
+						{isMultiUser ? (
+							<Users size={12} />
+						) : (
+							getInitials(task.assignedToName)
+						)}
+					</span>
+					<span className={styles.cellLabel} title={assignedLabel}>
+						{assignedLabel}
+					</span>
+					{canToggleAssignees && (
+						<button
+							type="button"
+							className={styles.iconBtn}
+							onClick={() => setShowAllAssignees((prev) => !prev)}
+							aria-label={
+								showAllAssignees ? "Ukryj przypisanych" : "Pokaż przypisanych"
+							}
+							aria-expanded={showAllAssignees}
+						>
+							{showAllAssignees ? (
+								<ChevronUp size={14} />
+							) : (
+								<ChevronDown size={14} />
+							)}
+						</button>
+					)}
 				</div>
-				{task.projectId && task.projectName && (
-					<div className={styles.taskCard__metaItem}>
-						<FolderKanban size={14} />
-						<span>{task.projectName}</span>
-					</div>
-				)}
-				<div className={styles.taskCard__metaItem}>
-					<Calendar size={14} />
-					<span className={isOverdue ? styles.taskCard__dateOverdue : ""}>
-						{formatDate(task.dueDate)}
+
+				<div className={`${styles.cell} ${styles.dueCell}`}>
+					<span className={overdue ? styles.overdue : ""}>
+						{formatDueShort(task.dueDate)}
 					</span>
 				</div>
-
-				{(currentUser.role === "admin" || currentUser.role === "board") && (
-					<div className={styles.taskCard__metaItem}>
-						<span className={styles.taskCard__createdByBadge}>
-							{task.createdBy === currentUser.id
-								? "Utworzone przez Ciebie"
-								: `Utworzył: ${task.createdByName || "Nieznany"}`}
-						</span>
-					</div>
-				)}
-				{task.tags.length > 0 && (
-					<div className={styles.taskCard__tags}>
-						{task.tags.slice(0, 2).map((tag) => (
-							<span key={tag} className={styles.taskCard__tag}>
-								<Tag size={12} />
-								{tag}
-							</span>
-						))}
-						{task.tags.length > 2 && (
-							<span className={styles.taskCard__tag}>
-								+{task.tags.length - 2}
-							</span>
-						)}
-					</div>
-				)}
 			</div>
 
-			{isMultiUser &&
-				task.assignees &&
-				task.assignees.length > 0 &&
-				(currentUser.role === "admin" ||
-					currentUser.role === "board" ||
-					currentUser.role === "Prezes" ||
-					currentUser.role === "Wiceprezes" ||
-					currentUser.id === task.createdBy) && (
-					<div className={styles.taskCard__assignees}>
-						<span className={styles.taskCard__assigneesLabel}>
-							Postęp przypisanych ({task.assignees.length}):
-						</span>
-						<div className={styles.taskCard__assigneesList}>
-							{(showAllAssignees
-								? task.assignees
-								: task.assignees.slice(0, 2)
-							).map((assignee) => {
-								const isCurrentUser = assignee.userId === currentUser.id;
-								return (
-									<div
-										key={assignee.id}
-										className={`${styles.assigneeStatus} ${styles[`status_${assignee.status}`]} ${isCurrentUser ? styles.assigneeCurrent : ""}`}
-										title={`${assignee.userName}: ${STATUS_LABELS[assignee.status]}`}
-									>
-										<span className={styles.assigneeDot} />
-										<span className={styles.assigneeName}>
-											{assignee.userName}
-											{isCurrentUser && " (Ty)"}
-										</span>
-										<span className={styles.assigneeStatusLabel}>
-											{STATUS_LABELS[assignee.status]}
-										</span>
-									</div>
-								);
-							})}
-						</div>
-
-						{task.assignees.length > 2 && (
-							<button
-								className={styles.showMoreBtn}
-								onClick={() => setShowAllAssignees(!showAllAssignees)}
-							>
-								{showAllAssignees ? (
-									<>
-										<ChevronUp size={14} />
-										Pokaż mniej
-									</>
-								) : (
-									<>
-										<ChevronDown size={14} />
-										Pokaż wszystkich ({task.assignees.length - 2} więcej)
-									</>
-								)}
-							</button>
-						)}
-					</div>
-				)}
-
-			<div className={styles.taskCard__actions}>
+			<div className={styles.cellActions}>
 				{!isArchived && canChangeStatus && (
-					<div className={styles.taskCard__statusActions}>
-						{currentUserStatus !== "done" && (
-							<button
-								className={styles.taskCard__statusBtn}
-								onClick={() => onStatusChange(task, "done", currentUser.id)}
-								title="Zakończ zadanie"
-							>
-								<Check size={16} />
-								Zakończ
-							</button>
-						)}
+					<>
 						{currentUserStatus === "todo" && (
 							<button
-								className={styles.taskCard__statusBtn}
+								type="button"
+								className={styles.btnSmall}
 								onClick={() =>
 									onStatusChange(task, "in_progress", currentUser.id)
 								}
-								title="Rozpocznij"
 							>
-								<Clock size={16} />
+								<Clock size={12} />
 								Rozpocznij
 							</button>
 						)}
 						{currentUserStatus === "in_progress" && (
 							<button
-								className={styles.taskCard__statusBtn}
+								type="button"
+								className={styles.btnSmall}
 								onClick={() => onStatusChange(task, "review", currentUser.id)}
-								title="Prześlij do weryfikacji"
 							>
-								<Eye size={16} />
-								Prześlij do weryfikacji
+								<Eye size={12} />
+								Weryfikacja
 							</button>
 						)}
-					</div>
+						{currentUserStatus !== "done" && (
+							<button
+								type="button"
+								className={`${styles.iconBtn} ${styles.iconBtnOk}`}
+								onClick={() => onStatusChange(task, "done", currentUser.id)}
+								title="Zakończ"
+								aria-label={`Zakończ: ${task.title}`}
+							>
+								<Check size={15} />
+							</button>
+						)}
+					</>
 				)}
 
-				<div className={styles.taskCard__actionBtns}>
+				<div className={styles.hoverBtns}>
 					<button
-						className={styles.taskCard__actionBtn}
+						type="button"
+						className={styles.iconBtn}
 						onClick={() => onView(task)}
 						title="Szczegóły"
+						aria-label={`Szczegóły: ${task.title}`}
 					>
-						<Eye size={16} />
+						<Eye size={15} />
 					</button>
 
-					{!isArchived && canManage && (
+					{!isArchived && canManage && onEdit && (
 						<button
-							className={styles.taskCard__actionBtn}
-							onClick={() => onEdit?.(task)}
+							type="button"
+							className={styles.iconBtn}
+							onClick={() => onEdit(task)}
 							title="Edytuj"
+							aria-label={`Edytuj: ${task.title}`}
 						>
-							<Edit size={16} />
+							<Edit size={15} />
 						</button>
 					)}
 
-					{canManage && (
+					{canManage && onDelete && (
 						<button
-							className={`${styles.taskCard__actionBtn} ${styles.taskCard__actionBtnDanger}`}
-							onClick={() => {
-								if (onDelete) {
-									onDelete(task);
-								} else {
-									logger.error("onDelete jest undefined!");
-								}
-							}}
+							type="button"
+							className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+							onClick={() => onDelete(task)}
 							title="Usuń"
+							aria-label={`Usuń: ${task.title}`}
 						>
-							<Trash2 size={16} />
+							<Trash2 size={15} />
 						</button>
-					)}
-
-					{!isArchived &&
-						task.requiresFeedback &&
-						task.status === "done" &&
-						!task.feedbackSubmittedAt && (
-							<button
-								className={styles.taskCard__feedbackBtn}
-								onClick={() => onFeedback?.(task)}
-								title="Dodaj odpowiedź zwrotną"
-							>
-								<Send size={14} />
-								Odpowiedź
-							</button>
-						)}
-
-					{!isArchived && task.requiresFeedback && task.feedbackSubmittedAt && (
-						<span className={styles.taskCard__feedbackDone}>
-							<Check size={14} />
-							Odpowiedź przesłana
-						</span>
 					)}
 				</div>
 			</div>
-		</div>
-	);
-}
 
-interface TaskModalProps {
-	isOpen: boolean;
-	task: Task | null;
-	currentUser: User;
-	members: { id: string; name: string }[];
-	projects: { id: string; name: string }[];
-	teams?: string[];
-	pillars?: string[];
-	onClose: () => void;
-	onSave: (task: Task) => void;
-	onDelete?: (task: Task) => void;
-}
+			{canToggleAssignees && showAllAssignees && task.assignees && (
+				<div className={styles.row__assignees}>
+					<span className={styles.muted}>
+						Przypisani ({task.assignees.length}):
+					</span>
+					<div className={styles.chips}>
+						{task.assignees.map((assignee) => (
+							<span key={assignee.id} className={styles.chip}>
+								{assignee.userName}
+								{String(assignee.userId) === String(currentUser.id)
+									? " (Ty)"
+									: ""}{" "}
+								— {STATUS_LABELS[assignee.status]}
+							</span>
+						))}
+					</div>
+				</div>
+			)}
+		</article>
+	);
+});
 
 function TaskModal({
 	isOpen,
@@ -1336,12 +1471,14 @@ function TaskModal({
 		recurrencePattern: "weekly",
 		recurrenceEndDate: "",
 	});
-	const handleGroupsChange = useCallback((updatedGroups: UserGroup[]) => {
-		setGroups(updatedGroups);
-	}, []);
 	const [newTag, setNewTag] = useState("");
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const [groups, setGroups] = useState<UserGroup[]>([]);
+
+	const handleGroupsChange = useCallback((updatedGroups: UserGroup[]) => {
+		setGroups(updatedGroups);
+	}, []);
+
 	useEffect(() => {
 		const fetchGroups = async () => {
 			try {
@@ -1351,7 +1488,7 @@ function TaskModal({
 				});
 				if (response.ok) {
 					const data = await response.json();
-					setGroups(data);
+					setGroups(Array.isArray(data) ? data : []);
 				}
 			} catch (error) {
 				logger.error("Błąd pobierania grup:", error);
@@ -1361,10 +1498,10 @@ function TaskModal({
 			fetchGroups();
 		}
 	}, [isOpen]);
+
 	useEffect(() => {
 		const checkAvailability = async () => {
-			if (!isOpen) return;
-			if (selectedUsers.length === 0 || !formData.dueDate) {
+			if (!isOpen || selectedUsers.length === 0 || !formData.dueDate) {
 				setAvailabilityConflicts([]);
 				return;
 			}
@@ -1394,7 +1531,10 @@ function TaskModal({
 
 		checkAvailability();
 	}, [isOpen, selectedUsers, formData.dueDate]);
+
 	useEffect(() => {
+		if (!isOpen) return;
+
 		if (task) {
 			setFormData({
 				...task,
@@ -1409,25 +1549,25 @@ function TaskModal({
 				isRecurring: task.isRecurring || false,
 				recurrencePattern: task.recurrencePattern || "weekly",
 				recurrenceEndDate: task.recurrenceEndDate || "",
-
 				assignedTo: task.assignedTo || "",
 			});
 
-			if (task.assignedTo) {
+			if (task.assignedUsers && task.assignedUsers.length > 0) {
+				setSelectedUsers(
+					task.assignedUsers.map((id) => {
+						const member = members.find((m) => String(m.id) === String(id));
+						return { id: String(id), name: member?.name || "Nieznany" };
+					}),
+				);
+			} else if (task.assignedTo) {
 				setSelectedUsers([
 					{
-						id: task.assignedTo,
+						id: String(task.assignedTo),
 						name: task.assignedToName || "Nieznany",
 					},
 				]);
-			}
-
-			if (task.assignedUsers && task.assignedUsers.length > 0) {
-				const users = task.assignedUsers.map((id: string) => {
-					const member = members.find((m) => m.id === id);
-					return { id, name: member?.name || "Nieznany" };
-				});
-				setSelectedUsers(users);
+			} else {
+				setSelectedUsers([]);
 			}
 		} else {
 			setFormData({
@@ -1454,25 +1594,28 @@ function TaskModal({
 			});
 			setSelectedUsers([]);
 		}
-	}, [task, currentUser, members]);
+		setSelectedGroupId("");
+		setSearchUser("");
+		setUserSuggestions([]);
+		setErrors({});
+	}, [isOpen, task, currentUser, members]);
 
 	if (!isOpen) return null;
 
-	const isEdit = !!task;
+	const isEdit = Boolean(task);
 
 	const validateForm = () => {
-		const newErrors: Record<string, string> = {};
-		if (!formData.title?.trim()) newErrors.title = "Tytuł jest wymagany";
-
+		const nextErrors: Record<string, string> = {};
+		if (!formData.title?.trim()) nextErrors.title = "Tytuł jest wymagany";
 		if (formData.assignedType === "user" && selectedUsers.length === 0) {
-			newErrors.assignedTo = "Wybierz przynajmniej jednego użytkownika";
+			nextErrors.assignedTo = "Wybierz przynajmniej jednego użytkownika";
 		}
 		if (formData.assignedType !== "user" && !formData.assignedGroup) {
-			newErrors.assignedGroup = "Wybierz grupę";
+			nextErrors.assignedGroup = "Wybierz grupę";
 		}
-		if (!formData.dueDate) newErrors.dueDate = "Termin jest wymagany";
-		setErrors(newErrors);
-		return Object.keys(newErrors).length === 0;
+		if (!formData.dueDate) nextErrors.dueDate = "Termin jest wymagany";
+		setErrors(nextErrors);
+		return Object.keys(nextErrors).length === 0;
 	};
 
 	const handleSubmit = (e: React.FormEvent) => {
@@ -1482,7 +1625,7 @@ function TaskModal({
 		const saveData: Task = {
 			id: task?.id || `task-${Date.now()}`,
 			title: formData.title!.trim(),
-			description: formData.description!.trim(),
+			description: (formData.description || "").trim(),
 			status: (formData.status as TaskStatus) || "todo",
 			priority: (formData.priority as TaskPriority) || "medium",
 			assignedTo: selectedUsers.length > 0 ? selectedUsers[0].id : "",
@@ -1498,7 +1641,6 @@ function TaskModal({
 			projectId: formData.projectId || undefined,
 			requiresFeedback: formData.requiresFeedback || false,
 			feedbackType: formData.feedbackType || "text",
-
 			assignedType:
 				(formData.assignedType as "user" | "team" | "pillar" | "role") ||
 				"user",
@@ -1511,12 +1653,6 @@ function TaskModal({
 			attachments: task?.attachments || [],
 			comments: task?.comments || [],
 			pillar: formData.pillar || "",
-			feedbackText: undefined,
-			feedbackFile: undefined,
-			feedbackFileName: undefined,
-			feedbackFileSize: undefined,
-			feedbackFileType: undefined,
-			feedbackSubmittedAt: undefined,
 		};
 
 		onSave(saveData);
@@ -1524,43 +1660,52 @@ function TaskModal({
 	};
 
 	const addTag = () => {
-		if (newTag.trim() && !formData.tags?.includes(newTag.trim())) {
-			setFormData({
-				...formData,
-				tags: [...(formData.tags || []), newTag.trim()],
+		const trimmed = newTag.trim();
+		if (trimmed && !formData.tags?.includes(trimmed)) {
+			setFormData((prev) => {
+				return {
+					...prev,
+					tags: [...(prev.tags || []), trimmed],
+				};
 			});
 			setNewTag("");
 		}
 	};
 
 	const removeTag = (tag: string) => {
-		setFormData({
-			...formData,
-			tags: (formData.tags || []).filter((t) => t !== tag),
-		});
+		setFormData((prev) => ({
+			...prev,
+			tags: (prev.tags || []).filter((t) => t !== tag),
+		}));
 	};
-
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
+		<div className={styles.backdrop} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
+				<div className={styles.modal__head}>
 					<h2 className={styles.modal__title}>
-						{isEdit ? "Edytuj zadanie" : "Dodaj nowe zadanie"}
+						{isEdit ? "Edytuj zadanie" : "Nowe zadanie"}
 					</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
+					<button
+						type="button"
+						className={styles.iconBtn}
+						onClick={onClose}
+						aria-label="Zamknij"
+					>
+						<X size={16} />
 					</button>
 				</div>
 
 				<form onSubmit={handleSubmit} className={styles.modal__form}>
 					<div className={styles.modal__body}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>
-								Tytuł <span className={styles.modal__required}>*</span>
+						<div className={styles.field}>
+							<label className={styles.label}>
+								Tytuł <span className={styles.req}>*</span>
 							</label>
 							<input
 								type="text"
-								className={`${styles.modal__input} ${errors.title ? styles.modal__inputError : ""}`}
+								className={`${styles.input} ${
+									errors.title ? styles.inputError : ""
+								}`}
 								value={formData.title || ""}
 								onChange={(e) => {
 									setFormData({ ...formData, title: e.target.value });
@@ -1569,35 +1714,28 @@ function TaskModal({
 								placeholder="np. Przygotowanie raportu"
 							/>
 							{errors.title && (
-								<span className={styles.modal__error}>{errors.title}</span>
+								<span className={styles.err}>{errors.title}</span>
 							)}
 						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Opis</label>
+
+						<div className={styles.field}>
+							<label className={styles.label}>Opis</label>
 							<textarea
-								className={`${styles.modal__input} ${styles.modal__textarea} ${errors.description ? styles.modal__inputError : ""}`}
+								className={styles.textarea}
 								value={formData.description || ""}
-								onChange={(e) => {
-									setFormData({ ...formData, description: e.target.value });
-									if (errors.description)
-										setErrors({ ...errors, description: "" });
-								}}
-								rows={4}
-								placeholder="Szczegółowy opis zadania..."
+								onChange={(e) =>
+									setFormData({ ...formData, description: e.target.value })
+								}
+								rows={3}
+								placeholder="Opis zadania…"
 							/>
-							{errors.description && (
-								<span className={styles.modal__error}>
-									{errors.description}
-								</span>
-							)}
 						</div>
-						<div className={styles.modal__row}>
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
-									Status <span className={styles.modal__required}>*</span>
-								</label>
+
+						<div className={styles.formRow}>
+							<div className={styles.field}>
+								<label className={styles.label}>Status</label>
 								<select
-									className={styles.modal__select}
+									className={styles.select}
 									value={formData.status || "todo"}
 									onChange={(e) =>
 										setFormData({
@@ -1613,12 +1751,10 @@ function TaskModal({
 								</select>
 							</div>
 
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
-									Priorytet <span className={styles.modal__required}>*</span>
-								</label>
+							<div className={styles.field}>
+								<label className={styles.label}>Priorytet</label>
 								<select
-									className={styles.modal__select}
+									className={styles.select}
 									value={formData.priority || "medium"}
 									onChange={(e) =>
 										setFormData({
@@ -1634,12 +1770,11 @@ function TaskModal({
 								</select>
 							</div>
 						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>
-								Projekt (opcjonalnie)
-							</label>
+
+						<div className={styles.field}>
+							<label className={styles.label}>Projekt</label>
 							<select
-								className={styles.modal__select}
+								className={styles.select}
 								value={formData.projectId || ""}
 								onChange={(e) =>
 									setFormData({
@@ -1649,23 +1784,16 @@ function TaskModal({
 								}
 							>
 								<option value="">Brak projektu</option>
-								{projects.map((p: { id: string; name: string }) => (
+								{projects.map((p) => (
 									<option key={p.id} value={p.id}>
 										{p.name}
 									</option>
 								))}
 							</select>
 						</div>
-						<div className={styles.modal__field}>
-							<label
-								className={styles.modal__label}
-								style={{
-									display: "flex",
-									alignItems: "center",
-									gap: "8px",
-									cursor: "pointer",
-								}}
-							>
+
+						<div className={styles.field}>
+							<label className={styles.checkbox}>
 								<input
 									type="checkbox"
 									checked={formData.requiresFeedback || false}
@@ -1679,11 +1807,12 @@ function TaskModal({
 								Wymaga odpowiedzi zwrotnej
 							</label>
 						</div>
+
 						{formData.requiresFeedback && (
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>Typ odpowiedzi</label>
+							<div className={styles.field}>
+								<label className={styles.label}>Typ odpowiedzi</label>
 								<select
-									className={styles.modal__select}
+									className={styles.select}
 									value={formData.feedbackType || "text"}
 									onChange={(e) =>
 										setFormData({ ...formData, feedbackType: e.target.value })
@@ -1692,51 +1821,32 @@ function TaskModal({
 									<option value="text">Tekst</option>
 									<option value="file">Plik</option>
 								</select>
-								<span className={styles.modal__helper}>
-									{formData.feedbackType === "text"
-										? "Użytkownik będzie musiał wpisać odpowiedź tekstową"
-										: "Użytkownik będzie musiał załączyć plik"}
-								</span>
 							</div>
 						)}
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Filar</label>
+
+						<div className={styles.field}>
+							<label className={styles.label}>Filar</label>
 							{currentUser.isPillarCoordinator || currentUser.isLeader ? (
 								<>
 									<input
 										type="text"
-										className={`${styles.modal__input} ${styles.modal__inputDisabled}`}
+										className={`${styles.input} ${styles.inputDisabled}`}
 										value={currentUser.pillarName || "Brak przypisanego filaru"}
 										disabled
-										style={{
-											backgroundColor: "#f3f4f6",
-											color: "#6b7280",
-											cursor: "not-allowed",
-										}}
 									/>
-									<input
-										type="hidden"
-										value={currentUser.pillarName || ""}
-										onChange={(e) => {
-											setFormData({ ...formData, pillar: e.target.value });
-										}}
-									/>
-									<span className={styles.modal__helper}>
-										<i>
-											Możesz tworzyć zadania tylko dla filaru "
-											{currentUser.pillarName}".
-										</i>
+									<span className={styles.muted}>
+										Tylko dla filaru {currentUser.pillarName || "użytkownika"}.
 									</span>
 								</>
 							) : (
 								<select
-									className={styles.modal__select}
+									className={styles.select}
 									value={formData.pillar || ""}
-									onChange={(e) => {
-										setFormData({ ...formData, pillar: e.target.value });
-									}}
+									onChange={(e) =>
+										setFormData({ ...formData, pillar: e.target.value })
+									}
 								>
-									<option value="">Wybierz filar...</option>
+									<option value="">Wybierz filar…</option>
 									{pillars.map((p) => (
 										<option key={p} value={p}>
 											{p}
@@ -1745,21 +1855,22 @@ function TaskModal({
 								</select>
 							)}
 						</div>
-						<div className={styles.modal__row}>
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>Przypisz do</label>
+
+						<div className={styles.formRow}>
+							<div className={styles.field}>
+								<label className={styles.label}>Przypisz do</label>
 								<select
-									className={styles.modal__select}
+									className={styles.select}
 									value={formData.assignedType || "user"}
 									onChange={(e) => {
-										const type = e.target.value as
+										const nextType = e.target.value as
 											| "user"
 											| "team"
 											| "pillar"
 											| "role";
 										setFormData({
 											...formData,
-											assignedType: type,
+											assignedType: nextType,
 											assignedGroup: "",
 										});
 										setSelectedUsers([]);
@@ -1772,13 +1883,15 @@ function TaskModal({
 								</select>
 							</div>
 
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
-									Termin <span className={styles.modal__required}>*</span>
+							<div className={styles.field}>
+								<label className={styles.label}>
+									Termin <span className={styles.req}>*</span>
 								</label>
 								<input
 									type="datetime-local"
-									className={`${styles.modal__input} ${errors.dueDate ? styles.modal__inputError : ""}`}
+									className={`${styles.input} ${
+										errors.dueDate ? styles.inputError : ""
+									}`}
 									value={formData.dueDate || ""}
 									onChange={(e) => {
 										setFormData({ ...formData, dueDate: e.target.value });
@@ -1786,30 +1899,29 @@ function TaskModal({
 									}}
 								/>
 								{errors.dueDate && (
-									<span className={styles.modal__error}>{errors.dueDate}</span>
+									<span className={styles.err}>{errors.dueDate}</span>
 								)}
 							</div>
 						</div>
 
 						{availabilityConflicts.length > 0 && (
-							<div className={styles.availabilityWarning}>
-								<AlertCircle size={18} />
-								<div className={styles.availabilityWarning__content}>
-									<strong>Uwaga - konflikt:</strong>
-									<ul className={styles.availabilityWarning__list}>
-										{availabilityConflicts.map((c, i) => (
-											<li key={i}>
-												<b>{c.userName}</b>: {c.details}
+							<div className={styles.warnBox}>
+								<AlertCircle size={15} />
+								<div>
+									<strong>Konflikt terminu:</strong>
+									<ul className={styles.warnBox__list}>
+										{availabilityConflicts.map((c, idx) => (
+											<li key={`${c.userId}-${idx}`}>
+												<strong>{c.userName}</strong>: {c.details}
 											</li>
 										))}
 									</ul>
 								</div>
 							</div>
 						)}
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>
-								Reguła (szybkie przypisanie)
-							</label>
+
+						<div className={styles.field}>
+							<label className={styles.label}>Grupa</label>
 							<UserGroupManager
 								members={members}
 								selectedGroupId={selectedGroupId}
@@ -1817,114 +1929,110 @@ function TaskModal({
 									setSelectedGroupId(groupId);
 									const group = groups.find((g) => g.id === groupId);
 									if (group) {
-										const users = group.users.map((u) => ({
-											id: u.id,
-											name: u.name,
-										}));
-										setSelectedUsers(users);
+										setSelectedUsers(
+											group.users.map((u) => ({ id: u.id, name: u.name })),
+										);
 									}
 								}}
 								onGroupsChange={handleGroupsChange}
 							/>
 						</div>
-						{formData.assignedType === "user" && (
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
-									Szukaj użytkowników *
+
+						{formData.assignedType === "user" ? (
+							<div className={styles.field}>
+								<label className={styles.label}>
+									Użytkownicy <span className={styles.req}>*</span>
 								</label>
-								<div className={styles.userSearchWrapper}>
+								<div className={styles.searchBox}>
 									<input
 										type="text"
-										className={styles.modal__input}
-										placeholder="Wpisz imię lub nazwisko..."
+										className={styles.input}
+										placeholder="Wpisz imię lub nazwisko…"
 										value={searchUser}
 										onChange={(e) => {
-											setSearchUser(e.target.value);
+											const value = e.target.value;
+											setSearchUser(value);
 											const filtered = members.filter((m) =>
-												m.name
-													.toLowerCase()
-													.includes(e.target.value.toLowerCase()),
+												m.name.toLowerCase().includes(value.toLowerCase()),
 											);
 											setUserSuggestions(filtered.slice(0, 10));
 										}}
-										onFocus={() => {
-											if (searchUser && userSuggestions.length === 0) {
-												const filtered = members.filter((m) =>
-													m.name
-														.toLowerCase()
-														.includes(searchUser.toLowerCase()),
-												);
-												setUserSuggestions(filtered.slice(0, 10));
-											}
-										}}
 									/>
 									{userSuggestions.length > 0 && (
-										<div className={styles.userSuggestions}>
+										<div className={styles.suggest}>
 											{userSuggestions.map((user) => (
-												<div
+												<button
+													type="button"
 													key={user.id}
-													className={styles.userSuggestionItem}
-													onMouseDown={(e) => {
-														e.preventDefault();
-
-														if (!selectedUsers.find((u) => u.id === user.id)) {
-															setSelectedUsers([...selectedUsers, user]);
+													className={styles.suggest__item}
+													onClick={() => {
+														if (!selectedUsers.some((u) => u.id === user.id)) {
+															setSelectedUsers((prev) => [...prev, user]);
 														}
 														setSearchUser("");
 														setUserSuggestions([]);
 													}}
 												>
-													<User size={14} />
+													<User size={13} />
 													{user.name}
-												</div>
+												</button>
 											))}
 										</div>
 									)}
 								</div>
+
 								{selectedUsers.length > 0 && (
-									<div className={styles.selectedUsers}>
+									<div className={styles.chips}>
 										{selectedUsers.map((user) => (
-											<span key={user.id} className={styles.selectedUser}>
+											<span key={user.id} className={styles.chip}>
 												{user.name}
 												<button
 													type="button"
-													onClick={() => {
-														setSelectedUsers(
-															selectedUsers.filter((u) => u.id !== user.id),
-														);
-													}}
+													className={styles.chip__del}
+													aria-label={`Usuń ${user.name}`}
+													onClick={() =>
+														setSelectedUsers((prev) =>
+															prev.filter((u) => u.id !== user.id),
+														)
+													}
 												>
-													<X size={12} />
+													<X size={11} />
 												</button>
 											</span>
 										))}
 									</div>
 								)}
-								{selectedUsers.length === 0 && (
-									<span className={styles.modal__error}>
-										Wybierz przynajmniej jednego użytkownika
+
+								{(selectedUsers.length === 0 || errors.assignedTo) && (
+									<span className={styles.err}>
+										{errors.assignedTo ||
+											"Wybierz przynajmniej jednego użytkownika"}
 									</span>
 								)}
 							</div>
-						)}
-						{formData.assignedType !== "user" && (
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
+						) : (
+							<div className={styles.field}>
+								<label className={styles.label}>
 									{formData.assignedType === "team"
 										? "Zespół"
 										: formData.assignedType === "pillar"
 											? "Filar"
 											: "Rola"}{" "}
-									*
+									<span className={styles.req}>*</span>
 								</label>
 								<select
-									className={styles.modal__select}
+									className={`${styles.select} ${
+										errors.assignedGroup ? styles.inputError : ""
+									}`}
 									value={formData.assignedGroup || ""}
-									onChange={(e) =>
-										setFormData({ ...formData, assignedGroup: e.target.value })
-									}
+									onChange={(e) => {
+										setFormData({ ...formData, assignedGroup: e.target.value });
+										if (errors.assignedGroup) {
+											setErrors({ ...errors, assignedGroup: "" });
+										}
+									}}
 								>
-									<option value="">Wybierz...</option>
+									<option value="">Wybierz…</option>
 									{formData.assignedType === "team" &&
 										teams.map((t) => (
 											<option key={t} value={t}>
@@ -1949,18 +2057,14 @@ function TaskModal({
 											</option>
 										))}
 								</select>
+								{errors.assignedGroup && (
+									<span className={styles.err}>{errors.assignedGroup}</span>
+								)}
 							</div>
 						)}
-						<div className={styles.modal__field}>
-							<label
-								className={styles.modal__label}
-								style={{
-									display: "flex",
-									alignItems: "center",
-									gap: "8px",
-									cursor: "pointer",
-								}}
-							>
+
+						<div className={styles.field}>
+							<label className={styles.checkbox}>
 								<input
 									type="checkbox"
 									checked={formData.isRecurring || false}
@@ -1971,12 +2075,13 @@ function TaskModal({
 								Zadanie cykliczne
 							</label>
 						</div>
+
 						{formData.isRecurring && (
-							<>
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>Powtarzaj</label>
+							<div className={styles.formRow}>
+								<div className={styles.field}>
+									<label className={styles.label}>Powtarzaj</label>
 									<select
-										className={styles.modal__select}
+										className={styles.select}
 										value={formData.recurrencePattern || "weekly"}
 										onChange={(e) =>
 											setFormData({
@@ -1993,13 +2098,11 @@ function TaskModal({
 										<option value="monthly">Co miesiąc</option>
 									</select>
 								</div>
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Data zakończenia powtarzania
-									</label>
+								<div className={styles.field}>
+									<label className={styles.label}>Koniec powtarzania</label>
 									<input
 										type="datetime-local"
-										className={styles.modal__input}
+										className={styles.input}
 										value={formData.recurrenceEndDate || ""}
 										onChange={(e) =>
 											setFormData({
@@ -2009,14 +2112,15 @@ function TaskModal({
 										}
 									/>
 								</div>
-							</>
+							</div>
 						)}
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Tagi</label>
-							<div className={styles.tagInput}>
+
+						<div className={styles.field}>
+							<label className={styles.label}>Tagi</label>
+							<div className={styles.tagRow}>
 								<input
 									type="text"
-									className={styles.modal__input}
+									className={styles.input}
 									value={newTag}
 									onChange={(e) => setNewTag(e.target.value)}
 									onKeyDown={(e) => {
@@ -2025,42 +2129,48 @@ function TaskModal({
 											addTag();
 										}
 									}}
-									placeholder="Dodaj tag (np. ważne, raport)"
+									placeholder="Nowy tag…"
 								/>
 								<button
 									type="button"
-									className={styles.tagAddBtn}
+									className={styles.btnSecondary}
 									onClick={addTag}
+									aria-label="Dodaj tag"
 								>
-									<Plus size={16} />
+									<Plus size={15} />
 								</button>
 							</div>
-							<div className={styles.tagsList}>
-								{(formData.tags || []).map((tag) => (
-									<span key={tag} className={styles.tag}>
-										{tag}
-										<button type="button" onClick={() => removeTag(tag)}>
-											<X size={12} />
-										</button>
-									</span>
-								))}
-							</div>
+							{formData.tags && formData.tags.length > 0 && (
+								<div className={styles.chips}>
+									{formData.tags.map((tag) => (
+										<span key={tag} className={styles.chip}>
+											{tag}
+											<button
+												type="button"
+												className={styles.chip__del}
+												aria-label={`Usuń tag ${tag}`}
+												onClick={() => removeTag(tag)}
+											>
+												<X size={11} />
+											</button>
+										</span>
+									))}
+								</div>
+							)}
 						</div>
 					</div>
 
-					<div className={styles.modal__actions}>
-						<div className={styles.modal__actionsRight}>
-							<button
-								type="button"
-								className={styles.modal__btnCancel}
-								onClick={onClose}
-							>
-								Anuluj
-							</button>
-							<button type="submit" className={styles.modal__btnSave}>
-								{isEdit ? "Zapisz zmiany" : "Dodaj zadanie"}
-							</button>
-						</div>
+					<div className={styles.modal__foot}>
+						<button
+							type="button"
+							className={styles.btnSecondary}
+							onClick={onClose}
+						>
+							Anuluj
+						</button>
+						<button type="submit" className={styles.btnPrimary}>
+							{isEdit ? "Zapisz" : "Dodaj"}
+						</button>
 					</div>
 				</form>
 			</div>
@@ -2068,70 +2178,93 @@ function TaskModal({
 	);
 }
 
+/* ---------- Strona ---------- */
+
 export default function Tasks() {
 	const [tasks, setTasks] = useState<Task[]>([]);
 	const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [searchTerm, setSearchTerm] = useState("");
 	const [filterStatus, setFilterStatus] = useState<string>("all");
+	const [filterPriority, setFilterPriority] = useState<string>("all");
+	const [quickView, setQuickView] = useState<QuickView>("all");
+	const [groupBy, setGroupBy] = useState<GroupByMode>("status");
+	const [sortBy, setSortBy] = useState<SortByMode>("priority");
+	const [sortDir, setSortDir] = useState<SortDir>("asc");
+	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+	const [limits, setLimits] = useState<Record<string, number>>({});
+
 	const [teams, setTeams] = useState<string[]>([]);
-	const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
-	const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-	const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
-	const [ratingTask, setRatingTask] = useState<Task | null>(null);
 	const [pillars, setPillars] = useState<string[]>([]);
+	const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
 	const [archivedTasks, setArchivedTasks] = useState<ArchivedTask[]>([]);
 	const [showArchived, setShowArchived] = useState(false);
 	const [loadingArchived, setLoadingArchived] = useState(false);
-	const [filterPriority, setFilterPriority] = useState<string>("all");
-	const [isModalOpen, setIsModalOpen] = useState(false);
+
+	const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
+	const [ratingTask, setRatingTask] = useState<Task | null>(null);
+	const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+	const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
 	const [isUpdating, setIsUpdating] = useState(false);
 	const [isDeleting, setIsDeleting] = useState(false);
-
 	const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
 	const [feedbackTask, setFeedbackTask] = useState<Task | null>(null);
+	const [isModalOpen, setIsModalOpen] = useState(false);
 	const [editingTask, setEditingTask] = useState<Task | null>(null);
 	const [selectedTask, setSelectedTask] = useState<Task | null>(null);
 	const [isDetailOpen, setIsDetailOpen] = useState(false);
-	const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
-	const [currentUser, setCurrentUser] = useState<User>({
+	const [currentUser, setCurrentUser] = useState<CurrentUser>({
 		id: "",
 		name: "",
 		role: "member",
 	});
+
 	const fetchArchivedTasks = useCallback(async () => {
 		try {
 			setLoadingArchived(true);
 			const token = localStorage.getItem("accessToken");
-
-			const response = await fetch(`/api/tasks`, {
+			const response = await fetch("/api/tasks", {
 				headers: { Authorization: `Bearer ${token}` },
 			});
+			if (!response.ok) return;
 
-			if (response.ok) {
-				const data = await response.json();
+			const data = await response.json();
+			const threeDaysAgo = new Date();
+			threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
 
-				const doneTasks = data.filter((task: any) => task.status === "done");
+			const archived: ArchivedTask[] = (Array.isArray(data) ? data : [])
+				.filter((t: any) => t.status === "done")
+				.filter((t: any) => {
+					const completedDate = new Date(t.completedAt || t.updatedAt);
+					return completedDate <= threeDaysAgo;
+				})
+				.map((t: any) => {
+					const mapped: Task = {
+						...t,
+						id: String(t.id),
+						assignedTo: String(t.assigned_to || t.assignedTo || ""),
+						assignedToName:
+							t.assigned_to_name || t.assignedToName || "Nieznany",
+						createdBy: String(t.created_by ?? t.createdBy ?? ""),
+						createdByName: t.created_by_name || t.createdByName || "Nieznany",
+						tags: Array.isArray(t.tags) ? t.tags : [],
+						completedAt: t.completedAt || t.updatedAt,
+					};
+					return {
+						...mapped,
+						completedAt: t.completedAt || t.updatedAt,
+						daysToComplete: calculateDaysToComplete(mapped),
+						timelineStatus: getTimelineStatus(mapped),
+						daysDiff: calculateDaysDiff(mapped),
+					};
+				})
+				.sort(
+					(a: ArchivedTask, b: ArchivedTask) =>
+						new Date(b.completedAt).getTime() -
+						new Date(a.completedAt).getTime(),
+				);
 
-				const threeDaysAgo = new Date();
-				threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
-
-				const archived = doneTasks
-					.filter((task: any) => {
-						const completedDate = new Date(task.completedAt || task.updatedAt);
-						return completedDate <= threeDaysAgo;
-					})
-					.map((task: any) => ({
-						...task,
-						id: String(task.id),
-						completedAt: task.completedAt || task.updatedAt,
-						daysToComplete: calculateDaysToComplete(task),
-						timelineStatus: getTimelineStatus(task),
-						daysDiff: calculateDaysDiff(task),
-					}));
-
-				setArchivedTasks(archived);
-			}
+			setArchivedTasks(archived);
 		} catch (error) {
 			logger.error("Błąd pobierania zarchiwizowanych:", error);
 		} finally {
@@ -2149,157 +2282,100 @@ export default function Tasks() {
 		const fetchTeamsAndPillars = async () => {
 			try {
 				const token = localStorage.getItem("accessToken");
-
-				const teamsRes = await fetch("/api/teams", {
+				const res = await fetch("/api/teams", {
 					headers: { Authorization: `Bearer ${token}` },
 				});
-				if (teamsRes.ok) {
-					const data = await teamsRes.json();
-					setTeams(data.map((t: any) => t.name));
-				}
-
-				const pillarsRes = await fetch("/api/teams", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				if (pillarsRes.ok) {
-					const data = await pillarsRes.json();
-					const pillarNames = data
-						.filter((team: any) => team.name?.includes("Filar"))
-						.map((team: any) => team.name);
-					setPillars(pillarNames);
+				if (res.ok) {
+					const data = await res.json();
+					const list = Array.isArray(data) ? data : [];
+					setTeams(list.map((t: any) => t.name).filter(Boolean));
+					setPillars(
+						list
+							.filter((team: any) => team.name?.includes("Filar"))
+							.map((team: any) => team.name),
+					);
 				}
 			} catch (error) {
-				logger.error("Błąd pobierania:", error);
+				logger.error("Błąd pobierania zespołów i filarów:", error);
 			}
 		};
 		fetchTeamsAndPillars();
 	}, []);
 
-	const canManage =
-		currentUser.role === "admin" ||
-		currentUser.role === "board" ||
-		currentUser.role === "Prezes" ||
-		currentUser.role === "Wiceprezes" ||
-		currentUser.isLeader === true;
-	const canViewTask = (task: Task, user: User): boolean => {
-		const userId = String(user.id);
-		const taskCreatedBy = String(task.createdBy || "");
-
-		// Admini i zarząd widzą wszystko
-		if (user.role === "admin" || user.role === "board") {
-			return true;
-		}
-
-		if (user.role === "Prezes" || user.role === "Wiceprezes") {
-			return true;
-		}
-
-		// Twórca zawsze widzi swoje zadanie
-		if (taskCreatedBy && userId === taskCreatedBy) {
-			return true;
-		}
-
-		// Przypisanie (dotyczy wszystkich rol, także lidera)
-		const assignedTo = String(task.assignedTo || "");
-		const assignedUsers = (task.assignedUsers || []).map((id) => String(id));
-		if (assignedTo === userId || assignedUsers.includes(userId)) {
-			return true;
-		}
-
-		// Lider zespołu — widzi zadania swojego filaru
-		if (user.isLeader === true && task.pillar && user.pillarName) {
-			if (
-				task.pillar === user.pillarName ||
-				task.pillar.includes(user.pillarName) ||
-				user.pillarName.includes(task.pillar)
-			) {
-				return true;
+	useEffect(() => {
+		const fetchProjects = async () => {
+			try {
+				const token = localStorage.getItem("accessToken");
+				const res = await fetch("/api/projects", {
+					headers: { Authorization: `Bearer ${token}` },
+				});
+				if (res.ok) {
+					const data = await res.json();
+					setProjects(
+						(Array.isArray(data) ? data : []).map((p: any) => ({
+							id: String(p.id),
+							name: p.name,
+						})),
+					);
+				}
+			} catch (error) {
+				logger.error("Błąd pobierania projektów:", error);
 			}
-		}
+		};
+		fetchProjects();
+	}, []);
 
-		return false;
-	};
 	const fetchData = useCallback(async () => {
 		try {
 			setLoading(true);
 			const token = localStorage.getItem("accessToken");
+			const headers = { Authorization: `Bearer ${token}` };
 
-			let userData = null;
-
-			const userRes = await fetch("/api/profile", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-
-			if (userRes.ok) {
-				userData = await userRes.json();
-
-				setCurrentUser({
-					id: userData.id?.toString() || "",
-					name:
-						`${userData.firstName || ""} ${userData.lastName || ""}`.trim() ||
-						"Użytkownik",
-					role: userData.role || "member",
-					teamId: userData.teamId?.toString(),
-					teamName: userData.teamName,
-					pillarId: userData.pillarId?.toString(),
-					pillarName: userData.pillarName,
-					isLeader: userData.isLeader === true,
-					isPillarCoordinator:
-						userData.isPillarCoordinator === true ||
-						userData.is_pillar_coordinator === true ||
-						userData.isLeader === true,
-				});
+			const userRes = await fetch("/api/profile", { headers });
+			if (!userRes.ok) {
+				throw new Error("Nie udało się pobrać danych użytkownika");
 			}
+			const userData = await userRes.json();
 
-			const membersRes = await fetch("/api/members", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
+			const resolvedUser: CurrentUser = {
+				id: userData.id?.toString() || "",
+				name:
+					`${userData.firstName || ""} ${userData.lastName || ""}`.trim() ||
+					"Użytkownik",
+				role: userData.role || "member",
+				teamId: userData.teamId?.toString(),
+				teamName: userData.teamName,
+				pillarId: userData.pillarId?.toString(),
+				pillarName: userData.pillarName,
+				isLeader: userData.isLeader === true,
+				isPillarCoordinator:
+					userData.isPillarCoordinator === true ||
+					userData.is_pillar_coordinator === true ||
+					userData.isLeader === true,
+			};
+			setCurrentUser(resolvedUser);
+
+			const membersRes = await fetch("/api/members", { headers });
 			if (membersRes.ok) {
-				const data = await membersRes.json();
+				const membersData = await membersRes.json();
 				setMembers(
-					data.map((m: any) => ({
+					(Array.isArray(membersData) ? membersData : []).map((m: any) => ({
 						id: m.id?.toString() || "",
 						name:
 							`${m.first_name || ""} ${m.last_name || ""}`.trim() ||
 							m.email ||
 							"Nieznany",
-						teamId: m.teamId?.toString(),
-						teamName: m.teamName,
-						pillarId: m.pillarId?.toString(),
-						pillarName: m.pillarName,
-						isLeader: m.isLeader === true,
 					})),
 				);
 			}
 
-			if (!userData) {
-				throw new Error("Nie udało się pobrać danych użytkownika");
-			}
-
-			const getTasksUrl = () => {
-				return "/api/tasks";
-			};
-
-			const tasksRes = await fetch(getTasksUrl(), {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-
+			const tasksRes = await fetch("/api/tasks", { headers });
 			if (tasksRes.ok) {
-				const data = await tasksRes.json();
-				logger.debug(
-					"RAW TASKS FROM API:",
-					data.map((t: any) => ({
-						id: t.id,
-						title: t.title,
-						created_by: t.created_by,
-						createdBy: t.createdBy,
-						created_by_name: t.created_by_name,
-						createdByName: t.createdByName,
-					})),
-				);
-				const mappedTasks = data.map((task: any) => {
+				const rawTasks = await tasksRes.json();
+				const mappedTasks: Task[] = (
+					Array.isArray(rawTasks) ? rawTasks : []
+				).map((task: any) => {
 					let assignedUsers = task.assigned_users || task.assignedUsers || [];
-
 					if (
 						typeof assignedUsers === "string" &&
 						assignedUsers.startsWith("[")
@@ -2312,20 +2388,21 @@ export default function Tasks() {
 					} else if (typeof assignedUsers === "string") {
 						assignedUsers = assignedUsers.split(",").filter(Boolean);
 					}
-
 					assignedUsers = assignedUsers.map((id: string | number) =>
 						String(id),
 					);
 
-					const assignees =
+					const assignees: TaskAssignee[] =
 						task.assignees?.map((a: any) => ({
 							id: a.id?.toString() || "",
 							userId: a.userId?.toString() || a.user_id?.toString() || "",
 							userName:
 								a.userName ||
-								a.user?.first_name + " " + a.user?.last_name ||
+								`${a.user?.first_name || ""} ${
+									a.user?.last_name || ""
+								}`.trim() ||
 								"Nieznany",
-							status: a.status || "todo",
+							status: (a.status as TaskStatus) || "todo",
 							startedAt: a.startedAt || a.started_at || null,
 							completedAt: a.completedAt || a.completed_at || null,
 						})) || [];
@@ -2336,87 +2413,38 @@ export default function Tasks() {
 						assignedTo: String(task.assigned_to || task.assignedTo || ""),
 						assignedToName:
 							task.assigned_to_name || task.assignedToName || "Nieznany",
-						assignedUsers: assignedUsers,
+						assignedUsers,
 						projectName: task.project?.name || task.projectName || undefined,
 						createdBy: String(
 							task.created_by ?? task.createdBy ?? task.created_by_id ?? "",
 						),
 						createdByName:
 							task.created_by_name || task.createdByName || "Nieznany",
-						assignees: assignees,
+						tags: Array.isArray(task.tags) ? task.tags : [],
+						assignees,
 					};
 				});
-				logger.debug(
-					"MAPPED TASKS:",
-					mappedTasks.map((t: Task) => ({
-						id: t.id,
-						title: t.title,
-						createdBy: t.createdBy,
-						createdByType: typeof t.createdBy,
-						createdByName: t.createdByName,
-						pillar: t.pillar,
-						assignedTo: t.assignedTo,
-						assignedUsers: t.assignedUsers,
-						status: t.status,
-					})),
-				);
 
-				const myNewTask = mappedTasks.find(
-					(t: Task) => t.title === "TYTUŁ_TWOJEGO_ZADANIA",
-				);
-				console.log("🔍 TWOJE ZADANIE:", myNewTask);
-				console.log("🔍 currentUser.id:", userData.id);
-				console.log("🔍 currentUser.pillarName:", userData.pillarName);
-				console.log("🔍 currentUser.isLeader:", userData.isLeader);
-				console.log(
-					"🔍 canViewTask wynik:",
-					myNewTask
-						? canViewTask(myNewTask, {
-								id: userData.id?.toString() || "",
-								name: "test",
-								role: userData.role || "member",
-								pillarName: userData.pillarName,
-								teamName: userData.teamName,
-								isLeader: userData.isLeader === true,
-							} as User)
-						: "NIE ZNALEZIONO",
-				);
-				const visibleTasks = mappedTasks.filter((task: Task) =>
-					canViewTask(task, {
-						id: userData.id?.toString() || "",
-						name:
-							`${userData.firstName || ""} ${userData.lastName || ""}`.trim() ||
-							"Użytkownik",
-						role: userData.role || "member",
-						pillarName: userData.pillarName,
-						teamName: userData.teamName,
-						isLeader: userData.isLeader === true,
-					} as User),
-				);
-
-				logger.debug(
-					"VISIBLE:",
-					visibleTasks.map((t: Task) => t.title),
+				const visibleTasks = mappedTasks.filter((task) =>
+					canViewTask(task, resolvedUser),
 				);
 
 				const threeDaysAgo = new Date();
 				threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
 
-				const activeTasks = visibleTasks.filter((task: Task) => {
+				const active = visibleTasks.filter((task) => {
 					if (task.status === "done") {
-						const completedAt = (task as any).completedAt || task.updatedAt;
-						const completedDate = new Date(completedAt);
-
-						if (completedDate <= threeDaysAgo) {
+						const completedAt = task.completedAt || task.updatedAt;
+						if (new Date(completedAt) <= threeDaysAgo) {
 							return false;
 						}
 					}
 					return true;
 				});
 
-				setTasks(activeTasks);
-				window.__tasks = activeTasks;
-				window.__currentUser = currentUser;
+				setTasks(active);
+				window.__tasks = active;
+				window.__currentUser = resolvedUser;
 			}
 		} catch (error) {
 			logger.error("Błąd pobierania danych:", error);
@@ -2425,9 +2453,23 @@ export default function Tasks() {
 			setLoading(false);
 		}
 	}, []);
+
+	useEffect(() => {
+		fetchData();
+	}, [fetchData]);
+
+	/* Zmiana filtrów/grupowania resetuje paginację, zmiana grupowania także zwinięcie */
+	useEffect(() => {
+		setLimits({});
+	}, [groupBy, searchTerm, filterStatus, filterPriority, quickView]);
+
+	useEffect(() => {
+		setCollapsed({});
+	}, [groupBy]);
+
 	const handleOpenRating = (task: Task) => {
 		if (task.rated_at) {
-			toast("To zadanie zostało już ocenione!", {
+			toast("To zadanie zostało już ocenione.", {
 				icon: <FiInfo />,
 				duration: 4000,
 			});
@@ -2435,48 +2477,6 @@ export default function Tasks() {
 		}
 		setRatingTask(task);
 		setIsRatingModalOpen(true);
-	};
-
-	const handleSubmitRating = async (
-		taskId: string,
-		rating: number,
-		comment: string,
-	) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/tasks/${taskId}/rate`, {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ rating, comment }),
-			});
-
-			const data = await response.json();
-
-			if (!response.ok) {
-				if (data.error === "To zadanie zostało już ocenione") {
-					toast("To zadanie zostało już przez Ciebie ocenione!", {
-						icon: <FiInfo />,
-						duration: 4000,
-					});
-					setIsRatingModalOpen(false);
-					setRatingTask(null);
-					return;
-				}
-				throw new Error(data.error || "Błąd zapisu oceny");
-			}
-
-			await fetchData();
-			await sendRatingNotification(taskId, rating);
-			toast.success("Ocena została zapisana!");
-			setIsRatingModalOpen(false);
-			setRatingTask(null);
-		} catch (error) {
-			logger.error("Błąd zapisu oceny:", error);
-			toast.error("Nie udało się zapisać oceny");
-		}
 	};
 
 	const sendRatingNotification = async (taskId: string, rating: number) => {
@@ -2499,13 +2499,52 @@ export default function Tasks() {
 		}
 	};
 
-	useEffect(() => {
-		fetchData();
-	}, []);
-	const handleOpenFeedback = (task: Task) => {
+	const handleSubmitRating = async (
+		taskId: string,
+		rating: number,
+		comment: string,
+	) => {
+		try {
+			const token = localStorage.getItem("accessToken");
+			const response = await fetch(`/api/tasks/${taskId}/rate`, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${token}`,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ rating, comment }),
+			});
+
+			const data = await response.json();
+
+			if (!response.ok) {
+				if (data.error === "To zadanie zostało już ocenione") {
+					toast("To zadanie zostało już przez Ciebie ocenione.", {
+						icon: <FiInfo />,
+						duration: 4000,
+					});
+					setIsRatingModalOpen(false);
+					setRatingTask(null);
+					return;
+				}
+				throw new Error(data.error || "Błąd zapisu oceny");
+			}
+
+			await fetchData();
+			await sendRatingNotification(taskId, rating);
+			toast.success("Ocena zapisana");
+			setIsRatingModalOpen(false);
+			setRatingTask(null);
+		} catch (error) {
+			logger.error("Błąd zapisu oceny:", error);
+			toast.error("Nie udało się zapisać oceny");
+		}
+	};
+
+	const handleOpenFeedback = useCallback((task: Task) => {
 		setFeedbackTask(task);
 		setIsFeedbackOpen(true);
-	};
+	}, []);
 
 	const handleSubmitFeedback = async (
 		task: Task,
@@ -2514,43 +2553,34 @@ export default function Tasks() {
 	) => {
 		try {
 			const token = localStorage.getItem("accessToken");
-
-			let response;
-
-			if (file) {
-				const formData = new FormData();
-				formData.append("feedbackText", feedbackText || "");
-				formData.append("file", file);
-
-				response = await fetch(`/api/tasks/${task.id}/feedback`, {
-					method: "POST",
-					headers: {
-						Authorization: `Bearer ${token}`,
-					},
-					body: formData,
-				});
-			} else {
-				response = await fetch(`/api/tasks/${task.id}/feedback`, {
-					method: "POST",
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						feedbackText: feedbackText || "",
-					}),
-				});
-			}
+			const response = file
+				? await (() => {
+						const formData = new FormData();
+						formData.append("feedbackText", feedbackText || "");
+						formData.append("file", file);
+						return fetch(`/api/tasks/${task.id}/feedback`, {
+							method: "POST",
+							headers: { Authorization: `Bearer ${token}` },
+							body: formData,
+						});
+					})()
+				: await fetch(`/api/tasks/${task.id}/feedback`, {
+						method: "POST",
+						headers: {
+							Authorization: `Bearer ${token}`,
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify({ feedbackText: feedbackText || "" }),
+					});
 
 			if (response.ok) {
 				const data = await response.json();
-
-				setTasks(
-					tasks.map((t) =>
+				setTasks((prev) =>
+					prev.map((t) =>
 						t.id === task.id
 							? {
 									...t,
-									feedbackText: data.feedbackText || feedbackText,
+									feedbackText: data.feedbackText ?? feedbackText,
 									feedbackFile: data.feedbackFile,
 									feedbackFileName: data.feedbackFileName,
 									feedbackSubmittedAt:
@@ -2559,8 +2589,7 @@ export default function Tasks() {
 							: t,
 					),
 				);
-
-				toast.success("Odpowiedź zwrotna została przesłana!");
+				toast.success("Odpowiedź przesłana");
 				setIsFeedbackOpen(false);
 				setFeedbackTask(null);
 			} else {
@@ -2576,35 +2605,10 @@ export default function Tasks() {
 			);
 		}
 	};
-	const handleViewTask = (task: Task) => {
+
+	const handleViewTask = useCallback((task: Task) => {
 		setSelectedTask(task);
 		setIsDetailOpen(true);
-	};
-	const handleEditFromDetail = () => {
-		if (selectedTask) {
-			setIsDetailOpen(false);
-			handleEditTask(selectedTask);
-		}
-	};
-
-	useEffect(() => {
-		const fetchProjects = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				const res = await fetch("/api/projects", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				if (res.ok) {
-					const data = await res.json();
-					setProjects(
-						data.map((p: any) => ({ id: p.id.toString(), name: p.name })),
-					);
-				}
-			} catch (error) {
-				logger.error("Błąd pobierania projektów:", error);
-			}
-		};
-		fetchProjects();
 	}, []);
 
 	const handleAddTask = () => {
@@ -2612,20 +2616,26 @@ export default function Tasks() {
 		setIsModalOpen(true);
 	};
 
-	const handleEditTask = (task: Task) => {
+	const handleEditTask = useCallback((task: Task) => {
 		setEditingTask(task);
 		setIsModalOpen(true);
+	}, []);
+
+	const handleEditFromDetail = () => {
+		if (selectedTask) {
+			setIsDetailOpen(false);
+			handleEditTask(selectedTask);
+		}
 	};
 
-	const handleDeleteTask = (task: Task) => {
+	const handleDeleteTask = useCallback((task: Task) => {
 		setTaskToDelete(task);
 		setIsConfirmOpen(true);
-	};
+	}, []);
+
 	const handleConfirmDelete = async () => {
 		if (!taskToDelete) return;
-
 		setIsDeleting(true);
-
 		try {
 			const token = localStorage.getItem("accessToken");
 			const response = await fetch(`/api/tasks/${taskToDelete.id}`, {
@@ -2635,24 +2645,17 @@ export default function Tasks() {
 
 			if (response.ok) {
 				setTasks((prev) => prev.filter((t) => t.id !== taskToDelete.id));
-
 				setArchivedTasks((prev) =>
 					prev.filter((t) => t.id !== taskToDelete.id),
 				);
-
-				toast.success(`Zadanie "${taskToDelete.title}" zostało usunięte`);
+				toast.success(`Usunięto „${taskToDelete.title}”`);
 			} else {
-				const error = await response.text();
-				toast.error(`Nie udało się usunąć: ${error}`);
+				const errorText = await response.text();
+				toast.error(`Błąd usuwania: ${errorText}`);
 			}
 		} catch (error) {
 			logger.error("Błąd usuwania:", error);
-
-			setTasks((prev) => prev.filter((t) => t.id !== taskToDelete.id));
-			setArchivedTasks((prev) => prev.filter((t) => t.id !== taskToDelete.id));
-			toast.success(
-				`Zadanie "${taskToDelete.title}" zostało usunięte lokalnie`,
-			);
+			toast.error("Nie udało się usunąć zadania");
 		} finally {
 			setIsDeleting(false);
 			setIsConfirmOpen(false);
@@ -2664,17 +2667,19 @@ export default function Tasks() {
 		setIsConfirmOpen(false);
 		setTaskToDelete(null);
 	};
+
 	const handleSaveTask = async (task: Task) => {
 		try {
 			const token = localStorage.getItem("accessToken");
 			const isEdit = tasks.some((t) => t.id === task.id);
 			const isNumericId = /^\d+$/.test(task.id);
-			if (
+
+			const pillarValue =
 				(currentUser.isLeader || currentUser.isPillarCoordinator) &&
 				currentUser.pillarName
-			) {
-				task.pillar = currentUser.pillarName;
-			}
+					? currentUser.pillarName
+					: task.pillar || null;
+
 			if (
 				task.isRecurring &&
 				task.recurrencePattern &&
@@ -2688,7 +2693,7 @@ export default function Tasks() {
 					},
 					body: JSON.stringify({
 						...task,
-						assignedTo: task.assignedTo,
+						pillar: pillarValue,
 						assignedUsers: task.assignedUsers || [],
 						assignedType: task.assignedType || "user",
 						assignedGroup: task.assignedGroup || null,
@@ -2700,7 +2705,6 @@ export default function Tasks() {
 					toast.success(`Utworzono ${data.count} zadań cyklicznych`);
 					setIsModalOpen(false);
 					setEditingTask(null);
-
 					await fetchData();
 					return;
 				}
@@ -2727,7 +2731,7 @@ export default function Tasks() {
 				isRecurring: task.isRecurring || false,
 				recurrencePattern: task.recurrencePattern || "weekly",
 				recurrenceEndDate: task.recurrenceEndDate || null,
-				pillar: task.pillar || null,
+				pillar: pillarValue,
 				createdBy: task.createdBy || currentUser.id,
 			};
 
@@ -2744,14 +2748,13 @@ export default function Tasks() {
 				setIsModalOpen(false);
 				setEditingTask(null);
 				await fetchData();
-
 				toast.success(
-					`Zadanie "${task.title}" zostało ${isEdit ? "zaktualizowane" : "dodane"}`,
+					`Zadanie „${task.title}” zostało ${
+						isEdit ? "zaktualizowane" : "dodane"
+					}`,
 				);
 			} else if (response.status === 403) {
-				toast.error(
-					"Brak uprawnień do utworzenia zadania dla tego filaru/zespołu",
-				);
+				toast.error("Brak uprawnień dla tego filaru lub zespołu");
 			} else {
 				const errorText = await response.text();
 				logger.error("Błąd response:", response.status, errorText);
@@ -2766,8 +2769,9 @@ export default function Tasks() {
 	const handleStatusChange = useCallback(
 		async (task: Task, newStatus: TaskStatus, userId?: string) => {
 			const targetUserId = userId || currentUser.id;
-
-			const isMultiUser = task.assignedUsers && task.assignedUsers.length > 1;
+			const isMultiUser = Boolean(
+				task.assignedUsers && task.assignedUsers.length > 1,
+			);
 
 			if (isMultiUser) {
 				try {
@@ -2786,32 +2790,31 @@ export default function Tasks() {
 
 					if (response.ok) {
 						await fetchData();
-
 						if (newStatus === "done") {
 							const allAssigneesRes = await fetch(
 								`/api/tasks/${task.id}/assignees`,
-								{
-									headers: { Authorization: `Bearer ${token}` },
-								},
+								{ headers: { Authorization: `Bearer ${token}` } },
 							);
 							const allAssignees = await allAssigneesRes.json();
-							const assignedUsers = task.assignedUsers || [];
-							const allDone = assignedUsers.every((uid: string) => {
-								const a = allAssignees.find((ass: any) => ass.userId === uid);
-								return a && a.status === "done";
+							const assignedList = task.assignedUsers || [];
+							const allDone = assignedList.every((uid) => {
+								const found = (
+									Array.isArray(allAssignees) ? allAssignees : []
+								).find((a: any) => String(a.userId) === String(uid));
+								return found && found.status === "done";
 							});
 
-							if (allDone) {
-								toast.success("Wszyscy ukończyli zadanie!");
-							} else {
-								toast.success(`Zakończyłeś swoje zadanie! Czekaj na innych.`);
-							}
+							toast.success(
+								allDone
+									? "Wszyscy ukończyli zadanie"
+									: "Zakończono Twój udział",
+							);
 						} else {
-							toast.success(`Status zmieniony na ${STATUS_LABELS[newStatus]}`);
+							toast.success(`Status: ${STATUS_LABELS[newStatus]}`);
 						}
 					} else {
-						const error = await response.json();
-						toast.error(error.error || "Nie udało się zmienić statusu");
+						const err = await response.json();
+						toast.error(err.error || "Nie udało się zmienić statusu");
 					}
 				} catch (error) {
 					logger.error("Błąd zmiany statusu:", error);
@@ -2831,29 +2834,25 @@ export default function Tasks() {
 						Authorization: `Bearer ${token}`,
 						"Content-Type": "application/json",
 					},
-					body: JSON.stringify({
-						...task,
-						status: newStatus,
-					}),
+					body: JSON.stringify({ ...task, status: newStatus }),
 				});
 
 				if (response.ok) {
 					const data = await response.json();
+					const updatedStatus = (data.status as TaskStatus) || newStatus;
 					setTasks((prev) =>
 						prev
 							.map((t) =>
-								t.id === task.id
-									? { ...t, status: data.status || newStatus }
-									: t,
+								t.id === task.id ? { ...t, status: updatedStatus } : t,
 							)
 							.filter((t) => canViewTask(t, currentUser)),
 					);
 
-					if (newStatus === "done") {
-						toast.success(`Zadanie zakończone! Oceń je teraz.`);
-						handleOpenRating({ ...task, status: newStatus });
+					if (updatedStatus === "done") {
+						toast.success("Zadanie zakończone");
+						handleOpenRating({ ...task, status: updatedStatus });
 					} else {
-						toast.success(`Status zmieniony na ${STATUS_LABELS[newStatus]}`);
+						toast.success(`Status: ${STATUS_LABELS[updatedStatus]}`);
 					}
 				}
 			} catch (error) {
@@ -2866,269 +2865,514 @@ export default function Tasks() {
 		[isUpdating, currentUser, fetchData],
 	);
 
-	const filteredTasks = tasks
-		.filter((task) => {
+	const canCreateOrManageAny =
+		hasElevatedRole(currentUser) || currentUser.isLeader === true;
+	const canToggleArchive =
+		hasElevatedRole(currentUser) ||
+		currentUser.isLeader === true ||
+		currentUser.isPillarCoordinator === true;
+
+	/* Liczniki zakładek liczone na całym zbiorze aktywnych zadań */
+	const viewCounts = useMemo(() => {
+		let mine = 0;
+		let overdue = 0;
+		let week = 0;
+		for (const t of tasks) {
+			if (isTaskAssignedToUser(t, currentUser.id)) mine++;
+			if (isTaskOverdue(t)) overdue++;
+			if (isDueWithinWeek(t)) week++;
+		}
+		return { all: tasks.length, mine, overdue, week };
+	}, [tasks, currentUser.id]);
+
+	const filteredAndSortedTasks = useMemo(() => {
+		const q = searchTerm.trim().toLowerCase();
+
+		const filtered = tasks.filter((task) => {
+			if (quickView === "mine" && !isTaskAssignedToUser(task, currentUser.id)) {
+				return false;
+			}
+			if (quickView === "overdue" && !isTaskOverdue(task)) return false;
+			if (quickView === "week" && !isDueWithinWeek(task)) return false;
+
 			const matchesSearch =
-				task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-				task.description.toLowerCase().includes(searchTerm.toLowerCase());
+				!q ||
+				task.title.toLowerCase().includes(q) ||
+				(task.description || "").toLowerCase().includes(q) ||
+				(task.projectName || "").toLowerCase().includes(q) ||
+				(task.assignedToName || "").toLowerCase().includes(q) ||
+				task.tags.some((tag) => tag.toLowerCase().includes(q));
 			const matchesStatus =
 				filterStatus === "all" || task.status === filterStatus;
 			const matchesPriority =
 				filterPriority === "all" || task.priority === filterPriority;
 			return matchesSearch && matchesStatus && matchesPriority;
-		})
-		.sort((a, b) => {
-			const priorityOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
-			return priorityOrder[a.priority] - priorityOrder[b.priority];
 		});
+
+		const factor = sortDir === "asc" ? 1 : -1;
+		const dueValue = (t: Task) =>
+			t.dueDate ? new Date(t.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
+
+		return [...filtered].sort((a, b) => {
+			let cmp = 0;
+			if (sortBy === "priority") {
+				cmp = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+				if (cmp === 0) cmp = dueValue(a) - dueValue(b) || 0;
+				if (cmp === 0) cmp = a.title.localeCompare(b.title, "pl");
+			} else if (sortBy === "dueDate") {
+				cmp = dueValue(a) - dueValue(b) || 0;
+				if (cmp === 0) {
+					cmp = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+				}
+			} else if (sortBy === "title") {
+				cmp = a.title.localeCompare(b.title, "pl");
+			} else if (sortBy === "status") {
+				cmp = STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+				if (cmp === 0) {
+					cmp = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+				}
+			} else if (sortBy === "assignee") {
+				cmp = (a.assignedToName || "").localeCompare(
+					b.assignedToName || "",
+					"pl",
+				);
+				if (cmp === 0) cmp = dueValue(a) - dueValue(b) || 0;
+			}
+			return cmp * factor;
+		});
+	}, [
+		tasks,
+		searchTerm,
+		filterStatus,
+		filterPriority,
+		quickView,
+		sortBy,
+		sortDir,
+		currentUser.id,
+	]);
+
+	const groupedSections = useMemo(
+		() => buildGroups(filteredAndSortedTasks, groupBy, currentUser.id),
+		[filteredAndSortedTasks, groupBy, currentUser.id],
+	);
+
+	const filteredArchived = useMemo(() => {
+		const q = searchTerm.trim().toLowerCase();
+		if (!q) return archivedTasks;
+		return archivedTasks.filter(
+			(t) =>
+				t.title.toLowerCase().includes(q) ||
+				(t.description || "").toLowerCase().includes(q) ||
+				(t.projectName || "").toLowerCase().includes(q) ||
+				(t.assignedToName || "").toLowerCase().includes(q) ||
+				t.tags.some((tag) => tag.toLowerCase().includes(q)),
+		);
+	}, [archivedTasks, searchTerm]);
+
+	const hasActiveFilters =
+		searchTerm !== "" ||
+		filterStatus !== "all" ||
+		filterPriority !== "all" ||
+		quickView !== "all";
+
+	const resetFilters = () => {
+		setSearchTerm("");
+		setFilterStatus("all");
+		setFilterPriority("all");
+		setQuickView("all");
+	};
+
+	const toggleGroup = (key: string) =>
+		setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+
+	const allCollapsed =
+		groupedSections.length > 0 &&
+		groupedSections.every((g) => collapsed[g.key]);
+
+	const toggleAllGroups = () => {
+		if (allCollapsed) {
+			setCollapsed({});
+		} else {
+			const next: Record<string, boolean> = {};
+			groupedSections.forEach((g) => {
+				next[g.key] = true;
+			});
+			setCollapsed(next);
+		}
+	};
+
+	const handleSortClick = (col: SortByMode) => {
+		if (sortBy === col) {
+			setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+		} else {
+			setSortBy(col);
+			setSortDir("asc");
+		}
+	};
+
+	const renderSortHead = (col: SortByMode, label: string) => (
+		<button
+			type="button"
+			className={`${styles.thBtn} ${sortBy === col ? styles.thBtnActive : ""}`}
+			onClick={() => handleSortClick(col)}
+			aria-label={`Sortuj: ${label}`}
+		>
+			{label}
+			{sortBy === col &&
+				(sortDir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+		</button>
+	);
+
+	const tabs: {
+		key: QuickView;
+		label: string;
+		count: number;
+		alert?: boolean;
+	}[] = [
+		{ key: "all", label: "Wszystkie", count: viewCounts.all },
+		{ key: "mine", label: "Moje", count: viewCounts.mine },
+		{
+			key: "overdue",
+			label: "Po terminie",
+			count: viewCounts.overdue,
+			alert: viewCounts.overdue > 0,
+		},
+		{ key: "week", label: "Ten tydzień", count: viewCounts.week },
+	];
 
 	if (loading) {
 		return (
-			<div className={styles.tasks}>
-				<div className={styles.loading}>
-					<div className={styles.loading__spinner}></div>
-					<p>Ładowanie zadań...</p>
-				</div>
+			<div className={styles.page}>
+				<div className={styles.empty}>Ładowanie zadań…</div>
 			</div>
 		);
 	}
 
 	return (
-		<div className={styles.tasks}>
-			<div className={styles.header}>
-				<div className={styles.header__left}>
-					<h1 className={styles.header__title}>Zadania</h1>
-					<p className={styles.header__subtitle}>
-						Zarządzaj zadaniami dla członków organizacji
+		<div className={styles.page}>
+			<header className={styles.head}>
+				<div>
+					<h1 className={styles.title}>Zadania</h1>
+					<p className={styles.subtitle}>
+						{showArchived
+							? `Archiwum: ${archivedTasks.length}`
+							: `Aktywne: ${tasks.length}`}
 					</p>
 				</div>
-				{canManage && (
-					<button className={styles.header__addBtn} onClick={handleAddTask}>
-						<Plus size={18} />
-						Dodaj zadanie
+				{canCreateOrManageAny && (
+					<button
+						type="button"
+						className={styles.btnPrimary}
+						onClick={handleAddTask}
+					>
+						<Plus size={15} />
+						Nowe zadanie
 					</button>
 				)}
-			</div>
+			</header>
 
-			<div className={styles.filters}>
-				<div className={styles.filters__search}>
-					<Search size={18} className={styles.filters__searchIcon} />
+			{!showArchived && (
+				<nav className={styles.tabs} aria-label="Widoki zadań">
+					{tabs.map((tab) => (
+						<button
+							key={tab.key}
+							type="button"
+							className={`${styles.tab} ${
+								quickView === tab.key ? styles.tabActive : ""
+							}`}
+							onClick={() => setQuickView(tab.key)}
+							aria-pressed={quickView === tab.key}
+						>
+							{tab.label}
+							<span
+								className={`${styles.tabCount} ${
+									tab.alert && quickView !== tab.key ? styles.tabCountAlert : ""
+								}`}
+							>
+								{tab.count}
+							</span>
+						</button>
+					))}
+				</nav>
+			)}
+
+			<div className={styles.toolbar}>
+				<div className={styles.search}>
+					<Search size={15} className={styles.search__icon} />
 					<input
 						type="text"
-						className={styles.filters__searchInput}
-						placeholder="Szukaj zadań..."
+						className={styles.search__input}
+						placeholder="Szukaj po tytule, osobie, projekcie, tagu…"
 						value={searchTerm}
 						onChange={(e) => setSearchTerm(e.target.value)}
 					/>
 					{searchTerm && (
 						<button
-							className={styles.filters__clear}
+							type="button"
+							className={styles.iconBtn}
+							aria-label="Wyczyść"
 							onClick={() => setSearchTerm("")}
 						>
-							<X size={14} />
+							<X size={13} />
 						</button>
 					)}
 				</div>
 
-				<div className={styles.filters__group}>
-					<select
-						className={styles.filters__select}
-						value={filterStatus}
-						onChange={(e) => setFilterStatus(e.target.value)}
-					>
-						<option value="all">Wszystkie statusy</option>
-						<option value="todo">Do zrobienia</option>
-						<option value="in_progress">W trakcie</option>
-						<option value="review">Do weryfikacji</option>
-						<option value="done">Zakończone</option>
-					</select>
+				<div className={styles.toolbar__controls}>
+					{!showArchived && (
+						<>
+							<select
+								className={styles.select}
+								value={filterStatus}
+								onChange={(e) => setFilterStatus(e.target.value)}
+								aria-label="Status"
+							>
+								<option value="all">Status: wszystkie</option>
+								<option value="todo">Do zrobienia</option>
+								<option value="in_progress">W trakcie</option>
+								<option value="review">Do weryfikacji</option>
+								<option value="done">Zakończone</option>
+							</select>
 
-					<select
-						className={styles.filters__select}
-						value={filterPriority}
-						onChange={(e) => setFilterPriority(e.target.value)}
-					>
-						<option value="all">Wszystkie priorytety</option>
-						<option value="urgent">Krytyczny</option>
-						<option value="high">Wysoki</option>
-						<option value="medium">Średni</option>
-						<option value="low">Niski</option>
-					</select>
+							<select
+								className={styles.select}
+								value={filterPriority}
+								onChange={(e) => setFilterPriority(e.target.value)}
+								aria-label="Priorytet"
+							>
+								<option value="all">Priorytet: wszystkie</option>
+								<option value="urgent">Krytyczny</option>
+								<option value="high">Wysoki</option>
+								<option value="medium">Średni</option>
+								<option value="low">Niski</option>
+							</select>
 
-					{(currentUser.role === "admin" ||
-						currentUser.role === "board" ||
-						currentUser.isLeader === true ||
-						currentUser.isPillarCoordinator === true) && (
-						<button
-							className={`${styles.archivedToggleBtn} ${showArchived ? styles.archivedToggleBtnActive : ""}`}
-							onClick={() => setShowArchived(!showArchived)}
-						>
-							{showArchived ? "Pokaż aktywne" : "Zarchiwizowane"}
-						</button>
+							<select
+								className={styles.select}
+								value={groupBy}
+								onChange={(e) => setGroupBy(e.target.value as GroupByMode)}
+								aria-label="Grupowanie"
+							>
+								<option value="status">Grupuj: status</option>
+								<option value="due">Grupuj: termin</option>
+								<option value="priority">Grupuj: priorytet</option>
+								<option value="assignee">Grupuj: wykonawca</option>
+								<option value="project">Grupuj: projekt</option>
+								<option value="role">Grupuj: udział</option>
+								<option value="none">Bez grupowania</option>
+							</select>
+
+							<select
+								className={`${styles.select} ${styles.mobileOnly}`}
+								value={sortBy}
+								onChange={(e) => setSortBy(e.target.value as SortByMode)}
+								aria-label="Sortowanie"
+							>
+								<option value="priority">Sort: priorytet</option>
+								<option value="dueDate">Sort: termin</option>
+								<option value="title">Sort: nazwa</option>
+								<option value="status">Sort: status</option>
+								<option value="assignee">Sort: wykonawca</option>
+							</select>
+
+							<button
+								type="button"
+								className={`${styles.btnSecondary} ${styles.mobileOnly}`}
+								onClick={() =>
+									setSortDir((d) => (d === "asc" ? "desc" : "asc"))
+								}
+								aria-label="Kierunek sortowania"
+							>
+								{sortDir === "asc" ? (
+									<ArrowUp size={14} />
+								) : (
+									<ArrowDown size={14} />
+								)}
+							</button>
+
+							{groupBy !== "none" && groupedSections.length > 1 && (
+								<button
+									type="button"
+									className={styles.btnSecondary}
+									onClick={toggleAllGroups}
+									title={allCollapsed ? "Rozwiń grupy" : "Zwiń grupy"}
+								>
+									{allCollapsed ? (
+										<ChevronsUpDown size={14} />
+									) : (
+										<ChevronsDownUp size={14} />
+									)}
+									{allCollapsed ? "Rozwiń" : "Zwiń"}
+								</button>
+							)}
+
+							{hasActiveFilters && (
+								<button
+									type="button"
+									className={styles.linkBtn}
+									onClick={resetFilters}
+								>
+									Wyczyść filtry
+								</button>
+							)}
+						</>
+					)}
+
+					{canToggleArchive && (
+						<>
+							{!showArchived && <span className={styles.divider} />}
+							<button
+								type="button"
+								className={`${styles.btnSecondary} ${
+									showArchived ? styles.btnActive : ""
+								}`}
+								onClick={() => setShowArchived((prev) => !prev)}
+							>
+								{showArchived ? "Wróć do aktywnych" : "Archiwum"}
+							</button>
+						</>
 					)}
 				</div>
 			</div>
 
-			<div className={styles.tasksContainer}>
+			{!showArchived && (
+				<p className={styles.resultInfo} style={{ margin: "0 0 10px" }}>
+					Wyświetlono {filteredAndSortedTasks.length} z {tasks.length}
+				</p>
+			)}
+
+			<main className={styles.content}>
 				{showArchived ? (
 					loadingArchived ? (
-						<div className={styles.loading}>
-							<div className={styles.loading__spinner}></div>
-							<p>Ładowanie zarchiwizowanych zadań...</p>
-						</div>
+						<div className={styles.empty}>Ładowanie archiwum…</div>
 					) : (
 						<ArchivedTasksList
-							tasks={archivedTasks}
+							tasks={filteredArchived}
 							currentUser={currentUser}
 							onView={handleViewTask}
 							onDelete={handleDeleteTask}
 						/>
 					)
-				) : filteredTasks.length === 0 ? (
-					<div className={styles.emptyState}>
-						<Check size={48} className={styles.emptyState__icon} />
-						<h3 className={styles.emptyState__title}>Brak zadań</h3>
-						<p className={styles.emptyState__description}>
-							{searchTerm || filterStatus !== "all" || filterPriority !== "all"
-								? "Nie znaleziono zadań spełniających kryteria wyszukiwania."
-								: canManage
-									? "Nie ma jeszcze żadnych zadań. Kliknij 'Dodaj zadanie' aby utworzyć pierwsze."
-									: "Nie ma jeszcze żadnych zadań."}
+				) : filteredAndSortedTasks.length === 0 ? (
+					<div className={styles.empty}>
+						<p>
+							{hasActiveFilters
+								? "Żadne zadanie nie pasuje do filtrów."
+								: "Brak zadań do wyświetlenia."}
 						</p>
-						{canManage && filteredTasks.length === 0 && !searchTerm && (
+						{hasActiveFilters ? (
 							<button
-								className={styles.emptyState__btn}
-								onClick={handleAddTask}
+								type="button"
+								className={styles.btnSecondary}
+								onClick={resetFilters}
 							>
-								<Plus size={16} />
-								Dodaj pierwsze zadanie
+								Wyczyść filtry
 							</button>
+						) : (
+							canCreateOrManageAny && (
+								<button
+									type="button"
+									className={styles.btnPrimary}
+									onClick={handleAddTask}
+								>
+									<Plus size={15} />
+									Nowe zadanie
+								</button>
+							)
 						)}
 					</div>
 				) : (
-					<>
-						{(() => {
-							const myTasks = filteredTasks.filter(
-								(task) =>
-									task.assignedTo === currentUser.id ||
-									(task.assignedUsers &&
-										task.assignedUsers.includes(currentUser.id)),
-							);
-							if (myTasks.length > 0) {
-								return (
-									<div className={styles.tasksSection}>
-										<div className={styles.tasksSectionHeader}>
-											<h2 className={styles.tasksSectionTitle}>
-												Twoje zadania
-												<span className={styles.tasksSectionCount}>
-													{myTasks.length}
-												</span>
-											</h2>
-										</div>
-										<div className={styles.tasksGrid}>
-											{myTasks.map((task) => (
-												<TaskCard
-													key={task.id}
-													task={task}
-													currentUser={currentUser}
-													onView={handleViewTask}
-													onEdit={canManage ? handleEditTask : undefined}
-													onDelete={canManage ? handleDeleteTask : undefined}
-													onStatusChange={handleStatusChange}
-													onFeedback={handleOpenFeedback}
-												/>
-											))}
-										</div>
-									</div>
-								);
-							}
-							return null;
-						})()}
+					<div className={styles.table}>
+						<div className={styles.thead}>
+							{renderSortHead("title", "Zadanie")}
+							{renderSortHead("status", "Status")}
+							{renderSortHead("priority", "Priorytet")}
+							{renderSortHead("assignee", "Wykonawca")}
+							{renderSortHead("dueDate", "Termin")}
+							<span />
+						</div>
 
-						{(() => {
-							const createdByMe = filteredTasks.filter(
-								(task) =>
-									String(task.createdBy) === String(currentUser.id) &&
-									task.assignedTo !== currentUser.id &&
-									!(
-										task.assignedUsers &&
-										task.assignedUsers.includes(currentUser.id)
-									),
-							);
-							if (createdByMe.length > 0) {
-								return (
-									<div className={styles.tasksSection}>
-										<div className={styles.tasksSectionHeader}>
-											<h2 className={styles.tasksSectionTitle}>
-												Utworzone przez Ciebie
-												<span className={styles.tasksSectionCount}>
-													{createdByMe.length}
-												</span>
-											</h2>
-										</div>
-										<div className={styles.tasksGrid}>
-											{createdByMe.map((task) => (
-												<TaskCard
-													key={task.id}
-													task={task}
-													currentUser={currentUser}
-													onView={handleViewTask}
-													onEdit={canManage ? handleEditTask : undefined}
-													onDelete={canManage ? handleDeleteTask : undefined}
-													onStatusChange={handleStatusChange}
-													onFeedback={handleOpenFeedback}
-												/>
-											))}
-										</div>
-									</div>
-								);
-							}
-							return null;
-						})()}
+						{groupedSections.map((group) => {
+							const isCollapsed = Boolean(collapsed[group.key]);
+							const limit = limits[group.key] ?? PAGE_SIZE;
+							const visible = group.items.slice(0, limit);
+							const hidden = group.items.length - visible.length;
+							const showHead = groupBy !== "none";
 
-						{(() => {
-							const otherTasks = filteredTasks.filter(
-								(task) =>
-									task.assignedTo !== currentUser.id &&
-									!(
-										task.assignedUsers &&
-										task.assignedUsers.includes(currentUser.id)
-									) &&
-									String(task.createdBy) !== String(currentUser.id),
-							);
-							if (otherTasks.length > 0) {
-								return (
-									<div className={styles.tasksSection}>
-										<div className={styles.tasksSectionHeader}>
-											<h2 className={styles.tasksSectionTitle}>
-												Zadania innych
-												<span className={styles.tasksSectionCount}>
-													{otherTasks.length}
+							return (
+								<section key={group.key} className={styles.group}>
+									{showHead && (
+										<button
+											type="button"
+											className={`${styles.groupHead} ${
+												!isCollapsed ? styles.groupHeadOpen : ""
+											}`}
+											onClick={() => toggleGroup(group.key)}
+											aria-expanded={!isCollapsed}
+										>
+											<ChevronRight
+												size={14}
+												className={`${styles.groupChevron} ${
+													!isCollapsed ? styles.groupChevronOpen : ""
+												}`}
+											/>
+											<span className={styles.groupTitle}>{group.title}</span>
+											<span className={styles.groupCount}>
+												{group.items.length}
+											</span>
+											{group.overdue > 0 && groupBy !== "due" && (
+												<span className={styles.groupAlert}>
+													{group.overdue} po terminie
 												</span>
-											</h2>
-										</div>
-										<div className={styles.tasksGrid}>
-											{otherTasks.map((task) => (
-												<TaskCard
+											)}
+										</button>
+									)}
+
+									{!isCollapsed && (
+										<>
+											{visible.map((task) => (
+												<TaskRow
 													key={task.id}
 													task={task}
 													currentUser={currentUser}
 													onView={handleViewTask}
-													onEdit={canManage ? handleEditTask : undefined}
-													onDelete={canManage ? handleDeleteTask : undefined}
+													onEdit={
+														canManageTask(currentUser, task)
+															? handleEditTask
+															: undefined
+													}
+													onDelete={
+														canManageTask(currentUser, task)
+															? handleDeleteTask
+															: undefined
+													}
 													onStatusChange={handleStatusChange}
 													onFeedback={handleOpenFeedback}
 												/>
 											))}
-										</div>
-									</div>
-								);
-							}
-							return null;
-						})()}
-					</>
+											{hidden > 0 && (
+												<button
+													type="button"
+													className={styles.showMore}
+													onClick={() =>
+														setLimits((prev) => ({
+															...prev,
+															[group.key]: limit + PAGE_SIZE,
+														}))
+													}
+												>
+													<ChevronDown size={14} />
+													Pokaż więcej ({hidden})
+												</button>
+											)}
+										</>
+									)}
+								</section>
+							);
+						})}
+					</div>
 				)}
-			</div>
+			</main>
 
 			<FeedbackModal
 				isOpen={isFeedbackOpen}
@@ -3139,6 +3383,7 @@ export default function Tasks() {
 				}}
 				onSubmit={handleSubmitFeedback}
 			/>
+
 			<TaskDetailModal
 				isOpen={isDetailOpen}
 				task={selectedTask}
@@ -3153,6 +3398,7 @@ export default function Tasks() {
 						: undefined
 				}
 			/>
+
 			<TaskModal
 				isOpen={isModalOpen}
 				task={editingTask}
@@ -3166,8 +3412,8 @@ export default function Tasks() {
 					setEditingTask(null);
 				}}
 				onSave={handleSaveTask}
-				onDelete={canManage ? handleDeleteTask : undefined}
 			/>
+
 			<TaskRatingModal
 				isOpen={isRatingModalOpen}
 				task={ratingTask}
@@ -3177,10 +3423,11 @@ export default function Tasks() {
 				}}
 				onSubmit={handleSubmitRating}
 			/>
+
 			<ConfirmDialog
 				isOpen={isConfirmOpen}
 				title="Potwierdź usunięcie"
-				message={`Czy na pewno chcesz usunąć zadanie "${taskToDelete?.title || ""}"? Tej operacji nie można cofnąć.`}
+				message={`Usunąć zadanie „${taskToDelete?.title || ""}”?`}
 				confirmText="Usuń"
 				cancelText="Anuluj"
 				isLoading={isDeleting}

@@ -15,6 +15,7 @@ import {
 	Link2,
 	AlertCircle,
 } from "lucide-react";
+
 type TaskStatus = "todo" | "in_progress" | "review" | "done";
 type TaskPriority = "low" | "medium" | "high" | "urgent";
 
@@ -74,8 +75,31 @@ const PRIORITY_LABELS: Record<TaskPriority, string> = {
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 
+// Zwraca lokalny klucz daty w formacie YYYY-MM-DD bez konwersji do UTC
+const toLocalDateKey = (date: Date): string => {
+	const year = date.getFullYear();
+	const month = String(date.getMonth() + 1).padStart(2, "0");
+	const day = String(date.getDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
+};
+
+// Bezpiecznie parsuje datę ISO lub YYYY-MM-DD do lokalnego obiektu Date
+const parseDateSafe = (dateInput: string | Date): Date => {
+	if (dateInput instanceof Date) {
+		return new Date(dateInput.getTime());
+	}
+	const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateInput.trim());
+	if (dateOnlyMatch) {
+		const year = Number(dateOnlyMatch[1]);
+		const month = Number(dateOnlyMatch[2]);
+		const day = Number(dateOnlyMatch[3]);
+		return new Date(year, month - 1, day);
+	}
+	return new Date(dateInput);
+};
+
 export default function Calendar() {
-	const [currentDate, setCurrentDate] = useState(new Date());
+	const [currentDate, setCurrentDate] = useState(() => new Date());
 	const [tasks, setTasks] = useState<CalendarTask[]>([]);
 	const [selectedDate, setSelectedDate] = useState<string | null>(null);
 	const [isModalOpen, setIsModalOpen] = useState(false);
@@ -98,6 +122,7 @@ export default function Calendar() {
 		window.addEventListener("resize", checkWidth);
 		return () => window.removeEventListener("resize", checkWidth);
 	}, []);
+
 	const checkGoogleAuth = async () => {
 		try {
 			const token = localStorage.getItem("accessToken");
@@ -227,6 +252,7 @@ export default function Calendar() {
 	const goToNextMonth = () => {
 		setCurrentDate(new Date(currentYear, currentMonth + 1, 1));
 	};
+
 	const goToPreviousWeek = () => {
 		const newDate = new Date(currentDate);
 		newDate.setDate(newDate.getDate() - 7);
@@ -269,6 +295,7 @@ export default function Calendar() {
 		}
 		return `${formatDay(first)} - ${formatDay(last)} ${last.getFullYear()}`;
 	};
+
 	const goToToday = () => {
 		setCurrentDate(new Date());
 	};
@@ -285,12 +312,14 @@ export default function Calendar() {
 	const firstDay = getFirstDayOfMonth(currentYear, currentMonth);
 
 	const getEventsForDay = (date: Date) => {
-		const dateStr = date.toISOString().split("T")[0];
+		const dateStr = toLocalDateKey(date);
 
 		const taskEvents = tasks
 			.filter((task) => {
-				const taskDate = new Date(task.dueDate);
-				return taskDate.toISOString().split("T")[0] === dateStr;
+				if (!task.dueDate) return false;
+				const taskDate = parseDateSafe(task.dueDate);
+				if (isNaN(taskDate.getTime())) return false;
+				return toLocalDateKey(taskDate) === dateStr;
 			})
 			.map((task) => ({
 				...task,
@@ -302,10 +331,11 @@ export default function Calendar() {
 		if (isGoogleAuth && googleEvents.length > 0) {
 			googleEventsForDay = googleEvents
 				.filter((event) => {
-					const eventDate = new Date(
-						event.start?.dateTime || event.start?.date,
-					);
-					return eventDate.toISOString().split("T")[0] === dateStr;
+					const rawStart = event.start?.dateTime || event.start?.date;
+					if (!rawStart) return false;
+					const eventDate = parseDateSafe(rawStart);
+					if (isNaN(eventDate.getTime())) return false;
+					return toLocalDateKey(eventDate) === dateStr;
 				})
 				.map((event) => ({
 					id: `google-${event.id}`,
@@ -338,7 +368,7 @@ export default function Calendar() {
 	};
 
 	const formatDate = (dateStr: string) => {
-		const date = new Date(dateStr);
+		const date = parseDateSafe(dateStr);
 		return date.toLocaleDateString("pl-PL", {
 			day: "numeric",
 			month: "long",
@@ -347,7 +377,7 @@ export default function Calendar() {
 	};
 
 	const formatTime = (dateStr: string) => {
-		const date = new Date(dateStr);
+		const date = parseDateSafe(dateStr);
 		return date.toLocaleTimeString("pl-PL", {
 			hour: "2-digit",
 			minute: "2-digit",
@@ -357,7 +387,7 @@ export default function Calendar() {
 	const canReportAbsence = (eventDate: string): boolean => {
 		if (!eventDate) return false;
 		const now = new Date();
-		const event = new Date(eventDate);
+		const event = parseDateSafe(eventDate);
 		if (isNaN(event.getTime())) return false;
 
 		const nowMidnight = new Date(
@@ -421,8 +451,9 @@ export default function Calendar() {
 			setIsReportingAbsence(false);
 		}
 	};
+
 	const handleDayClick = (date: Date) => {
-		const dateStr = date.toISOString().split("T")[0];
+		const dateStr = toLocalDateKey(date);
 		const events = getEventsForDay(date);
 
 		if (events.length === 0) {
@@ -485,22 +516,26 @@ export default function Calendar() {
 			</div>
 		);
 	}
+
 	const renderDay = (date: Date, day: number) => {
 		const dayEvents = getEventsForDay(date);
+		const now = new Date();
 		const isTodayDate =
-			date.getDate() === new Date().getDate() &&
-			date.getMonth() === new Date().getMonth() &&
-			date.getFullYear() === new Date().getFullYear();
+			date.getDate() === now.getDate() &&
+			date.getMonth() === now.getMonth() &&
+			date.getFullYear() === now.getFullYear();
 
-		const today = new Date();
-		today.setHours(0, 0, 0, 0);
-		const dateMidnight = new Date(date);
-		dateMidnight.setHours(0, 0, 0, 0);
+		const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+		const dateMidnight = new Date(
+			date.getFullYear(),
+			date.getMonth(),
+			date.getDate(),
+		);
 		const isPastDate = dateMidnight < today;
 
 		return (
 			<div
-				key={date.toISOString()}
+				key={toLocalDateKey(date)}
 				className={`${styles.day} ${isTodayDate ? styles.today : ""} ${isPastDate ? styles.past : ""}`}
 				onClick={() => handleDayClick(date)}
 			>
@@ -564,6 +599,7 @@ export default function Calendar() {
 			</div>
 		);
 	};
+
 	return (
 		<div className={styles.calendar}>
 			<div className={styles.header}>
@@ -853,8 +889,7 @@ export default function Calendar() {
 									</p>
 									{selectedDate &&
 										(() => {
-											const [y, m, d] = selectedDate.split("-").map(Number);
-											const date = new Date(y, m - 1, d);
+											const date = parseDateSafe(selectedDate);
 											const events = getEventsForDay(date);
 											return (
 												<div className={styles.tasksList}>

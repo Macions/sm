@@ -26,6 +26,7 @@ import {
 	Users,
 	Megaphone,
 	GraduationCap,
+	Layers,
 	ChevronDown,
 	ChevronRight,
 	Lightbulb,
@@ -50,8 +51,15 @@ const PILLAR_LABELS_FALLBACK: Record<string, string> = {
 	conference: "Filar Konferencyjny",
 	advocacy: "Filar Rzeczniczy",
 	simulation: "Filar Symulacyjny",
+	cross_pillar: "Projekt pozafilarowy",
 };
-type ProjectPillar = "project" | "conference" | "advocacy" | "simulation";
+
+type ProjectPillar =
+	| "project"
+	| "conference"
+	| "advocacy"
+	| "simulation"
+	| "cross_pillar";
 
 type Idea = {
 	id: string;
@@ -91,6 +99,7 @@ type Task = {
 	projectId?: string;
 	createdAt: string;
 };
+
 type User = {
 	id: string;
 	name: string;
@@ -114,6 +123,7 @@ const IDEA_STATUS_COLORS: Record<IdeaStatus, string> = {
 	rejected: styles.statusRejected,
 	in_progress: styles.statusInProgress,
 };
+
 const getPillarsArray = (pillars: string | string[] | undefined): string[] => {
 	if (!pillars) return [];
 	if (Array.isArray(pillars)) return pillars;
@@ -127,6 +137,9 @@ const getPillarsArray = (pillars: string | string[] | undefined): string[] => {
 };
 
 const normalizePillarName = (pillar: string): string => {
+	if (pillar === "cross_pillar" || pillar === "Projekt pozafilarowy") {
+		return "Projekt pozafilarowy";
+	}
 	if (pillar.startsWith("Filar ")) return pillar;
 
 	const pillarMap: Record<string, string> = {
@@ -134,6 +147,7 @@ const normalizePillarName = (pillar: string): string => {
 		Konferencyjny: "Filar Konferencyjny",
 		Rzeczniczy: "Filar Rzeczniczy",
 		Symulacyjny: "Filar Symulacyjny",
+		Pozafilarowy: "Projekt pozafilarowy",
 	};
 
 	return pillarMap[pillar] || pillar;
@@ -144,20 +158,24 @@ const isPillarMatching = (userPillar: string, ideaPillar: string): boolean => {
 	const normalizedIdea = normalizePillarName(ideaPillar);
 	return normalizedUser === normalizedIdea;
 };
+
 const getPillarsString = (pillars: string | string[] | undefined): string => {
 	return getPillarsArray(pillars).join(", ");
 };
+
 const IDEA_STATUS_ICONS: Record<IdeaStatus, React.ReactNode> = {
 	pending: <Clock size={14} />,
 	approved: <CheckCircle size={14} />,
 	rejected: <XCircle size={14} />,
 	in_progress: <CheckCircle size={14} />,
 };
+
 const PILLAR_ICONS: Record<ProjectPillar, React.ReactNode> = {
 	project: <Briefcase size={16} />,
 	conference: <Users size={16} />,
 	advocacy: <Megaphone size={16} />,
 	simulation: <GraduationCap size={16} />,
+	cross_pillar: <Layers size={16} />,
 };
 
 const STATUS_LABELS: Record<ProjectStatus, string> = {
@@ -200,10 +218,11 @@ function ProjectCard({
 		name: project.name,
 		coordinator_id: project.coordinator_id,
 		users: users.length,
-
 		foundUser: users.find((u) => u.id === project.coordinator_id?.toString()),
 	});
+
 	const [isExpanded, setIsExpanded] = useState(false);
+
 	const projectTasks = tasks
 		.filter((task) => task.projectId === project.id)
 		.sort(
@@ -211,6 +230,7 @@ function ProjectCard({
 				new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
 		)
 		.slice(0, 5);
+
 	const getCoordinatorName = (coordinatorId: string) => {
 		if (!coordinatorId) return "Brak";
 		const user = users.find((u) => u.id === coordinatorId);
@@ -236,6 +256,7 @@ function ProjectCard({
 	const displayTeamCount = project.team.filter(
 		(member) => member && member.trim() !== "" && member !== "63",
 	).length;
+
 	const formatDate = (dateString: string) => {
 		if (!dateString) return "Brak daty";
 
@@ -251,11 +272,13 @@ function ProjectCard({
 			return "Nieprawidłowa data";
 		}
 	};
+
 	const pluralizePeople = (count: number) => {
 		if (count === 1) return "osoba";
 		if (count >= 2 && count <= 4) return "osoby";
 		return "osób";
 	};
+
 	return (
 		<div className={styles.projectCard}>
 			<div className={styles.projectCard__header}>
@@ -269,7 +292,7 @@ function ProjectCard({
 					</span>
 				</div>
 				<div className={styles.projectCard__pillar}>
-					{PILLAR_ICONS[project.pillar]}
+					{PILLAR_ICONS[project.pillar] || <Layers size={16} />}
 					{PILLAR_LABELS_FALLBACK[project.pillar] || project.pillar}
 				</div>
 			</div>
@@ -295,6 +318,7 @@ function ProjectCard({
 						</span>
 					</div>
 				</div>
+
 				{projectTasks.length > 0 && (
 					<div className={styles.projectTasks}>
 						<div className={styles.projectTasks__header}>
@@ -333,6 +357,7 @@ function ProjectCard({
 						</ul>
 					</div>
 				)}
+
 				<div className={styles.projectCard__coordinator}>
 					<Tag size={14} />
 					<span>
@@ -421,7 +446,7 @@ function ProjectModal({
 		project || {
 			name: "",
 			description: "",
-			pillar: "project",
+			pillar: "cross_pillar",
 			status: "planning",
 			estimated_end: "",
 			team: [],
@@ -430,38 +455,45 @@ function ProjectModal({
 	);
 
 	const availablePillars = useMemo(() => {
+		const corePillars = ["project", "conference", "advocacy", "simulation"];
+
 		if (isAdminOrBoard) {
-			return Object.keys(PILLAR_LABELS_FALLBACK);
+			return [...corePillars, "cross_pillar"];
 		}
 
 		const userPillarKeys = userPillars
 			.map((p) => {
 				const entry = Object.entries(PILLAR_LABELS_FALLBACK).find(
 					([key, label]) => {
-						if (label === p) return true;
-
-						if (key === p) return true;
-
+						if (key === "cross_pillar") return false;
+						if (label === p || key === p) return true;
 						const labelWithoutPrefix = label.replace("Filar ", "");
-						if (labelWithoutPrefix === p) return true;
-						return false;
+						return labelWithoutPrefix === p;
 					},
 				);
 				return entry ? entry[0] : null;
 			})
 			.filter(Boolean) as string[];
 
-		return userPillarKeys;
+		// Zawsze pozwalamy utworzyć projekt pozafilarowy (spoza filaru)
+		return Array.from(new Set([...userPillarKeys, "cross_pillar"]));
 	}, [userPillars, isAdminOrBoard]);
 
 	useEffect(() => {
-		if (availablePillars.length === 1 && !formData.pillar && isOpen) {
-			setFormData((prev) => ({
-				...prev,
-				pillar: availablePillars[0] as ProjectPillar,
-			}));
+		if (isOpen && !project && !formData.pillar) {
+			if (availablePillars.length === 1) {
+				setFormData((prev) => ({
+					...prev,
+					pillar: availablePillars[0] as ProjectPillar,
+				}));
+			} else if (userPillars.length === 0) {
+				setFormData((prev) => ({
+					...prev,
+					pillar: "cross_pillar",
+				}));
+			}
 		}
-	}, [availablePillars, isOpen]);
+	}, [availablePillars, isOpen, project, formData.pillar, userPillars.length]);
 
 	useEffect(() => {
 		if (project) {
@@ -469,7 +501,7 @@ function ProjectModal({
 				id: project.id,
 				name: project.name || "",
 				description: project.description || "",
-				pillar: project.pillar || "project",
+				pillar: project.pillar || "cross_pillar",
 				status: project.status || "planning",
 				estimated_end: project.estimated_end || "",
 				team: project.team || [],
@@ -481,14 +513,14 @@ function ProjectModal({
 			setFormData({
 				name: "",
 				description: "",
-				pillar: "project",
+				pillar: userPillars.length === 0 ? "cross_pillar" : "project",
 				status: "planning",
 				estimated_end: "",
 				team: [],
 				coordinator_id: "",
 			});
 		}
-	}, [project]);
+	}, [project, isOpen, userPillars.length]);
 
 	if (!isOpen) return null;
 
@@ -499,7 +531,7 @@ function ProjectModal({
 			id: project?.id || `project-${Date.now()}`,
 			name: formData.name || "",
 			description: formData.description || "",
-			pillar: (formData.pillar as ProjectPillar) || "project",
+			pillar: (formData.pillar as ProjectPillar) || "cross_pillar",
 			status: (formData.status as ProjectStatus) || "planning",
 			estimated_end: formData.estimated_end || "",
 			team: formData.team || [],
@@ -536,6 +568,7 @@ function ProjectModal({
 							required
 						/>
 					</div>
+
 					<div className={styles.modal__field}>
 						<label className={styles.modal__label}>Opis projektu *</label>
 						<textarea
@@ -547,9 +580,10 @@ function ProjectModal({
 							required
 						/>
 					</div>
+
 					<div className={styles.modal__row}>
 						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Filar *</label>
+							<label className={styles.modal__label}>Filar / Typ *</label>
 							<select
 								className={styles.modal__select}
 								value={formData.pillar || ""}
@@ -561,17 +595,23 @@ function ProjectModal({
 								}
 								required
 							>
-								<option value="">Wybierz filar</option>
+								<option value="">Wybierz filar lub projekt pozafilarowy</option>
 								{availablePillars.map((key) => (
 									<option key={key} value={key}>
 										{PILLAR_LABELS_FALLBACK[key]}
 									</option>
 								))}
 							</select>
-							{availablePillars.length === 0 && (
-								<p style={{ color: "red", fontSize: "13px", marginTop: "4px" }}>
-									Nie masz przypisanego żadnego filaru. Skontaktuj się z
-									administratorem.
+							{formData.pillar === "cross_pillar" && (
+								<p
+									style={{
+										fontSize: "12px",
+										color: "#4b5563",
+										marginTop: "4px",
+									}}
+								>
+									Projekt pozafilarowy — realizowany poza strukturą konkretnego
+									filaru.
 								</p>
 							)}
 						</div>
@@ -594,6 +634,7 @@ function ProjectModal({
 							</select>
 						</div>
 					</div>
+
 					<div className={styles.modal__field}>
 						<label className={styles.modal__label}>
 							Szacowany czas ukończenia *
@@ -608,6 +649,7 @@ function ProjectModal({
 							required
 						/>
 					</div>
+
 					<div className={styles.modal__field}>
 						<label className={styles.modal__label}>Koordynator *</label>
 						<select
@@ -621,11 +663,12 @@ function ProjectModal({
 							<option value="">Wybierz koordynatora</option>
 							{users.map((user) => (
 								<option key={user.id} value={user.id}>
-									{user.name} ({ROLE_LABELS[user.role] || user.role}){" "}
+									{user.name} ({ROLE_LABELS[user.role] || user.role})
 								</option>
 							))}
 						</select>
 					</div>
+
 					<div className={styles.modal__field}>
 						<label className={styles.modal__label}>Zespół</label>
 						<TeamSelector
@@ -635,6 +678,7 @@ function ProjectModal({
 							pillar={formData.pillar}
 						/>
 					</div>
+
 					<div className={styles.modal__actions}>
 						<button
 							type="button"
@@ -680,6 +724,12 @@ function TeamSelector({
 	const [forceUpdate, setForceUpdate] = useState(0);
 
 	useEffect(() => {
+		if (filter === "pillar" && (!pillar || pillar === "cross_pillar")) {
+			setFilter("all");
+		}
+	}, [pillar, filter]);
+
+	useEffect(() => {
 		if (filter === "all" && selectedTeam.length === 0 && users.length > 0) {
 			const allIds = users.map((u) => u.id);
 			onTeamChange(allIds);
@@ -702,8 +752,9 @@ function TeamSelector({
 			}
 		}
 	}, [selectedTeam, users, filter]);
+
 	const filteredUsers = useMemo(() => {
-		if (filter === "pillar" && pillar) {
+		if (filter === "pillar" && pillar && pillar !== "cross_pillar") {
 			const pillarName =
 				PILLAR_LABELS_FALLBACK[pillar as ProjectPillar] || pillar;
 			const searchPillar = pillarName.replace("Filar ", "");
@@ -721,9 +772,6 @@ function TeamSelector({
 				}
 				return false;
 			});
-		}
-		if (filter === "all") {
-			return users;
 		}
 		return users;
 	}, [users, filter, pillar, forceUpdate]);
@@ -762,7 +810,8 @@ function TeamSelector({
 					<Users size={14} />
 					Wszyscy użytkownicy
 				</button>
-				{pillar && (
+
+				{pillar && pillar !== "cross_pillar" && (
 					<button
 						type="button"
 						className={`${styles.teamSelector__option} ${filter === "pillar" ? styles.teamSelector__optionActive : ""}`}
@@ -800,6 +849,7 @@ function TeamSelector({
 						Tylko z filaru
 					</button>
 				)}
+
 				<button
 					type="button"
 					className={`${styles.teamSelector__option} ${filter === "custom" ? styles.teamSelector__optionActive : ""}`}
@@ -899,7 +949,15 @@ function TeamSelector({
 }
 
 const mapPillar = (pillar: string): ProjectPillar => {
-	if (["project", "conference", "advocacy", "simulation"].includes(pillar)) {
+	if (
+		[
+			"project",
+			"conference",
+			"advocacy",
+			"simulation",
+			"cross_pillar",
+		].includes(pillar)
+	) {
 		return pillar as ProjectPillar;
 	}
 
@@ -908,8 +966,11 @@ const mapPillar = (pillar: string): ProjectPillar => {
 		"Filar Konferencyjny": "conference",
 		"Filar Rzeczniczy": "advocacy",
 		"Filar Symulacyjny": "simulation",
+		"Projekt pozafilarowy": "cross_pillar",
+		pozafilarowy: "cross_pillar",
+		none: "cross_pillar",
 	};
-	return mapping[pillar] || "project";
+	return mapping[pillar] || "cross_pillar";
 };
 
 const ROLE_COLORS: Record<string, string> = {
@@ -956,11 +1017,15 @@ function IdeaModal({ isOpen, onClose, onSubmit, pillars }: IdeaModalProps) {
 	};
 
 	const pillarOptions = [
-		{ value: "", label: "Wybierz filar..." },
+		{ value: "", label: "Wybierz filar lub projekt pozafilarowy..." },
 		...pillars.map((p) => ({
 			value: p,
 			label: p,
 		})),
+		{
+			value: "cross_pillar",
+			label: PILLAR_LABELS_FALLBACK.cross_pillar,
+		},
 	];
 
 	return (
@@ -1008,7 +1073,8 @@ function IdeaModal({ isOpen, onClose, onSubmit, pillars }: IdeaModalProps) {
 
 						<div className={styles.modal__field}>
 							<label className={styles.modal__label}>
-								Filar <span className={styles.modal__required}>*</span>
+								Filar / Typ projektu{" "}
+								<span className={styles.modal__required}>*</span>
 							</label>
 							<select
 								className={styles.modal__select}
@@ -1027,8 +1093,9 @@ function IdeaModal({ isOpen, onClose, onSubmit, pillars }: IdeaModalProps) {
 						<div className={styles.modal__info}>
 							<AlertCircle size={16} />
 							<span>
-								Twój pomysł zostanie przesłany do koordynatora filaru. Inni
-								użytkownicy będą mogli głosować na Twój pomysł.
+								Twój pomysł zostanie przesłany do koordynatora filaru lub
+								zarządu (dla projektów pozafilarowych). Inni użytkownicy będą
+								mogli głosować na Twój pomysł.
 							</span>
 						</div>
 					</div>
@@ -1067,6 +1134,7 @@ function IdeaCard({
 	currentUser,
 	onVote,
 	onStatusChange,
+	canManage,
 	pillars,
 	permissions,
 }: IdeaCardProps) {
@@ -1086,6 +1154,7 @@ function IdeaCard({
 			return "Brak daty";
 		}
 	};
+
 	const getPointsLabel = (points: number | string): string => {
 		const value = Number(points);
 		const absPoints = Math.abs(value);
@@ -1104,17 +1173,18 @@ function IdeaCard({
 
 		return `${value} punktów`;
 	};
+
 	const IconComponent = PILLAR_ICONS[idea.pillar as ProjectPillar] || (
-		<Briefcase size={16} />
+		<Layers size={16} />
 	);
 	const pillarLabel = pillars.includes(idea.pillar)
 		? idea.pillar
 		: PILLAR_LABELS_FALLBACK[idea.pillar] || idea.pillar;
 
 	const isUpActive = userVote === "up";
-
 	const isDownActive = userVote === "down";
 	const isAuthor = idea.authorId === currentUser.id;
+
 	return (
 		<div className={styles.ideaCard}>
 			<div className={styles.ideaCard__header}>
@@ -1207,1251 +1277,27 @@ function IdeaCard({
 					</>
 				)}
 			</div>
-			{idea.status === "pending" && (
+
+			{canManage && onStatusChange && idea.status === "pending" && (
 				<div className={styles.ideaCard__actions}>
-					{permissions.includes("canManageAllProjects") && (
-						<>
-							<button
-								className={`${styles.ideaCard__actionBtn} ${styles.ideaCard__actionBtnSuccess}`}
-								onClick={() => onStatusChange?.(idea.id, "approved")}
-								type="button"
-							>
-								<CheckCircle size={14} /> Zaakceptuj
-							</button>
-							<button
-								className={`${styles.ideaCard__actionBtn} ${styles.ideaCard__actionBtnDanger}`}
-								onClick={() => onStatusChange?.(idea.id, "rejected")}
-								type="button"
-							>
-								<XCircle size={14} /> Odrzuć
-							</button>
-						</>
-					)}
-
-					{permissions.includes("canManagePillarProjects") &&
-						getPillarsArray(currentUser?.coordinatorPillars).some((up) =>
-							isPillarMatching(up, idea.pillar),
-						) && (
-							<>
-								<button
-									className={`${styles.ideaCard__actionBtn} ${styles.ideaCard__actionBtnSuccess}`}
-									onClick={() => onStatusChange?.(idea.id, "approved")}
-									type="button"
-								>
-									<CheckCircle size={14} /> Zaakceptuj
-								</button>
-								<button
-									className={`${styles.ideaCard__actionBtn} ${styles.ideaCard__actionBtnDanger}`}
-									onClick={() => onStatusChange?.(idea.id, "rejected")}
-									type="button"
-								>
-									<XCircle size={14} /> Odrzuć
-								</button>
-							</>
-						)}
-				</div>
-			)}
-		</div>
-	);
-}
-export default function Projects() {
-	const navigate = useNavigate();
-	const { user: contextUser } = useUser();
-	const [projects, setProjects] = useState<Project[]>([]);
-	const [users, setUsers] = useState<User[]>([]);
-	const [pillars, setPillars] = useState<string[]>([]);
-	const [currentUser, setCurrentUser] = useState<User | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [permissions, setPermissions] = useState<Permission[]>([]);
-	const [tasks, setTasks] = useState<Task[]>([]);
-	useEffect(() => {
-		const fetchTasks = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				const response = await fetch("/api/tasks", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-				if (response.ok) {
-					const data = await response.json();
-
-					const mappedTasks = data.map((task: any) => ({
-						id: task.id,
-						title: task.title,
-						status: task.status,
-						priority: task.priority,
-						dueDate: task.dueDate,
-						assignedToName: task.assignedToName || "Nieprzypisany",
-						projectId: task.projectId || task.project_id?.toString(),
-						createdAt: task.createdAt || task.created_at,
-					}));
-					setTasks(mappedTasks);
-				}
-			} catch (error) {
-				logger.error("Błąd pobierania zadań:", error);
-			}
-		};
-		fetchTasks();
-	}, []);
-	const [ideas, setIdeas] = useState<Idea[]>([]);
-	const refreshAllData = useCallback(async () => {
-		const token = localStorage.getItem("accessToken");
-		if (!token) {
-			logger.warn(" [REFRESH] Brak tokenu");
-			return;
-		}
-
-		try {
-			const profileRes = await fetch("/api/profile", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-
-			let profileData = null;
-			if (profileRes.ok) {
-				profileData = await profileRes.json();
-
-				const userForStorage = {
-					id: profileData.id,
-					firstName: profileData.firstName,
-					lastName: profileData.lastName,
-					email: profileData.email,
-					role: profileData.role,
-					team: profileData.team,
-					pillar: profileData.pillar,
-					pillars: profileData.pillars || [],
-					coordinatorPillars: profileData.coordinatorPillars || [],
-				};
-				localStorage.setItem("user", JSON.stringify(userForStorage));
-
-				setCurrentUser({
-					id: String(profileData.id),
-					name: `${profileData.firstName} ${profileData.lastName}`,
-					email: profileData.email || "",
-					role: profileData.role as "admin" | "coordinator" | "member",
-					pillar: profileData.pillar || null,
-					pillars: profileData.pillars || "",
-					coordinatorPillars: profileData.coordinatorPillars || [],
-				});
-			}
-
-			if (profileData?.role) {
-				const coordRes = await fetch("/api/user/is-coordinator", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-
-				if (coordRes.ok) {
-					const coordData = await coordRes.json();
-
-					if (coordData.isCoordinator) {
-						const perms: Permission[] = [
-							"canManagePillarProjects",
-							"canManagePillarIdeas",
-						];
-						if (coordData.isAdmin) {
-							perms.push("canManageAllProjects");
-						}
-						setPermissions(perms);
-					} else {
-						const perms = await getCachedPermissions(profileData.role);
-						setPermissions(perms);
-					}
-				} else {
-					const perms = await getCachedPermissions(profileData.role);
-					setPermissions(perms);
-				}
-			}
-
-			const ideasRes = await fetch("/api/ideas", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-			if (ideasRes.ok) {
-				const ideasData = await ideasRes.json();
-				const mappedIdeas = ideasData.map((idea: any) => ({
-					id: idea.id.toString(),
-					title: idea.title,
-					description: idea.description,
-					pillar: idea.pillar,
-					authorId: idea.author_id?.toString() || "unknown",
-					authorName: idea.author_name || "Nieznany",
-					status: (idea.status as IdeaStatus) || "pending",
-					votes: idea.votes || 0,
-					upvotes: idea.upvotes || 0,
-					downvotes: idea.downvotes || 0,
-					createdAt: idea.created_at || new Date().toISOString(),
-					currentUserVote: idea.user_vote || null,
-				}));
-				setIdeas(mappedIdeas);
-			}
-
-			const projectsRes = await fetch("/api/projects", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-			if (projectsRes.ok) {
-				const projectsData = await projectsRes.json();
-				const mappedProjects = projectsData.map((apiProject: any) => ({
-					id: apiProject.id,
-					name: apiProject.name,
-					description: apiProject.description || "",
-					pillar: mapPillar(String(apiProject.pillar)),
-					status: apiProject.status as ProjectStatus,
-					estimated_end: apiProject.estimated_end,
-					coordinator_id: apiProject.coordinator_id?.toString() || "",
-					team: apiProject.team
-						? apiProject.team.split(",").map((t: string) => t.trim())
-						: [],
-					created_at: apiProject.created_at,
-					updated_at: apiProject.updated_at,
-				}));
-				setProjects(mappedProjects);
-			}
-		} catch (error) {
-			logger.error(" [REFRESH] Błąd odświeżania:", error);
-		}
-	}, []);
-
-	useEffect(() => {
-		if (import.meta.hot) {
-			import.meta.hot.on("vite:afterUpdate", () => {
-				setTimeout(() => {
-					refreshAllData();
-				}, 100);
-			});
-		}
-	}, [refreshAllData]);
-
-	useEffect(() => {
-		if (currentUser?.role) {
-			refreshAllData();
-		}
-	}, [currentUser?.role]);
-	useEffect(() => {
-		const loadPermissions = async () => {
-			if (!currentUser?.role) return;
-			try {
-				const token = localStorage.getItem("accessToken");
-				const response = await fetch("/api/user/is-coordinator", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				if (response.ok) {
-					const data = await response.json();
-
-					if (data.isCoordinator) {
-						const perms: Permission[] = [
-							"canManagePillarProjects",
-							"canManagePillarIdeas",
-						];
-
-						if (data.isAdmin) {
-							perms.push("canManageAllProjects");
-						}
-
-						setPermissions(perms);
-
-						const currentUserData = JSON.parse(
-							localStorage.getItem("user") || "{}",
-						);
-						const updatedUser = {
-							...currentUserData,
-							coordinatorPillars: data.leaderTeams.map((t: any) => t.name),
-							isCoordinator: true,
-						};
-						localStorage.setItem("user", JSON.stringify(updatedUser));
-
-						setCurrentUser((prev) =>
-							prev
-								? {
-									...prev,
-									coordinatorPillars: data.leaderTeams.map(
-										(t: any) => t.name,
-									),
-								}
-								: prev,
-						);
-
-						return;
-					}
-				}
-
-				const perms = await getCachedPermissions(currentUser.role);
-				setPermissions(perms);
-			} catch (error) {
-				logger.error(" Błąd pobierania uprawnień:", error);
-				const perms = await getCachedPermissions(currentUser.role);
-				setPermissions(perms);
-			}
-		};
-		loadPermissions();
-	}, [currentUser?.role]);
-
-	useEffect(() => {
-		if (contextUser) {
-			const userForStorage = {
-				id: contextUser.id,
-				firstName: contextUser.firstName,
-				lastName: contextUser.lastName,
-				email: contextUser.email,
-				role: contextUser.role,
-				pillar: (contextUser as any).pillar || null,
-				pillars: (contextUser as any).pillars || [],
-				coordinatorPillars: (contextUser as any).coordinatorPillars || [],
-			};
-			localStorage.setItem("user", JSON.stringify(userForStorage));
-
-			setCurrentUser({
-				id: String(contextUser.id),
-				name: `${contextUser.firstName} ${contextUser.lastName}`,
-				email: contextUser.email || "",
-				role: contextUser.role as "admin" | "coordinator" | "member",
-				pillar: (contextUser as any).pillar || null,
-				pillars: (contextUser as any).pillars || "",
-				coordinatorPillars: (contextUser as any).coordinatorPillars || [],
-			});
-		}
-	}, [contextUser]);
-
-	const [searchTerm, setSearchTerm] = useState("");
-	const [selectedPillar, setSelectedPillar] = useState<ProjectPillar | "all">(
-		"all",
-	);
-	const [selectedStatus, setSelectedStatus] = useState<ProjectStatus | "all">(
-		"all",
-	);
-	const [isModalOpen, setIsModalOpen] = useState(false);
-	const [editingProject, setEditingProject] = useState<Project | null>(null);
-	const [isIdeaModalOpen, setIsIdeaModalOpen] = useState(false);
-
-	const [activeTab, setActiveTab] = useState<"projects" | "ideas">("projects");
-
-	const handleSubmitIdea = async (idea: {
-		title: string;
-		description: string;
-		pillar: string;
-	}) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-
-			logger.debug(" Wysyłam pomysł do backendu:", idea);
-
-			const response = await fetch("/api/ideas", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({
-					title: idea.title,
-					description: idea.description,
-					pillar: idea.pillar,
-					authorId: currentUser?.id,
-					authorName: currentUser?.name,
-				}),
-			});
-
-			logger.debug(" Status odpowiedzi:", response.status);
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				logger.error(" Błąd odpowiedzi:", response.status, errorText);
-
-				const newIdea: Idea = {
-					id: `idea-${Date.now()}`,
-					title: idea.title,
-					description: idea.description,
-					pillar: idea.pillar,
-					authorId: currentUser?.id || "unknown",
-					authorName: currentUser?.name || "Nieznany",
-					status: "pending",
-					votes: 0,
-					upvotes: 0,
-					downvotes: 0,
-					createdAt: new Date().toISOString(),
-					currentUserVote: null,
-				};
-				setIdeas([newIdea, ...ideas]);
-				toast.error("Pomysł zapisany lokalnie (backend niedostępny)", {
-					duration: 4000,
-				});
-				setIsIdeaModalOpen(false);
-				return;
-			}
-
-			const newIdea = await response.json();
-			logger.debug(" Nowy pomysł z backendu:", newIdea);
-
-			setIdeas([newIdea, ...ideas]);
-			toast.success("Pomysł został zgłoszony!");
-
-			setIsIdeaModalOpen(false);
-
-			logger.debug(" Przeładowuję stronę i otwieram zakładkę pomysły...");
-
-			sessionStorage.setItem("openIdeasTab", "true");
-
-			setTimeout(() => {
-				window.location.reload();
-			}, 1500);
-		} catch (error) {
-			logger.error(" Błąd:", error);
-
-			const newIdea: Idea = {
-				id: `idea-${Date.now()}`,
-				title: idea.title,
-				description: idea.description,
-				pillar: idea.pillar,
-				authorId: currentUser?.id || "unknown",
-				authorName: currentUser?.name || "Nieznany",
-				status: "pending",
-				votes: 0,
-				upvotes: 0,
-				downvotes: 0,
-				createdAt: new Date().toISOString(),
-				currentUserVote: null,
-			};
-			setIdeas([newIdea, ...ideas]);
-			toast.error("Pomysł zapisany lokalnie (backend niedostępny)", {
-				duration: 4000,
-			});
-			setIsIdeaModalOpen(false);
-
-			sessionStorage.setItem("openIdeasTab", "true");
-			setTimeout(() => {
-				window.location.reload();
-			}, 1500);
-		}
-	};
-
-	const handleVote = async (ideaId: string, type: "up" | "down") => {
-		try {
-			const token = localStorage.getItem("accessToken");
-
-			const currentIdea = ideas.find((i) => i.id === ideaId);
-			if (!currentIdea) return;
-
-			if (currentIdea.currentUserVote === type) {
-				toast("Już zagłosowałeś w ten sposób", {
-					icon: "ℹ",
-					duration: 3000,
-				});
-				return;
-			}
-
-			setIdeas((prevIdeas) =>
-				prevIdeas.map((i) => {
-					if (i.id === ideaId) {
-						let newUpvotes = i.upvotes;
-						let newDownvotes = i.downvotes;
-						let newVotes = i.votes;
-
-						if (i.currentUserVote === "down" && type === "up") {
-							newDownvotes--;
-							newUpvotes++;
-							newVotes += 2;
-						} else if (i.currentUserVote === "up" && type === "down") {
-							newUpvotes--;
-							newDownvotes++;
-							newVotes -= 2;
-						} else {
-							if (type === "up") {
-								newUpvotes++;
-								newVotes++;
-							} else {
-								newDownvotes++;
-								newVotes--;
-							}
-						}
-
-						return {
-							...i,
-							upvotes: newUpvotes,
-							downvotes: newDownvotes,
-							votes: newVotes,
-							currentUserVote: type,
-						};
-					}
-					return i;
-				}),
-			);
-
-			const response = await fetch(`/api/ideas/${ideaId}/vote`, {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ type }),
-			});
-
-			if (!response.ok) {
-				throw new Error("Błąd głosowania");
-			}
-
-			toast.success(type === "up" ? "Głos oddany!" : "Głos oddany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się zagłosować");
-		}
-	};
-
-	const handleIdeaStatusChange = async (ideaId: string, status: IdeaStatus) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/ideas/${ideaId}/status`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ status }),
-			});
-
-			if (!response.ok) throw new Error("Błąd zmiany statusu");
-
-			const updatedIdea = await response.json();
-			logger.debug(" Odpowiedź z API po zmianie statusu:", updatedIdea);
-
-			setIdeas(
-				ideas.map((i: Idea) => {
-					if (i.id === ideaId) {
-						return {
-							...i,
-							status: status,
-						};
-					}
-					return i;
-				}),
-			);
-
-			toast.success(`Status zmieniony na: ${IDEA_STATUS_LABELS[status]}`);
-		} catch (error) {
-			logger.error("Błąd:", error);
-			toast.error("Nie udało się zmienić statusu");
-		}
-	};
-
-	useEffect(() => {
-		const fetchPillars = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				logger.debug(" Pobieranie filarów z API...");
-
-				const response = await fetch("/api/teams", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				logger.debug(" Status odpowiedzi /api/teams:", response.status);
-
-				if (response.ok) {
-					const data = await response.json();
-					logger.debug(" Surowe dane z API /api/teams:", data);
-
-					const pillarNames = data
-						.filter(
-							(team: any) =>
-								team.name?.includes("Filar") &&
-								team.name !== "Filary organizacji",
-						)
-						.map((team: any) => team.name);
-
-					logger.debug(" Przefiltrowane filary z bazy:", pillarNames);
-					logger.debug(" Liczba filarów:", pillarNames.length);
-
-					setPillars(pillarNames);
-				} else {
-					logger.warn(
-						" Odpowiedź nie OK:",
-						response.status,
-						response.statusText,
-					);
-				}
-			} catch (error) {
-				logger.error(" Błąd pobierania filarów:", error);
-
-				const fallback = [
-					"Filar Projektowy",
-					"Filar Konferencyjny",
-					"Filar Rzeczniczy",
-					"Filar Symulacyjny",
-				];
-				logger.debug(" Używam fallback filarów:", fallback);
-				setPillars(fallback);
-			}
-		};
-
-		fetchPillars();
-	}, []);
-
-	useEffect(() => {
-		const fetchIdeas = async () => {
-			setLoading(true);
-			try {
-				const token = localStorage.getItem("accessToken");
-				logger.debug(" Pobieranie pomysłów z API...");
-
-				if (!token) {
-					logger.warn(" Brak tokenu");
-					setIdeas([]);
-					return;
-				}
-
-				const response = await fetch("/api/ideas", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				logger.debug(" Status odpowiedzi /api/ideas:", response.status);
-
-				if (!response.ok) {
-					logger.warn(` Błąd API (${response.status})`);
-					setIdeas([]);
-					return;
-				}
-
-				const data = await response.json();
-				logger.debug(" Surowe dane pomysłów:", data);
-				logger.debug(" Liczba pomysłów:", data.length);
-
-				const pillarsInIdeas = data.map((i: any) => i.pillar);
-				logger.debug(" Filary w pomysłach:", pillarsInIdeas);
-				logger.debug(" Unikalne filary w pomysłach:", [
-					...new Set(pillarsInIdeas),
-				]);
-
-				const mappedIdeas = data.map((idea: any) => ({
-					id: idea.id.toString(),
-					title: idea.title,
-					description: idea.description,
-					pillar: idea.pillar,
-					authorId: idea.author_id?.toString() || "unknown",
-					authorName: idea.author_name || "Nieznany",
-					status: (idea.status as IdeaStatus) || "pending",
-					votes: idea.votes || 0,
-					upvotes: idea.upvotes || 0,
-					downvotes: idea.downvotes || 0,
-					createdAt: idea.created_at || new Date().toISOString(),
-					currentUserVote: idea.user_vote || null,
-				}));
-
-				logger.debug(" Zamapowane pomysły:", mappedIdeas);
-				setIdeas(mappedIdeas);
-			} catch (error) {
-				logger.error(" Błąd pobierania pomysłów:", error);
-				setIdeas([]);
-			} finally {
-				setLoading(false);
-			}
-		};
-
-		fetchIdeas();
-	}, []);
-
-	useEffect(() => {
-		const shouldOpenIdeas = sessionStorage.getItem("openIdeasTab") === "true";
-		if (shouldOpenIdeas) {
-			logger.debug(" Otwieram zakładkę pomysły po reloadzie");
-			setActiveTab("ideas");
-
-			sessionStorage.removeItem("openIdeasTab");
-		}
-	}, []);
-	useEffect(() => {
-		const fetchProjects = async () => {
-			setLoading(true);
-			try {
-				const token = localStorage.getItem("accessToken");
-				logger.debug(" Pobieranie projektów z API...");
-
-				const response = await fetch("/api/projects", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				logger.debug(" Status odpowiedzi /api/projects:", response.status);
-
-				if (response.status === 401) {
-					logger.warn(
-						" Token wygasł lub nieprawidłowy - przekierowanie do login",
-					);
-					safeNavigate("/login", navigate);
-					return;
-				}
-
-				if (!response.ok) {
-					throw new Error(`HTTP error! status: ${response.status}`);
-				}
-
-				const data = await response.json();
-				logger.debug(" Surowe dane z API /api/projects:", data);
-				logger.debug(" Liczba projektów:", data.length);
-				if (data.length > 0) {
-					logger.debug(" Pierwszy projekt:", data[0]);
-					logger.debug(" Klucze projektu:", Object.keys(data[0]));
-					logger.debug(" coordinator_id:", data[0].coordinator_id);
-				}
-
-				const pillarsInProjects = data.map((p: any) => p.pillar);
-				logger.debug(" Filary w projektach:", pillarsInProjects);
-				logger.debug(" Unikalne filary w projektach:", [
-					...new Set(pillarsInProjects),
-				]);
-
-				const mappedProjects = data.map((apiProject: any) => ({
-					id: apiProject.id,
-					name: apiProject.name,
-					description: apiProject.description || "",
-					pillar: mapPillar(String(apiProject.pillar)),
-					status: apiProject.status as ProjectStatus,
-					estimated_end: apiProject.estimated_end,
-					coordinator_id: apiProject.coordinator_id?.toString() || "",
-					team: apiProject.team
-						? apiProject.team.split(",").map((t: string) => t.trim())
-						: [],
-					created_at: apiProject.created_at,
-					updated_at: apiProject.updated_at,
-				}));
-
-				logger.debug(" Zamapowane projekty:", mappedProjects);
-				setProjects(mappedProjects);
-			} catch (error) {
-				logger.error(" Błąd ładowania projektów:", error);
-				setProjects([]);
-			} finally {
-				setTimeout(() => {
-					setLoading(false);
-				}, 300);
-			}
-		};
-
-		fetchProjects();
-	}, []);
-
-	useEffect(() => {
-		const fetchUsers = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				const response = await fetch("/api/users", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				if (response.ok) {
-					const data = await response.json();
-
-					const mappedUsers = data
-						.filter((user: any) => user.id !== 63 && user.id !== "63")
-						.map((user: any) => ({
-							id: user.id.toString(),
-							name:
-								user.name ||
-								`${user.first_name || ""} ${user.last_name || ""}`.trim() ||
-								user.email ||
-								"Nieznany",
-							email: user.email,
-							role: user.role || "member",
-							pillar: user.pillar || null,
-							pillars: user.pillars || [],
-						}));
-
-					setUsers(mappedUsers);
-				}
-			} catch (error) {
-				logger.error(" Błąd pobierania użytkowników:", error);
-			}
-		};
-
-		fetchUsers();
-	}, []);
-	const canManageProject = (project: Project) => {
-		if (currentUser?.role === "board") return true;
-		if (permissions.includes("canManageAllProjects")) return true;
-		if (permissions.includes("canManagePillarProjects")) {
-			const pillarName =
-				PILLAR_LABELS_FALLBACK[project.pillar as ProjectPillar] ||
-				project.pillar;
-			const userPillars = getPillarsArray(currentUser?.coordinatorPillars);
-			return userPillars.some((up) => isPillarMatching(up, pillarName));
-		}
-		return false;
-	};
-
-	const canManageProjects =
-		permissions.includes("canManageAllProjects") ||
-		permissions.includes("canManagePillarProjects");
-
-	const filteredProjects = useMemo(() => {
-		return projects.filter((project) => {
-			const matchesSearch =
-				project.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-				project.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-				project.coordinator_id
-					.toString()
-					.toLowerCase()
-					.includes(searchTerm.toLowerCase());
-
-			const matchesPillar =
-				selectedPillar === "all" || project.pillar === selectedPillar;
-			const matchesStatus =
-				selectedStatus === "all" || project.status === selectedStatus;
-			return matchesSearch && matchesPillar && matchesStatus;
-		});
-	}, [projects, searchTerm, selectedPillar, selectedStatus]);
-
-	const coordinatorStats = useMemo(() => {
-		if (!permissions.includes("canManagePillarIdeas")) return null;
-		if (!currentUser?.coordinatorPillars?.length) return null;
-
-		const userPillars = getPillarsArray(currentUser.coordinatorPillars);
-		const pillarIdeas = ideas.filter((i) =>
-			userPillars.some((up) => isPillarMatching(up, i.pillar)),
-		);
-
-		const pending = pillarIdeas.filter((i) => i.status === "pending").length;
-		const approved = pillarIdeas.filter((i) => i.status === "approved").length;
-		const rejected = pillarIdeas.filter((i) => i.status === "rejected").length;
-
-		return {
-			total: pillarIdeas.length,
-			pending,
-			approved,
-			rejected,
-			pillars: currentUser.pillars,
-		};
-	}, [ideas, currentUser, permissions]);
-
-	const handleAddProject = () => {
-		setEditingProject(null);
-		setIsModalOpen(true);
-	};
-
-	const handleEditProject = (project: Project) => {
-		setEditingProject(project);
-		setIsModalOpen(true);
-	};
-	const filteredIdeas = useMemo(() => {
-		return ideas.filter((idea) => {
-			const matchesSearch =
-				idea.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-				idea.description.toLowerCase().includes(searchTerm.toLowerCase());
-
-			const matchesPillar =
-				selectedPillar === "all" || idea.pillar === selectedPillar;
-
-			return matchesSearch && matchesPillar;
-		});
-	}, [ideas, searchTerm, selectedPillar]);
-
-	const handleDeleteProject = async (id: string) => {
-		if (!window.confirm("Czy na pewno chcesz usunąć ten projekt?")) {
-			return;
-		}
-
-		try {
-			const token = localStorage.getItem("accessToken");
-
-			const response = await fetch(`/api/projects/${id}`, {
-				method: "DELETE",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-			});
-
-			if (!response.ok) {
-				throw new Error(`HTTP error! status: ${response.status}`);
-			}
-
-			setProjects(projects.filter((p) => p.id !== id));
-			logger.debug(` Projekt ${id} został usunięty`);
-		} catch (error) {
-			logger.error(" Błąd usuwania projektu:", error);
-			alert("Nie udało się usunąć projektu. Spróbuj ponownie.");
-		}
-	};
-
-	const handleSaveProject = async (project: Project) => {
-		logger.debug(" Team przed wysyłką:", project.team);
-		logger.debug(" Team jako string:", project.team.join(", "));
-		try {
-			const token = localStorage.getItem("accessToken");
-			const isEdit = projects.some((p) => p.id === project.id);
-			const url = isEdit ? `/api/projects/${project.id}` : "/api/projects";
-			const method = isEdit ? "PUT" : "POST";
-
-			const payload = {
-				name: project.name,
-				description: project.description,
-				pillar: PILLAR_LABELS_FALLBACK[project.pillar] || project.pillar,
-				status: project.status,
-				coordinator_id: parseInt(String(project.coordinator_id), 10),
-				team: project.team.join(", "),
-				estimated_end: project.estimated_end,
-			};
-
-			logger.debug(" Team przed wysyłką:", project.team);
-			logger.debug(" Team jako string:", project.team.join(", "));
-			logger.debug(" Liczba członków:", project.team.length);
-			logger.debug(" Cały payload:", payload);
-
-			logger.debug(" Wysyłane dane:", payload);
-
-			const response = await fetch(url, {
-				method,
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(payload),
-			});
-
-			if (!response.ok) {
-				throw new Error(`HTTP error! status: ${response.status}`);
-			}
-
-			const savedProject = await response.json();
-
-			const mappedProject = {
-				id: savedProject.id,
-				name: savedProject.name,
-				description: savedProject.description,
-				pillar: mapPillar(String(savedProject.pillar)),
-				status: savedProject.status as ProjectStatus,
-				estimated_end: savedProject.estimated_end,
-				coordinator_id: savedProject.coordinator_id,
-				team: savedProject.team
-					? savedProject.team.split(",").map((t: string) => t.trim())
-					: [],
-				created_at: savedProject.created_at,
-				updated_at: savedProject.updated_at,
-			};
-
-			if (isEdit) {
-				setProjects(
-					projects.map((p) => (p.id === mappedProject.id ? mappedProject : p)),
-				);
-			} else {
-				setProjects([mappedProject, ...projects]);
-			}
-		} catch (error) {
-			logger.error("Błąd zapisywania projektu:", error);
-			alert("Nie udało się zapisać projektu. Spróbuj ponownie.");
-		}
-	};
-	const clearFilters = () => {
-		setSearchTerm("");
-		setSelectedPillar("all");
-		setSelectedStatus("all");
-	};
-
-	useEffect(() => {
-		logger.debug(" PODSUMOWANIE DANYCH:");
-		logger.debug(" Filary:", pillars);
-		logger.debug(" Projekty:", projects.length);
-		logger.debug(" Użytkownicy:", users.length);
-		logger.debug(" Pomysły:", ideas.length);
-		logger.debug(" Aktualny użytkownik:", currentUser);
-	}, [pillars, projects, users, ideas, currentUser]);
-
-	return (
-		<div className={styles.projects}>
-			<div className={styles.header}>
-				<div className={styles.header__left}>
-					<h1 className={styles.header__title}>Aktualne projekty</h1>
-					<p className={styles.header__subtitle}>
-						Przeglądaj wszystkie projekty realizowane w organizacji.
-						{canManageProjects &&
-							" Koordynatorzy mogą zarządzać projektami swojego zespołu."}
-					</p>
-				</div>
-				<div className={styles.header__actions}>
 					<button
-						className={styles.header__ideaBtn}
-						onClick={() => setIsIdeaModalOpen(true)}
+						type="button"
+						className={styles.ideaCard__approveBtn}
+						onClick={() => onStatusChange(idea.id, "approved")}
 					>
-						<Lightbulb size={18} />
-						Zgłoś pomysł
+						<CheckCircle size={14} />
+						Zaakceptuj
 					</button>
-					{canManageProjects && (
-						<button
-							className={styles.header__addBtn}
-							onClick={handleAddProject}
-						>
-							<Plus size={18} />
-							Dodaj projekt
-						</button>
-					)}
-				</div>
-			</div>
-
-			<div className={styles.stats}>
-				<div className={styles.stats__item}>
-					<span className={styles.stats__number}>{projects.length}</span>
-					<span className={styles.stats__label}>Wszystkie projekty</span>
-				</div>
-				{pillars.map((pillar) => (
-					<div key={pillar} className={styles.stats__item}>
-						<span className={styles.stats__number}>
-							{projects.filter((p) => PILLAR_LABELS_FALLBACK[p.pillar] === pillar).length}
-						</span>
-						<span className={styles.stats__label}>{pillar}</span>
-					</div>
-				))}
-			</div>
-
-			{permissions.includes("canManagePillarProjects") &&
-				coordinatorStats &&
-				currentUser &&
-				currentUser.coordinatorPillars &&
-				currentUser.coordinatorPillars.length > 0 && (
-					<div className={styles.coordinatorStats}>
-						<span className={styles.coordinatorStats__title}>
-							Pomysły dla twoich filarów (koordynator):{" "}
-							<strong>
-								{getPillarsString(currentUser.coordinatorPillars)}
-							</strong>
-						</span>
-						<span className={styles.coordinatorStats__item}>
-							<span className={styles.coordinatorStats__number}>
-								{coordinatorStats.total}
-							</span>
-							<span className={styles.coordinatorStats__label}>Wszystkie</span>
-						</span>
-						<span className={styles.coordinatorStats__item}>
-							<span
-								className={styles.coordinatorStats__number}
-								style={{ color: "#f59e0b" }}
-							>
-								{coordinatorStats.pending}
-							</span>
-							<span className={styles.coordinatorStats__label}>Oczekujące</span>
-						</span>
-						<span className={styles.coordinatorStats__item}>
-							<span
-								className={styles.coordinatorStats__number}
-								style={{ color: "#22c55e" }}
-							>
-								{coordinatorStats.approved}
-							</span>
-							<span className={styles.coordinatorStats__label}>
-								Zaakceptowane
-							</span>
-						</span>
-						<span className={styles.coordinatorStats__item}>
-							<span
-								className={styles.coordinatorStats__number}
-								style={{ color: "#ef4444" }}
-							>
-								{coordinatorStats.rejected}
-							</span>
-							<span className={styles.coordinatorStats__label}>Odrzucone</span>
-						</span>
-					</div>
-				)}
-			<div className={styles.tabs}>
-				<button
-					className={`${styles.tab} ${activeTab === "projects" ? styles.tabActive : ""}`}
-					onClick={() => setActiveTab("projects")}
-				>
-					<Briefcase size={16} />
-					Projekty
-					<span className={styles.tabBadge}>{projects.length}</span>
-				</button>
-				<button
-					className={`${styles.tab} ${activeTab === "ideas" ? styles.tabActive : ""}`}
-					onClick={() => setActiveTab("ideas")}
-				>
-					<Lightbulb size={16} />
-					Pomysły
-					<span className={styles.tabBadge}>
-						{ideas.filter((i) => i.status === "pending").length}
-					</span>
-				</button>
-			</div>
-
-			<div className={styles.filters}>
-				<div className={styles.filters__search}>
-					<Search size={18} className={styles.filters__searchIcon} />
-					<input
-						type="text"
-						className={styles.filters__searchInput}
-						placeholder="Szukaj projektu, koordynatora..."
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-					{searchTerm && (
-						<button
-							className={styles.filters__clear}
-							onClick={() => setSearchTerm("")}
-						>
-							<X size={14} />
-						</button>
-					)}
-				</div>
-
-				<div className={styles.filters__group}>
-					<Filter size={16} className={styles.filters__groupIcon} />
-					<select
-						className={styles.filters__select}
-						value={selectedPillar}
-						onChange={(e) =>
-							setSelectedPillar(e.target.value as ProjectPillar | "all")
-						}
+					<button
+						type="button"
+						className={styles.ideaCard__rejectBtn}
+						onClick={() => onStatusChange(idea.id, "rejected")}
 					>
-						<option value="all">Wszystkie filary</option>
-						{pillars.map((pillar) => (
-							<option key={pillar} value={pillar}>
-								{pillar}
-							</option>
-						))}
-					</select>
-
-					<select
-						className={styles.filters__select}
-						value={selectedStatus}
-						onChange={(e) =>
-							setSelectedStatus(e.target.value as ProjectStatus | "all")
-						}
-					>
-						<option value="all">Wszystkie statusy</option>
-						{Object.entries(STATUS_LABELS).map(([key, label]) => (
-							<option key={key} value={key}>
-								{label}
-							</option>
-						))}
-					</select>
-
-					{(selectedPillar !== "all" ||
-						selectedStatus !== "all" ||
-						searchTerm) && (
-							<button className={styles.filters__reset} onClick={clearFilters}>
-								Wyczyść filtry
-							</button>
-						)}
-				</div>
-			</div>
-
-			{activeTab === "projects" ? (
-				<div className={styles.projectsGrid}>
-					{loading ? (
-						<div className={styles.loading}>
-							<div className={styles.loading__spinner}></div>
-						</div>
-					) : filteredProjects.length === 0 ? (
-						<div className={styles.emptyState}>
-							<AlertCircle size={48} className={styles.emptyState__icon} />
-							<h3 className={styles.emptyState__title}>Brak projektów</h3>
-							<p className={styles.emptyState__description}>
-								{searchTerm ||
-									selectedPillar !== "all" ||
-									selectedStatus !== "all"
-									? "Nie znaleziono projektów spełniających kryteria wyszukiwania."
-									: canManageProjects
-										? 'Nie ma jeszcze żadnych projektów. Kliknij "Dodaj projekt", aby utworzyć pierwszy.'
-										: "Nie ma jeszcze żadnych projektów."}
-							</p>
-							{canManageProjects &&
-								!searchTerm &&
-								selectedPillar === "all" &&
-								selectedStatus === "all" && (
-									<button
-										className={styles.emptyState__btn}
-										onClick={handleAddProject}
-									>
-										<Plus size={18} />
-										Dodaj pierwszy projekt
-									</button>
-								)}
-						</div>
-					) : (
-						filteredProjects.map((project) => (
-							<ProjectCard
-								key={project.id}
-								project={project}
-								onEdit={handleEditProject}
-								onDelete={handleDeleteProject}
-								canEdit={canManageProject(project)}
-								users={users}
-								tasks={tasks}
-							/>
-						))
-					)}
-				</div>
-			) : (
-				<div className={styles.ideasGrid}>
-					{loading ? (
-						<div className={styles.loadingContainer}>
-							<div className={styles.loading__spinner}></div>
-						</div>
-					) : filteredIdeas.length === 0 ? (
-						<div className={styles.emptyState}>
-							<Lightbulb size={48} className={styles.emptyState__icon} />
-							<h3 className={styles.emptyState__title}>Brak pomysłów</h3>
-							<p className={styles.emptyState__description}>
-								Nie ma jeszcze żadnych zgłoszonych pomysłów. Bądź pierwszy i
-								zgłoś swój pomysł!
-							</p>
-							<button
-								className={styles.emptyState__btn}
-								onClick={() => setIsIdeaModalOpen(true)}
-							>
-								<Plus size={16} />
-								Zgłoś pomysł
-							</button>
-						</div>
-					) : (
-						filteredIdeas.map((idea) => (
-							<IdeaCard
-								key={idea.id}
-								idea={idea}
-								currentUser={currentUser!}
-								onVote={handleVote}
-								onStatusChange={handleIdeaStatusChange}
-								canManage={canManageProjects}
-								pillars={pillars}
-								permissions={permissions}
-							/>
-						))
-					)}
+						<XCircle size={14} />
+						Odrzuć
+					</button>
 				</div>
 			)}
-
-			<ProjectModal
-				isOpen={isModalOpen}
-				project={editingProject}
-				onClose={() => {
-					setIsModalOpen(false);
-					setEditingProject(null);
-				}}
-				onSave={handleSaveProject}
-				users={users}
-				userPillars={getPillarsArray(currentUser?.coordinatorPillars)}
-				isAdminOrBoard={
-					permissions.includes("canManageAllProjects") ||
-					currentUser?.role === "admin" ||
-					currentUser?.role === "board"
-				}
-			/>
-
-			<IdeaModal
-				isOpen={isIdeaModalOpen}
-				onClose={() => setIsIdeaModalOpen(false)}
-				onSubmit={handleSubmitIdea}
-				currentUser={currentUser!}
-				pillars={pillars}
-			/>
 		</div>
 	);
 }

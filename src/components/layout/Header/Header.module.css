@@ -802,3 +802,27 @@
 		max-height: 60vh;
 	}
 }
+
+.notification__expandBtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 2px;
+	margin-bottom: 6px;
+	padding: 2px 8px;
+	border: none;
+	border-radius: 6px;
+	background: var(--purple-50, #f0e9ff);
+	color: var(--purple-600, #5c3ae8);
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+	transition:
+		background 0.15s ease,
+		color 0.15s ease;
+}
+
+.notification__expandBtn:hover {
+	background: #e3d6ff;
+	color: #4627c9;
+}
