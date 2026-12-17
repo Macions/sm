@@ -1,7 +1,7 @@
 import { logger } from "@/utils/logger";
 import { safeNavigate } from "@/utils/safeNavigation";
 import { useNavigate } from "react-router-dom";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import toast from "react-hot-toast";
 import {
 	User,
@@ -9,6 +9,7 @@ import {
 	Calendar,
 	CheckCircle,
 	ArrowRight,
+	ArrowLeft,
 	Shield,
 	Camera,
 	Settings,
@@ -17,184 +18,149 @@ import {
 	Eye,
 	Edit,
 	BookOpen,
-	AlertCircle,
+	Plus,
+	X,
 } from "lucide-react";
 import styles from "./Onboarding.module.css";
 
-logger.debug("ONBOARDING START:");
-logger.debug(JSON.stringify(localStorage));
-type DevelopmentArea =
-	| "projects"
-	| "conferences"
-	| "advocacy"
-	| "simulations"
-	| "social_media"
-	| "graphics"
-	| "editing"
-	| "it"
-	| "event_organization";
+type QuestionType =
+	| "TEXT"
+	| "TEXTAREA"
+	| "EMAIL"
+	| "PHONE"
+	| "NUMBER"
+	| "SELECT"
+	| "MULTISELECT"
+	| "TAGS"
+	| "BOOLEAN"
+	| "DATE_YM";
 
-type ExperienceLevel = "none" | "beginner" | "intermediate" | "advanced";
-
-interface OnboardingData {
-	firstName: string;
-	lastName: string;
-	email: string;
-	phone: string;
-	province: string;
-	joinMonth?: number | string;
-	joinYear?: number | string;
-	isTrial?: boolean;
-
-	developmentAreas: DevelopmentArea[];
-	skills: string[];
-	experience: ExperienceLevel;
-	availability: string;
-	description: string;
-
-	salaContacts: string[];
-	mpContacts: string[];
-	institutionContacts: string[];
-	otherContacts: string[];
+interface QuestionOption {
+	id: number;
+	questionId: number;
+	value: string;
+	label: string;
+	icon?: string | null;
+	orderIndex: number;
+	isActive?: boolean;
 }
 
-const DEVELOPMENT_AREA_LABELS: Record<DevelopmentArea, string> = {
-	projects: "Projekty",
-	conferences: "Konferencje i debaty",
-	advocacy: "Rzecznictwo",
-	simulations: "Symulacje",
-	social_media: "Social Media",
-	graphics: "Grafika",
-	editing: "Montaż",
-	it: "IT",
-	event_organization: "Organizacja wydarzeń",
-};
-
-const DEVELOPMENT_AREA_ICONS: Record<DevelopmentArea, React.ReactNode> = {
-	projects: <Briefcase size={16} />,
-	conferences: <Users size={16} />,
-	advocacy: <Shield size={16} />,
-	simulations: <Award size={16} />,
-	social_media: <Camera size={16} />,
-	graphics: <Eye size={16} />,
-	editing: <Edit size={16} />,
-	it: <Settings size={16} />,
-	event_organization: <Calendar size={16} />,
-};
-
-const EXPERIENCE_LABELS: Record<ExperienceLevel, string> = {
-	none: "Brak doświadczenia",
-	beginner: "Początkujący",
-	intermediate: "Średniozaawansowany",
-	advanced: "Zaawansowany",
-};
-
-const PROVINCES = [
-	"Dolnośląskie",
-	"Kujawsko-pomorskie",
-	"Lubelskie",
-	"Lubuskie",
-	"Łódzkie",
-	"Małopolskie",
-	"Mazowieckie",
-	"Opolskie",
-	"Podkarpackie",
-	"Podlaskie",
-	"Pomorskie",
-	"Śląskie",
-	"Świętokrzyskie",
-	"Warmińsko-mazurskie",
-	"Wielkopolskie",
-	"Zachodniopomorskie",
-];
-
-interface OnboardingProps {
-	onComplete: (data: OnboardingData) => void;
-	initialData?: Partial<OnboardingData>;
+interface OnboardingQuestion {
+	id: number;
+	sectionId: number;
+	key: string;
+	label: string;
+	placeholder?: string | null;
+	helpText?: string | null;
+	type: QuestionType;
+	isRequired: boolean;
+	maxSelect?: number | null;
+	orderIndex: number;
+	isActive?: boolean;
+	options: QuestionOption[];
 }
+
+interface OnboardingSection {
+	id: number;
+	key: string;
+	title: string;
+	description?: string | null;
+	icon?: string | null;
+	orderIndex: number;
+	isActive?: boolean;
+	questions: OnboardingQuestion[];
+}
+
+interface StoredAnswer {
+	questionId: number;
+	textValue: string | null;
+	numValue: number | null;
+	boolValue: boolean | null;
+	jsonValues: string[] | string | null;
+}
+
+type AnswerValue = string | number | boolean | string[];
+
+const ICON_MAP: Record<string, React.ReactNode> = {
+	User: <User size={22} />,
+	BookOpen: <BookOpen size={22} />,
+	Shield: <Shield size={22} />,
+	Briefcase: <Briefcase size={16} />,
+	Calendar: <Calendar size={16} />,
+	Settings: <Settings size={16} />,
+	Users: <Users size={16} />,
+	Award: <Award size={16} />,
+	Eye: <Eye size={16} />,
+	Edit: <Edit size={16} />,
+	Camera: <Camera size={16} />,
+};
+
+const renderIcon = (name?: string | null, fallback?: React.ReactNode) => {
+	if (name && ICON_MAP[name]) return ICON_MAP[name];
+	return fallback || <BookOpen size={20} />;
+};
 
 const formatPhoneNumber = (rawPhone: string | null | undefined): string => {
 	if (!rawPhone) return "";
-
 	const digits = rawPhone.toString().replace(/\D/g, "");
-
 	if (!digits) return "";
 
-	let number = digits;
-
-	if (number.startsWith("48")) {
-		number = number.substring(2);
+	let number = digits.startsWith("48") ? digits.substring(2) : digits;
+	if (number.length > 9) {
+		number = number.substring(number.length - 9);
 	}
 
 	if (number.length === 9) {
-		const part1 = number.substring(0, 3);
-		const part2 = number.substring(3, 6);
-		const part3 = number.substring(6, 9);
-		return `+48 ${part1} ${part2} ${part3}`;
+		return `+48 ${number.slice(0, 3)} ${number.slice(3, 6)} ${number.slice(6, 9)}`;
 	}
-
-	if (number.length < 9 && number.length > 0) {
-		return `+48 ${number}`;
-	}
-
-	if (number.length > 9) {
-		const last9 = number.substring(number.length - 9);
-		const part1 = last9.substring(0, 3);
-		const part2 = last9.substring(3, 6);
-		const part3 = last9.substring(6, 9);
-		return `+48 ${part1} ${part2} ${part3}`;
-	}
-
-	return `+48 ${digits}`;
+	return `+48 ${number}`;
 };
 
-export default function Onboarding({ initialData = {} }: OnboardingProps) {
-	const navigate = useNavigate();
-	const [isLoading, setIsLoading] = useState(true);
-	const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
-	const [step, setStep] = useState(1);
-	const [formData, setFormData] = useState<OnboardingData>({
-		firstName: initialData.firstName || "",
-		lastName: initialData.lastName || "",
-		email: initialData.email || "",
-		phone: initialData.phone || "",
-		province: initialData.province || "",
-		developmentAreas: initialData.developmentAreas || [],
-		skills: initialData.skills || [],
-		experience: initialData.experience || "none",
-		availability: initialData.availability || "",
-		description: initialData.description || "",
-		salaContacts: initialData.salaContacts || [],
-		mpContacts: initialData.mpContacts || [],
-		institutionContacts: initialData.institutionContacts || [],
-		otherContacts: initialData.otherContacts || [],
-		joinMonth: initialData.joinMonth || "",
-		joinYear: initialData.joinYear || "",
-		isTrial: initialData.isTrial !== undefined ? initialData.isTrial : false,
-	});
+const normalizeEmailPrefix = (firstName: string, lastName: string): string => {
+	const fullName = `${firstName.trim()} ${lastName.trim()}`
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.replace(/ł/g, "l")
+		.replace(/Ł/g, "L")
+		.toLowerCase();
 
-	const [newSkill, setNewSkill] = useState("");
-	const [newSalaContact, setNewSalaContact] = useState("");
-	const [newMpContact, setNewMpContact] = useState("");
-	const [newInstitutionContact, setNewInstitutionContact] = useState("");
-	const [newOtherContact, setNewOtherContact] = useState("");
+	return fullName
+		.replace(/[^a-z0-9\s.]/g, "")
+		.trim()
+		.replace(/\s+/g, ".")
+		.replace(/\.+/g, ".");
+};
+
+const parseJsonValues = (
+	raw: string[] | string | null | undefined,
+): string[] => {
+	if (!raw) return [];
+	if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+	try {
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+	} catch {
+		return [];
+	}
+};
+
+export default function Onboarding() {
+	const navigate = useNavigate();
+	const hasInitializedRef = useRef(false);
+
+	const [isLoading, setIsLoading] = useState(true);
+	const [sections, setSections] = useState<OnboardingSection[]>([]);
+	const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
+	const [tagDrafts, setTagDrafts] = useState<Record<string, string>>({});
+	const [stepIndex, setStepIndex] = useState(0);
 	const [isEmailManuallyEdited, setIsEmailManuallyEdited] = useState(false);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
-	const totalSteps = 4;
-
-	const [selectedPillars, setSelectedPillars] = useState<number[]>([]);
-	const [pillars, setPillars] = useState<{ id: number; name: string }[]>([]);
-
-	const handleInputChange = (field: keyof OnboardingData, value: any) => {
-		setFormData((prev) => ({ ...prev, [field]: value }));
-
-		if (field === "email") {
-			setIsEmailManuallyEdited(true);
-		}
-	};
 	useEffect(() => {
-		const checkOnboardingStatus = async () => {
+		if (hasInitializedRef.current) return;
+		hasInitializedRef.current = true;
+
+		const init = async () => {
 			try {
 				const token = localStorage.getItem("accessToken");
 				if (!token) {
@@ -202,512 +168,495 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 					return;
 				}
 
-				logger.debug(" Sprawdzanie statusu onboardingu...");
+				const formRes = await fetch("/api/onboarding/form", {
+					headers: { Authorization: `Bearer ${token}` },
+				});
+				if (!formRes.ok) {
+					throw new Error("Nie udało się pobrać konfiguracji formularza");
+				}
 
-				const response = await fetch("/api/auth/onboarding-status", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
+				const formData: {
+					sections: OnboardingSection[];
+					answers: StoredAnswer[];
+				} = await formRes.json();
+
+				const loadedSections = (formData.sections || []).map((sec) => ({
+					...sec,
+					questions: (sec.questions || []).map((q) => ({
+						...q,
+						options: q.options || [],
+					})),
+				}));
+				setSections(loadedSections);
+
+				const idToQuestion = new Map<number, OnboardingQuestion>();
+				const initialAnswers: Record<string, AnswerValue> = {};
+
+				loadedSections.forEach((sec) => {
+					sec.questions.forEach((q) => {
+						idToQuestion.set(q.id, q);
+						if (q.type === "MULTISELECT" || q.type === "TAGS") {
+							initialAnswers[q.key] = [];
+						} else if (q.type === "BOOLEAN") {
+							initialAnswers[q.key] = false;
+						} else {
+							initialAnswers[q.key] = "";
+						}
+					});
 				});
 
-				if (response.ok) {
-					const data = await response.json();
-					logger.debug(" Status onboardingu:", data);
-
-					if (data.completed === true) {
-						logger.debug(
-							" Użytkownik już przeszedł onboarding - przekierowanie na dashboard",
-						);
-						setHasCompletedOnboarding(true);
-						setTimeout(() => {
-							window.location.href = "/dashboard";
-						}, 500);
-						return;
+				// Wartości domyślne z profilu użytkownika w localStorage (jeśli dany klucz istnieje w pytaniach)
+				const rawUser = localStorage.getItem("user");
+				if (rawUser) {
+					try {
+						const u = JSON.parse(rawUser);
+						if (
+							"firstName" in initialAnswers &&
+							(u.firstName || u.first_name)
+						) {
+							initialAnswers.firstName = u.firstName || u.first_name;
+						}
+						if (
+							"first_name" in initialAnswers &&
+							(u.firstName || u.first_name)
+						) {
+							initialAnswers.first_name = u.firstName || u.first_name;
+						}
+						if ("lastName" in initialAnswers && (u.lastName || u.last_name)) {
+							initialAnswers.lastName = u.lastName || u.last_name;
+						}
+						if ("last_name" in initialAnswers && (u.lastName || u.last_name)) {
+							initialAnswers.last_name = u.lastName || u.last_name;
+						}
+						if ("email" in initialAnswers && u.email) {
+							initialAnswers.email = u.email;
+						}
+						if ("province" in initialAnswers && u.province) {
+							initialAnswers.province = u.province;
+						}
+						if ("phone" in initialAnswers && (u.phone || u.phone_number)) {
+							initialAnswers.phone = formatPhoneNumber(
+								u.phone || u.phone_number,
+							);
+						}
+					} catch {
+						// pomijamy błąd parsowania profilu
 					}
-				} else {
-					logger.warn(
-						" Nie udało się sprawdzić statusu onboardingu:",
-						response.status,
-					);
 				}
-			} catch (error) {
-				logger.error(" Błąd sprawdzania statusu onboardingu:", error);
+
+				// Nadpisanie zapisanymi odpowiedziami z bazy (OnboardingAnswer)
+				(formData.answers || []).forEach((ans) => {
+					const question = idToQuestion.get(ans.questionId);
+					if (!question) return;
+
+					if (question.type === "MULTISELECT" || question.type === "TAGS") {
+						initialAnswers[question.key] = parseJsonValues(ans.jsonValues);
+					} else if (question.type === "BOOLEAN") {
+						initialAnswers[question.key] = Boolean(ans.boolValue);
+					} else if (question.type === "NUMBER") {
+						initialAnswers[question.key] =
+							ans.numValue !== null && ans.numValue !== undefined
+								? ans.numValue
+								: (ans.textValue ?? "");
+					} else {
+						initialAnswers[question.key] = ans.textValue ?? "";
+					}
+				});
+
+				setAnswers(initialAnswers);
+			} catch (err) {
+				logger.error("Błąd inicjalizacji onboardingu:", err);
+				toast.error("Nie udało się załadować formularza onboardingu");
 			} finally {
 				setIsLoading(false);
 			}
 		};
 
-		checkOnboardingStatus();
-	}, [navigate]);
-	useEffect(() => {
-		const fetchPillars = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-
-				const response = await fetch("/api/teams", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				if (response.ok) {
-					const data = await response.json();
-
-					const pillarsList = data.filter((team: any) => {
-						const isPillar =
-							team.name.includes("Filar") && !team.name.includes("Filary");
-
-						return isPillar;
-					});
-
-					setPillars(pillarsList);
-				} else {
-				}
-			} catch (error) {
-				logger.error(" Błąd pobierania filarów:", error);
-			}
-		};
-
-		fetchPillars();
-	}, []);
-	useEffect(() => {
-		const fetchUserPillars = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				if (!token) return;
-
-				const profileResponse = await fetch("/api/profile", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				if (profileResponse.ok) {
-					const userData = await profileResponse.json();
-
-					const userPillarNames = userData.pillars || [];
-
-					if (userPillarNames.length > 0 && pillars.length > 0) {
-						const matchedPillarIds = pillars
-							.filter((pillar) => {
-								return userPillarNames.some((userPillarName: string) => {
-									const pillarNameWithoutPrefix = pillar.name.replace(
-										"Filar ",
-										"",
-									);
-									return (
-										pillarNameWithoutPrefix === userPillarName ||
-										pillar.name === userPillarName
-									);
-								});
-							})
-							.map((pillar) => pillar.id);
-
-						if (matchedPillarIds.length > 0) {
-							setSelectedPillars(matchedPillarIds);
-						} else {
-						}
-					} else {
-					}
-				}
-			} catch (error) {
-				logger.error(" [DEBUG] Błąd pobierania filarów użytkownika:", error);
-			}
-		};
-
-		if (pillars.length > 0) {
-			fetchUserPillars();
-		}
-	}, [pillars]);
-	useEffect(() => {
-		const userData = localStorage.getItem("user");
-
-		if (userData) {
-			try {
-				const user = JSON.parse(userData);
-
-				const phoneValue =
-					user.phone ||
-					user.phone_number ||
-					user.telefon ||
-					user.tel ||
-					user.mobile ||
-					"";
-
-				const firstName = user.firstName || user.first_name || "";
-				const lastName = user.lastName || user.last_name || "";
-				const email = user.email || "";
-				const province = user.province || "";
-
-				if (firstName) {
-					handleInputChange("firstName", firstName);
-				}
-				if (lastName) {
-					handleInputChange("lastName", lastName);
-				}
-				if (email && !formData.email) {
-					handleInputChange("email", email);
-				}
-				if (province && !formData.province) {
-					handleInputChange("province", province);
-				}
-				if (phoneValue && !formData.phone) {
-					const formattedPhone = formatPhoneNumber(phoneValue);
-					handleInputChange("phone", formattedPhone);
-				}
-			} catch (e) {
-				logger.error(" Błąd parsowania user data:", e);
-			}
-		} else {
-		}
+		init();
 	}, []);
 
+	// Automatyczny adres @silamlodych.pl po wpisaniu imienia i nazwiska
 	useEffect(() => {
-		const fetchUserProfile = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				if (!token) return;
+		if (isEmailManuallyEdited) return;
+		const firstName = String(
+			answers.firstName ?? answers.first_name ?? "",
+		).trim();
+		const lastName = String(answers.lastName ?? answers.last_name ?? "").trim();
+		if (!firstName || !lastName) return;
 
-				logger.debug(" [Onboarding] Pobieram profil z API...");
-				const response = await fetch("/api/profile", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
+		const prefix = normalizeEmailPrefix(firstName, lastName);
+		if (!prefix) return;
 
-				if (response.ok) {
-					const data = await response.json();
-					if (data.phone && !formData.phone) {
-						const formattedPhone = formatPhoneNumber(data.phone);
-						handleInputChange("phone", formattedPhone);
-					}
-				}
-			} catch (error) {
-				logger.error(" [Onboarding] Błąd pobierania profilu:", error);
-			}
-		};
-
-		if (!formData.phone) {
-			fetchUserProfile();
-		}
-	}, [formData.phone]);
-
-	useEffect(() => {
-		if (formData.firstName.trim() && formData.lastName.trim()) {
-			const normalize = (str: string) => {
-				return str
-					.normalize("NFD")
-					.replace(/[\u0300-\u036f]/g, "")
-					.replace(/ł/g, "l")
-					.replace(/Ł/g, "L")
-					.replace(/ą/g, "a")
-					.replace(/Ą/g, "A")
-					.replace(/ć/g, "c")
-					.replace(/Ć/g, "C")
-					.replace(/ę/g, "e")
-					.replace(/Ę/g, "E")
-					.replace(/ń/g, "n")
-					.replace(/Ń/g, "N")
-					.replace(/ó/g, "o")
-					.replace(/Ó/g, "O")
-					.replace(/ś/g, "s")
-					.replace(/Ś/g, "S")
-					.replace(/ź/g, "z")
-					.replace(/Ź/g, "Z")
-					.replace(/ż/g, "z")
-					.replace(/Ż/g, "Z");
-			};
-
-			const fullName = `${formData.firstName.trim()} ${formData.lastName.trim()}`;
-			const emailPart = normalize(fullName.toLowerCase())
-				.replace(/\s+/g, ".")
-				.replace(/\.+/g, ".")
-				.replace(/^\.|\.$/g, "");
-
-			const generatedEmail = `${emailPart}@silamlodych.pl`;
-
-			if (!isEmailManuallyEdited) {
-				setFormData((prev) => ({ ...prev, email: generatedEmail }));
-			}
-		}
-	}, [formData.firstName, formData.lastName, isEmailManuallyEdited]);
-	useEffect(() => {
-		const fetchProfileIfNeeded = async () => {
-			if (!formData.firstName || !formData.lastName) {
-				try {
-					const token = localStorage.getItem("accessToken");
-					if (!token) return;
-
-					const response = await fetch("/api/profile", {
-						headers: {
-							Authorization: `Bearer ${token}`,
-							"Content-Type": "application/json",
-						},
-					});
-
-					if (response.ok) {
-						const data = await response.json();
-
-						if (data.isTrial !== undefined) {
-							handleInputChange(
-								"isTrial",
-								data.isTrial === true || data.isTrial === 1,
-							);
-						}
-
-						if (data.firstName && !formData.firstName) {
-							handleInputChange("firstName", data.firstName);
-						}
-						if (data.lastName && !formData.lastName) {
-							handleInputChange("lastName", data.lastName);
-						}
-						if (data.province && !formData.province) {
-							handleInputChange("province", data.province);
-						}
-						if (data.phone && !formData.phone) {
-							const formattedPhone = formatPhoneNumber(data.phone);
-							handleInputChange("phone", formattedPhone);
-						}
-					}
-				} catch (error) {
-					logger.error(" [DEBUG] Błąd pobierania profilu:", error);
-				}
-			}
-		};
-
-		fetchProfileIfNeeded();
-	}, [formData.firstName, formData.lastName]);
-	if (isLoading) {
-		return (
-			<div className={styles.onboarding}>
-				<div className={styles.container}>
-					<div className={styles.loader}>
-						<p>Sprawdzanie statusu...</p>
-					</div>
-				</div>
-			</div>
-		);
-	}
-
-	if (hasCompletedOnboarding) {
-		return null;
-	}
-
-	const togglePillar = (pillarId: number) => {
-		setSelectedPillars((prev) => {
-			if (prev.includes(pillarId)) {
-				return prev.filter((id) => id !== pillarId);
-			} else {
-				if (prev.length >= 2) {
-					toast.error("Możesz wybrać maksymalnie 2 filary", {
-						icon: "",
-						duration: 3000,
-						style: {
-							background: "#1e293b",
-							color: "#f8fafc",
-							border: "1px solid #f59e0b",
-						},
-					});
-					return prev;
-				}
-				return [...prev, pillarId];
-			}
+		setAnswers((prev) => {
+			if (!("email" in prev)) return prev;
+			return { ...prev, email: `${prefix}@silamlodych.pl` };
 		});
+	}, [
+		answers.firstName,
+		answers.first_name,
+		answers.lastName,
+		answers.last_name,
+		isEmailManuallyEdited,
+	]);
+
+	const setAnswer = (key: string, value: AnswerValue) => {
+		if (key === "email") {
+			setIsEmailManuallyEdited(true);
+		}
+		setAnswers((prev) => ({ ...prev, [key]: value }));
 	};
-	const toggleDevelopmentArea = (area: DevelopmentArea) => {
-		const current = formData.developmentAreas;
-		if (current.includes(area)) {
-			handleInputChange(
-				"developmentAreas",
-				current.filter((a) => a !== area),
+
+	const toggleMultiValue = (
+		key: string,
+		value: string,
+		maxSelect?: number | null,
+	) => {
+		const current = Array.isArray(answers[key])
+			? (answers[key] as string[])
+			: [];
+
+		if (current.includes(value)) {
+			setAnswer(
+				key,
+				current.filter((item) => item !== value),
 			);
-		} else {
-			handleInputChange("developmentAreas", [...current, area]);
+			return;
 		}
+
+		if (maxSelect && maxSelect > 0 && current.length >= maxSelect) {
+			toast.error(`Możesz wybrać maksymalnie ${maxSelect} opcji`);
+			return;
+		}
+
+		setAnswer(key, [...current, value]);
 	};
 
-	const addItem = (
-		list: string[],
-		setList: (list: string[]) => void,
-		item: string,
-	) => {
-		if (item.trim() && !list.includes(item.trim())) {
-			setList([...list, item.trim()]);
+	const addTag = (key: string) => {
+		const draft = (tagDrafts[key] || "").trim();
+		if (!draft) return;
+
+		const current = Array.isArray(answers[key])
+			? (answers[key] as string[])
+			: [];
+		if (!current.includes(draft)) {
+			setAnswer(key, [...current, draft]);
 		}
+		setTagDrafts((prev) => ({ ...prev, [key]: "" }));
 	};
 
-	const removeItem = (
-		list: string[],
-		setList: (list: string[]) => void,
-		item: string,
-	) => {
-		setList(list.filter((i) => i !== item));
+	const removeTag = (key: string, tagToRemove: string) => {
+		const current = Array.isArray(answers[key])
+			? (answers[key] as string[])
+			: [];
+		setAnswer(
+			key,
+			current.filter((t) => t !== tagToRemove),
+		);
 	};
+
+	const currentSection = sections[stepIndex];
+	const totalSteps = sections.length;
+
+	const isCurrentStepValid = useMemo(() => {
+		if (!currentSection) return false;
+		return currentSection.questions.every((q) => {
+			if (!q.isRequired) return true;
+			const val = answers[q.key];
+			if (Array.isArray(val)) return val.length > 0;
+			if (typeof val === "boolean") return val === true;
+			return String(val ?? "").trim().length > 0;
+		});
+	}, [currentSection, answers]);
 
 	const handleSubmit = async () => {
-		logger.debug(" [SUBMIT] START");
-		logger.debug(" [SUBMIT] selectedPillars:", selectedPillars);
-
 		setIsSubmitting(true);
-
 		try {
 			const token = localStorage.getItem("accessToken");
-
-			let joinDate = null;
-			if (formData.joinMonth && formData.joinYear && !formData.isTrial) {
-				const month = Number(formData.joinMonth);
-				const year = Number(formData.joinYear);
-				if (!isNaN(month) && !isNaN(year)) {
-					joinDate = `${year}-${String(month).padStart(2, "0")}-01`;
-				}
-			}
-
-			const selectedPillarNames = selectedPillars
-				.map((id) => {
-					const pillar = pillars.find((p) => p.id === id);
-					return pillar ? pillar.name.replace("Filar ", "") : null;
-				})
-				.filter((name): name is string => name !== null);
-
-			const pillarsString = selectedPillarNames.join(", ");
-
-			const payload = {
-				...formData,
-				joinDate: joinDate,
-				isTrial: formData.isTrial || false,
-				pillarIds: selectedPillars,
-				pillars: pillarsString,
-			};
-
-			const response = await fetch("/api/onboarding/save", {
+			const res = await fetch("/api/onboarding/save", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
 					Authorization: `Bearer ${token}`,
 				},
-				body: JSON.stringify(payload),
+				body: JSON.stringify({ answers }),
 			});
 
-			const result = await response.json();
-
-			if (!response.ok) {
-				throw new Error(result.error || "Błąd zapisu onboardingu");
-			}
-
-			const profilePayload = {
-				pillars: pillarsString,
-				firstName: formData.firstName,
-				lastName: formData.lastName,
-				province: formData.province,
-				phone: formData.phone,
-			};
-
-			const profileResponse = await fetch("/api/profile", {
-				method: "PUT",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${token}`,
-				},
-				body: JSON.stringify(profilePayload),
-			});
-
-			const profileText = await profileResponse.text();
-
-			let profileResult;
-			try {
-				profileResult = JSON.parse(profileText);
-			} catch (e) {
-				profileResult = { error: profileText };
-			}
-
-			if (!profileResponse.ok) {
-				logger.warn(
-					" [DEBUG] Nie udało się zaktualizować profilu:",
-					profileResult,
-				);
-			} else {
+			const data = await res.json();
+			if (!res.ok) {
+				throw new Error(data.error || "Błąd zapisu onboardingu");
 			}
 
 			localStorage.setItem("onboardingCompleted", "true");
-			localStorage.setItem(
-				"onboardingData",
-				JSON.stringify(result.data || formData),
-			);
-
-			const userData = localStorage.getItem("user");
-			if (userData) {
-				try {
-					const user = JSON.parse(userData);
-					user.pillars = pillarsString;
-					user.first_name = formData.firstName;
-					user.last_name = formData.lastName;
-					user.province = formData.province;
-					localStorage.setItem("user", JSON.stringify(user));
-				} catch (e) {
-					logger.warn(
-						" [DEBUG] Nie udało się zaktualizować user w localStorage",
-					);
-				}
-			}
-
-			logger.debug(" [ONBOARDING] Przekierowuję na dashboard...");
+			toast.success("Onboarding zapisany");
 			safeNavigate("/dashboard", navigate);
-		} catch (error) {
-			logger.error(" Błąd zapisu onboardingu:", error);
-			alert(
-				" Wystąpił błąd: " +
-					(error instanceof Error ? error.message : "Nieznany błąd"),
+		} catch (err) {
+			logger.error("Błąd zapisu onboardingu:", err);
+			toast.error(
+				err instanceof Error ? err.message : "Nie udało się zapisać danych",
 			);
 		} finally {
 			setIsSubmitting(false);
 		}
 	};
 
-	const isStepValid = () => {
-		switch (step) {
-			case 1:
+	if (isLoading) {
+		return (
+			<div className={styles.onboarding}>
+				<div className={styles.container}>
+					<div className={styles.loader}>
+						<p>Ładowanie sekcji i pytań…</p>
+					</div>
+				</div>
+			</div>
+		);
+	}
+
+	if (sections.length === 0) {
+		return (
+			<div className={styles.onboarding}>
+				<div className={styles.container}>
+					<div className={styles.loader}>
+						<p>Brak skonfigurowanych sekcji onboardingu w bazie.</p>
+					</div>
+				</div>
+			</div>
+		);
+	}
+
+	const renderQuestion = (q: OnboardingQuestion) => {
+		const value = answers[q.key];
+
+		switch (q.type) {
+			case "TEXTAREA":
 				return (
-					formData.firstName.trim() &&
-					formData.lastName.trim() &&
-					formData.email.trim() &&
-					formData.province &&
-					selectedPillars.length > 0
+					<textarea
+						className={styles.form__textarea}
+						value={String(value ?? "")}
+						onChange={(e) => setAnswer(q.key, e.target.value)}
+						placeholder={q.placeholder || ""}
+						rows={4}
+					/>
 				);
-			case 2:
-				return formData.developmentAreas.length > 0;
-			case 3:
-				return true;
-			case 4:
-				return true;
+
+			case "SELECT":
+				return (
+					<select
+						className={styles.form__select}
+						value={String(value ?? "")}
+						onChange={(e) => setAnswer(q.key, e.target.value)}
+					>
+						<option value="">{q.placeholder || "Wybierz opcję…"}</option>
+						{q.options.map((opt) => (
+							<option key={opt.id} value={opt.value}>
+								{opt.label}
+							</option>
+						))}
+					</select>
+				);
+
+			case "MULTISELECT": {
+				const selectedList = Array.isArray(value) ? value : [];
+				return (
+					<div className={styles.areas__grid}>
+						{q.options.map((opt) => {
+							const isSelected = selectedList.includes(opt.value);
+							return (
+								<button
+									key={opt.id}
+									type="button"
+									className={`${styles.area__btn} ${
+										isSelected ? styles.area__btnSelected : ""
+									}`}
+									onClick={() =>
+										toggleMultiValue(q.key, opt.value, q.maxSelect)
+									}
+								>
+									{renderIcon(opt.icon, null)}
+									<span>{opt.label}</span>
+									{isSelected && <CheckCircle size={14} />}
+								</button>
+							);
+						})}
+					</div>
+				);
+			}
+
+			case "TAGS": {
+				const tags = Array.isArray(value) ? value : [];
+				const draft = tagDrafts[q.key] || "";
+				return (
+					<>
+						<div className={styles.tags__input}>
+							<input
+								type="text"
+								className={styles.form__input}
+								value={draft}
+								onChange={(e) =>
+									setTagDrafts((prev) => ({ ...prev, [q.key]: e.target.value }))
+								}
+								placeholder={q.placeholder || "Wpisz i dodaj…"}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") {
+										e.preventDefault();
+										addTag(q.key);
+									}
+								}}
+							/>
+							<button
+								type="button"
+								className={styles.tags__addBtn}
+								onClick={() => addTag(q.key)}
+							>
+								<Plus size={14} />
+								Dodaj
+							</button>
+						</div>
+						{tags.length > 0 && (
+							<div className={styles.tags__list}>
+								{tags.map((item) => (
+									<span key={item} className={styles.tag}>
+										{item}
+										<button
+											type="button"
+											className={styles.tag__remove}
+											onClick={() => removeTag(q.key, item)}
+											aria-label={`Usuń ${item}`}
+										>
+											<X size={12} />
+										</button>
+									</span>
+								))}
+							</div>
+						)}
+					</>
+				);
+			}
+
+			case "BOOLEAN":
+				return (
+					<label className={styles.form__checkbox}>
+						<input
+							type="checkbox"
+							checked={Boolean(value)}
+							onChange={(e) => setAnswer(q.key, e.target.checked)}
+						/>
+						<span>{q.placeholder || q.label}</span>
+					</label>
+				);
+
+			case "DATE_YM": {
+				const strVal = String(value ?? "");
+				const [yearPart = "", monthPart = ""] = strVal.split("-");
+				return (
+					<div className={styles.form__grid}>
+						<select
+							className={styles.form__select}
+							value={monthPart}
+							onChange={(e) =>
+								setAnswer(
+									q.key,
+									`${yearPart || new Date().getFullYear()}-${e.target.value}`,
+								)
+							}
+						>
+							<option value="">Miesiąc</option>
+							{Array.from({ length: 12 }, (_, idx) => {
+								const m = String(idx + 1).padStart(2, "0");
+								const label = new Date(2000, idx, 1).toLocaleString("pl-PL", {
+									month: "long",
+								});
+								return (
+									<option key={m} value={m}>
+										{label}
+									</option>
+								);
+							})}
+						</select>
+
+						<select
+							className={styles.form__select}
+							value={yearPart}
+							onChange={(e) =>
+								setAnswer(q.key, `${e.target.value}-${monthPart || "01"}`)
+							}
+						>
+							<option value="">Rok</option>
+							{Array.from(
+								{ length: Math.max(1, new Date().getFullYear() - 2023) },
+								(_, i) => 2024 + i,
+							)
+								.reverse()
+								.map((y) => (
+									<option key={y} value={String(y)}>
+										{y}
+									</option>
+								))}
+						</select>
+					</div>
+				);
+			}
+
+			case "PHONE":
+				return (
+					<input
+						type="tel"
+						className={styles.form__input}
+						value={String(value ?? "")}
+						onChange={(e) => setAnswer(q.key, e.target.value)}
+						onBlur={(e) => {
+							const formatted = formatPhoneNumber(e.target.value);
+							if (formatted) setAnswer(q.key, formatted);
+						}}
+						placeholder={q.placeholder || "+48 123 456 789"}
+					/>
+				);
+
+			case "EMAIL":
+				return (
+					<input
+						type="email"
+						className={styles.form__input}
+						value={String(value ?? "")}
+						onChange={(e) => setAnswer(q.key, e.target.value)}
+						placeholder={q.placeholder || "imie.nazwisko@silamlodych.pl"}
+					/>
+				);
+
+			case "NUMBER":
+				return (
+					<input
+						type="number"
+						className={styles.form__input}
+						value={String(value ?? "")}
+						onChange={(e) => setAnswer(q.key, e.target.value)}
+						placeholder={q.placeholder || ""}
+					/>
+				);
+
+			case "TEXT":
 			default:
-				return false;
+				return (
+					<input
+						type="text"
+						className={styles.form__input}
+						value={String(value ?? "")}
+						onChange={(e) => setAnswer(q.key, e.target.value)}
+						placeholder={q.placeholder || ""}
+					/>
+				);
 		}
 	};
 
-	const nextStep = () => {
-		if (step < totalSteps) {
-			setStep(step + 1);
-		}
-	};
-
-	const prevStep = () => {
-		if (step > 1) {
-			setStep(step - 1);
-		}
-	};
+	const isLastStep = stepIndex === totalSteps - 1;
 
 	return (
 		<div className={styles.onboarding}>
 			<div className={styles.container}>
 				<div className={styles.header}>
-					<h1 className={styles.title}>Witaj w Sile Młodych!</h1>
+					<h1 className={styles.title}>Onboarding</h1>
 					<p className={styles.subtitle}>
-						Wypełnij formularz, abyśmy mogli lepiej poznać Twoje zainteresowania
-						i umiejętności.
+						Wypełnij poniższe sekcje, abyśmy mogli dopasować działania do
+						Twojego profilu.
 					</p>
 				</div>
 
@@ -715,833 +664,83 @@ export default function Onboarding({ initialData = {} }: OnboardingProps) {
 					<div className={styles.progress__bar}>
 						<div
 							className={styles.progress__fill}
-							style={{ width: `${(step / totalSteps) * 100}%` }}
+							style={{
+								width: `${((stepIndex + 1) / totalSteps) * 100}%`,
+							}}
 						/>
 					</div>
 					<div className={styles.progress__steps}>
 						<span className={styles.progress__step}>
-							{step} / {totalSteps}
+							{stepIndex + 1} / {totalSteps}
 						</span>
 					</div>
 				</div>
 
-				<div className={styles.form}>
-					{step === 1 && (
+				{currentSection && (
+					<div className={styles.form}>
 						<div className={styles.step}>
 							<h2 className={styles.step__title}>
-								<User size={24} />
-								Dane podstawowe
+								{renderIcon(currentSection.icon)}
+								{currentSection.title}
 							</h2>
-							<p className={styles.step__description}>
-								Podaj swoje podstawowe dane, które będą widoczne dla innych
-								członków.
-							</p>
-
-							<div className={styles.form__grid}>
-								<div className={styles.form__field}>
-									<label className={styles.form__label}>Imię *</label>
-									<input
-										type="text"
-										className={styles.form__input}
-										value={formData.firstName}
-										onChange={(e) =>
-											handleInputChange("firstName", e.target.value)
-										}
-										placeholder="np. Jan"
-									/>
-								</div>
-								<div className={styles.form__field}>
-									<label className={styles.form__label}>Nazwisko *</label>
-									<input
-										type="text"
-										className={styles.form__input}
-										value={formData.lastName}
-										onChange={(e) =>
-											handleInputChange("lastName", e.target.value)
-										}
-										placeholder="np. Kowalski"
-									/>
-								</div>
-							</div>
-
-							<div className={styles.form__grid}>
-								<div className={styles.form__field}>
-									<label className={styles.form__label}>Email *</label>
-									<input
-										type="email"
-										className={styles.form__input}
-										value={formData.email}
-										onChange={(e) => handleInputChange("email", e.target.value)}
-										placeholder="jan.kowalski@example.com"
-									/>
-								</div>
-								<div className={styles.form__field}>
-									<label className={styles.form__label}>
-										Telefon (opcjonalnie)
-									</label>
-									<input
-										type="tel"
-										className={styles.form__input}
-										value={formData.phone}
-										onChange={(e) => handleInputChange("phone", e.target.value)}
-										onBlur={(e) => {
-											const raw = e.target.value;
-											if (raw) {
-												const formatted = formatPhoneNumber(raw);
-												if (formatted !== raw) {
-													handleInputChange("phone", formatted);
-												}
-											}
-										}}
-										placeholder="+48 123 456 789"
-									/>
-								</div>
-							</div>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Województwo *</label>
-								<select
-									className={styles.form__select}
-									value={formData.province}
-									onChange={(e) =>
-										handleInputChange("province", e.target.value)
-									}
-								>
-									<option value="">Wybierz województwo</option>
-									{PROVINCES.map((province) => (
-										<option key={province} value={province}>
-											{province}
-										</option>
-									))}
-								</select>
-							</div>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>
-									Filar/y w których działasz *
-								</label>
-								<div className={styles.pillars__grid}>
-									{pillars.map((pillar) => (
-										<label key={pillar.id} className={styles.pillar__checkbox}>
-											<input
-												type="checkbox"
-												checked={selectedPillars.includes(pillar.id)}
-												onChange={() => togglePillar(pillar.id)}
-											/>
-											<span>{pillar.name}</span>
-										</label>
-									))}
-								</div>
-							</div>
-							{!formData.isTrial && (
-								<div className={styles.form__grid}>
-									<div className={styles.form__field}>
-										<label className={styles.form__label}>
-											Od kiedy jesteś w SM? *
-										</label>
-										<select
-											className={styles.form__select}
-											value={formData.joinMonth || ""}
-											onChange={(e) =>
-												handleInputChange("joinMonth", parseInt(e.target.value))
-											}
-										>
-											<option value="">Miesiąc</option>
-											{Array.from({ length: 12 }, (_, i) => i + 1).map(
-												(month) => (
-													<option key={month} value={month}>
-														{new Date(2000, month - 1, 1).toLocaleString(
-															"pl-PL",
-															{
-																month: "long",
-															},
-														)}
-													</option>
-												),
-											)}
-										</select>
-									</div>
-									<div className={styles.form__field}>
-										<label className={styles.form__label}>Rok *</label>
-										<select
-											className={styles.form__select}
-											value={formData.joinYear || ""}
-											onChange={(e) =>
-												handleInputChange("joinYear", parseInt(e.target.value))
-											}
-										>
-											<option value="">Rok</option>
-											{Array.from(
-												{ length: new Date().getFullYear() - 2024 + 1 },
-												(_, i) => 2024 + i,
-											)
-												.reverse()
-												.map((year) => (
-													<option key={year} value={year}>
-														{year}
-													</option>
-												))}
-										</select>
-									</div>
-								</div>
+							{currentSection.description && (
+								<p className={styles.step__description}>
+									{currentSection.description}
+								</p>
 							)}
 
-							<div className={styles.form__field}>
-								<label className={styles.form__checkbox}>
-									<input
-										type="checkbox"
-										checked={formData.isTrial === true}
-										disabled={true}
-										className={styles.form__checkboxDisabled}
-									/>
-									<span>Jestem na okresie próbnym {formData.isTrial}</span>
-								</label>
-							</div>
-						</div>
-					)}
-
-					{step === 2 && (
-						<div className={styles.step}>
-							<h2 className={styles.step__title}>
-								<BookOpen size={24} />
-								Zainteresowania i rozwój
-							</h2>
-							<p className={styles.step__description}>
-								Wybierz obszary, w których chcesz się rozwijać. Te informacje
-								będą widoczne dla wszystkich członków.
-							</p>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Obszary rozwoju *</label>
-								<div className={styles.areas__grid}>
-									{Object.entries(DEVELOPMENT_AREA_LABELS).map(
-										([key, label]) => {
-											const area = key as DevelopmentArea;
-											const isSelected =
-												formData.developmentAreas.includes(area);
-											return (
-												<button
-													key={key}
-													className={`${styles.area__btn} ${isSelected ? styles.area__btnSelected : ""}`}
-													onClick={() => toggleDevelopmentArea(area)}
-													type="button"
-												>
-													{DEVELOPMENT_AREA_ICONS[area]}
-													{label}
-													{isSelected && <CheckCircle size={14} />}
-												</button>
-											);
-										},
+							{currentSection.questions.map((q) => (
+								<div key={q.id} className={styles.form__field}>
+									<label className={styles.form__label}>
+										{q.label} {q.isRequired && "*"}
+									</label>
+									{renderQuestion(q)}
+									{q.helpText && (
+										<span className={styles.form__help}>{q.helpText}</span>
 									)}
 								</div>
-							</div>
+							))}
+						</div>
 
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>
-									Poziom doświadczenia
-								</label>
-								<select
-									className={styles.form__select}
-									value={formData.experience}
-									onChange={(e) =>
-										handleInputChange(
-											"experience",
-											e.target.value as ExperienceLevel,
-										)
-									}
+						<div className={styles.actions}>
+							{stepIndex > 0 ? (
+								<button
+									type="button"
+									className={styles.btnSecondary}
+									onClick={() => setStepIndex((prev) => prev - 1)}
+									disabled={isSubmitting}
 								>
-									{Object.entries(EXPERIENCE_LABELS).map(([key, label]) => (
-										<option key={key} value={key}>
-											{label}
-										</option>
-									))}
-								</select>
-							</div>
+									<ArrowLeft size={15} />
+									Wstecz
+								</button>
+							) : (
+								<span />
+							)}
 
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Umiejętności</label>
-								<div className={styles.tags__input}>
-									<input
-										type="text"
-										className={styles.form__input}
-										value={newSkill}
-										onChange={(e) => setNewSkill(e.target.value)}
-										placeholder="Dodaj umiejętność (np. Project Management)"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.skills,
-													(list) => handleInputChange("skills", list),
-													newSkill,
-												);
-												setNewSkill("");
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.tags__addBtn}
-										onClick={() => {
-											addItem(
-												formData.skills,
-												(list) => handleInputChange("skills", list),
-												newSkill,
-											);
-											setNewSkill("");
-										}}
-									>
-										Dodaj
-									</button>
-								</div>
-								<div className={styles.tags__list}>
-									{formData.skills.map((skill) => (
-										<span key={skill} className={styles.tag}>
-											{skill}
-											<button
-												type="button"
-												className={styles.tag__remove}
-												onClick={() =>
-													removeItem(
-														formData.skills,
-														(list) => handleInputChange("skills", list),
-														skill,
-													)
-												}
-											>
-												×
-											</button>
-										</span>
-									))}
-								</div>
-							</div>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Dostępność</label>
-								<input
-									type="text"
-									className={styles.form__input}
-									value={formData.availability}
-									onChange={(e) =>
-										handleInputChange("availability", e.target.value)
-									}
-									placeholder="np. Poniedziałek-Piątek 16:00-20:00, Weekendy"
-								/>
-							</div>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Opis / O sobie</label>
-								<textarea
-									className={styles.form__textarea}
-									value={formData.description}
-									onChange={(e) =>
-										handleInputChange("description", e.target.value)
-									}
-									placeholder="Opowiedz nam o sobie, swoich zainteresowaniach i czym chciałbyś się zajmować w SM..."
-									rows={4}
-								/>
-							</div>
+							{!isLastStep ? (
+								<button
+									type="button"
+									className={styles.btnPrimary}
+									onClick={() => setStepIndex((prev) => prev + 1)}
+									disabled={!isCurrentStepValid || isSubmitting}
+								>
+									Dalej
+									<ArrowRight size={15} />
+								</button>
+							) : (
+								<button
+									type="button"
+									className={styles.btnPrimary}
+									onClick={handleSubmit}
+									disabled={!isCurrentStepValid || isSubmitting}
+								>
+									{isSubmitting ? "Zapisywanie…" : "Zakończ onboarding"}
+									<CheckCircle size={15} />
+								</button>
+							)}
 						</div>
-					)}
-
-					{step === 3 && (
-						<div className={styles.step}>
-							<h2 className={styles.step__title}>
-								<Shield size={24} />
-								Kontakty i zasoby
-							</h2>
-							<p className={styles.step__description}>
-								Podane informacje posłużą nam do sprawniejszego kontaktu,
-								organizacji działań oraz lepszego dopasowania zadań i projektów
-								do Twoich możliwości.
-							</p>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Kontakty do sal</label>
-								<div className={styles.tags__input}>
-									<input
-										type="text"
-										className={styles.form__input}
-										value={newSalaContact}
-										onChange={(e) => setNewSalaContact(e.target.value)}
-										placeholder="np. Centrum NGO w Poznaniu"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.salaContacts,
-													(list) => handleInputChange("salaContacts", list),
-													newSalaContact,
-												);
-												setNewSalaContact("");
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.tags__addBtn}
-										onClick={() => {
-											addItem(
-												formData.salaContacts,
-												(list) => handleInputChange("salaContacts", list),
-												newSalaContact,
-											);
-											setNewSalaContact("");
-										}}
-									>
-										Dodaj
-									</button>
-								</div>
-								<div className={styles.tags__list}>
-									{formData.salaContacts.map((contact) => (
-										<span key={contact} className={styles.tag}>
-											{contact}
-											<button
-												type="button"
-												className={styles.tag__remove}
-												onClick={() =>
-													removeItem(
-														formData.salaContacts,
-														(list) => handleInputChange("salaContacts", list),
-														contact,
-													)
-												}
-											>
-												×
-											</button>
-										</span>
-									))}
-								</div>
-							</div>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Kontakty do posłów</label>
-								<div className={styles.tags__input}>
-									<input
-										type="text"
-										className={styles.form__input}
-										value={newMpContact}
-										onChange={(e) => setNewMpContact(e.target.value)}
-										placeholder="np. Poseł Paweł Bejda"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.mpContacts,
-													(list) => handleInputChange("mpContacts", list),
-													newMpContact,
-												);
-												setNewMpContact("");
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.tags__addBtn}
-										onClick={() => {
-											addItem(
-												formData.mpContacts,
-												(list) => handleInputChange("mpContacts", list),
-												newMpContact,
-											);
-											setNewMpContact("");
-										}}
-									>
-										Dodaj
-									</button>
-								</div>
-								<div className={styles.tags__list}>
-									{formData.mpContacts.map((contact) => (
-										<span key={contact} className={styles.tag}>
-											{contact}
-											<button
-												type="button"
-												className={styles.tag__remove}
-												onClick={() =>
-													removeItem(
-														formData.mpContacts,
-														(list) => handleInputChange("mpContacts", list),
-														contact,
-													)
-												}
-											>
-												×
-											</button>
-										</span>
-									))}
-								</div>
-							</div>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>
-									Kontakty do instytucji
-								</label>
-								<div className={styles.tags__input}>
-									<input
-										type="text"
-										className={styles.form__input}
-										value={newInstitutionContact}
-										onChange={(e) => setNewInstitutionContact(e.target.value)}
-										placeholder="np. Polska Rada Organizacji Młodzieżowych"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.institutionContacts,
-													(list) =>
-														handleInputChange("institutionContacts", list),
-													newInstitutionContact,
-												);
-												setNewInstitutionContact("");
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.tags__addBtn}
-										onClick={() => {
-											addItem(
-												formData.institutionContacts,
-												(list) =>
-													handleInputChange("institutionContacts", list),
-												newInstitutionContact,
-											);
-											setNewInstitutionContact("");
-										}}
-									>
-										Dodaj
-									</button>
-								</div>
-								<div className={styles.tags__list}>
-									{formData.institutionContacts.map((contact) => (
-										<span key={contact} className={styles.tag}>
-											{contact}
-											<button
-												type="button"
-												className={styles.tag__remove}
-												onClick={() =>
-													removeItem(
-														formData.institutionContacts,
-														(list) =>
-															handleInputChange("institutionContacts", list),
-														contact,
-													)
-												}
-											>
-												×
-											</button>
-										</span>
-									))}
-								</div>
-							</div>
-
-							<div className={styles.form__field}>
-								<label className={styles.form__label}>Inne kontakty</label>
-								<div className={styles.tags__input}>
-									<input
-										type="text"
-										className={styles.form__input}
-										value={newOtherContact}
-										onChange={(e) => setNewOtherContact(e.target.value)}
-										placeholder="np. Rzeczpospolita"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.otherContacts,
-													(list) => handleInputChange("otherContacts", list),
-													newOtherContact,
-												);
-												setNewOtherContact("");
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.tags__addBtn}
-										onClick={() => {
-											addItem(
-												formData.otherContacts,
-												(list) => handleInputChange("otherContacts", list),
-												newOtherContact,
-											);
-											setNewOtherContact("");
-										}}
-									>
-										Dodaj
-									</button>
-								</div>
-								<div className={styles.tags__list}>
-									{formData.otherContacts.map((contact) => (
-										<span key={contact} className={styles.tag}>
-											{contact}
-											<button
-												type="button"
-												className={styles.tag__remove}
-												onClick={() =>
-													removeItem(
-														formData.otherContacts,
-														(list) => handleInputChange("otherContacts", list),
-														contact,
-													)
-												}
-											>
-												×
-											</button>
-										</span>
-									))}
-								</div>
-							</div>
-
-							<div className={styles.form__privateNote}>
-								<AlertCircle size={16} />
-								<span>
-									Te dane są prywatne i widoczne tylko dla Ciebie, zarządu i
-									zespołu Social Media.
-								</span>
-							</div>
-						</div>
-					)}
-
-					{step === 4 && (
-						<div className={styles.step}>
-							<h2 className={styles.step__title}>
-								<CheckCircle size={24} />
-								Podsumowanie
-							</h2>
-							<p className={styles.step__description}>
-								Sprawdź swoje dane przed wysłaniem. Możesz wrócić do poprzednich
-								kroków, aby coś zmienić.
-							</p>
-
-							<div className={styles.summary}>
-								<div className={styles.summary__section}>
-									<h4 className={styles.summary__title}>Dane podstawowe</h4>
-									<div className={styles.summary__grid}>
-										<div>
-											<span className={styles.summary__label}>
-												Imię i nazwisko
-											</span>
-											<span className={styles.summary__value}>
-												{formData.firstName} {formData.lastName}
-											</span>
-										</div>
-										<div>
-											<span className={styles.summary__label}>Email</span>
-											<span className={styles.summary__value}>
-												{formData.email}
-											</span>
-										</div>
-
-										<div>
-											<span className={styles.summary__label}>Filar/y</span>
-											<div className={styles.summary__tags}>
-												{selectedPillars.map((id) => {
-													const pillar = pillars.find((p) => p.id === id);
-													return pillar ? (
-														<span key={id} className={styles.summary__tag}>
-															{pillar.name}
-														</span>
-													) : null;
-												})}
-												{selectedPillars.length === 0 && "—"}
-											</div>
-										</div>
-										<div>
-											<span className={styles.summary__label}>Telefon</span>
-											<span className={styles.summary__value}>
-												{formData.phone || "—"}
-											</span>
-										</div>
-										<div>
-											<span className={styles.summary__label}>Województwo</span>
-											<span className={styles.summary__value}>
-												{formData.province}
-											</span>
-										</div>
-									</div>
-								</div>
-
-								<div className={styles.summary__section}>
-									<h4 className={styles.summary__title}>
-										Zainteresowania i rozwój
-									</h4>
-									<div className={styles.summary__grid}>
-										<div>
-											<span className={styles.summary__label}>
-												Obszary rozwoju
-											</span>
-											<div className={styles.summary__tags}>
-												{formData.developmentAreas.map((area) => (
-													<span key={area} className={styles.summary__tag}>
-														{DEVELOPMENT_AREA_LABELS[area]}
-													</span>
-												))}
-											</div>
-										</div>
-										<div>
-											<span className={styles.summary__label}>
-												Poziom doświadczenia
-											</span>
-											<span className={styles.summary__value}>
-												{EXPERIENCE_LABELS[formData.experience]}
-											</span>
-										</div>
-										<div>
-											<span className={styles.summary__label}>
-												Umiejętności
-											</span>
-											<div className={styles.summary__tags}>
-												{formData.skills.map((skill) => (
-													<span key={skill} className={styles.summary__tag}>
-														{skill}
-													</span>
-												))}
-												{formData.skills.length === 0 && "—"}
-											</div>
-										</div>
-										<div>
-											<span className={styles.summary__label}>Dostępność</span>
-											<span className={styles.summary__value}>
-												{formData.availability || "—"}
-											</span>
-										</div>
-									</div>
-								</div>
-
-								{(formData.salaContacts.length > 0 ||
-									formData.mpContacts.length > 0 ||
-									formData.institutionContacts.length > 0 ||
-									formData.otherContacts.length > 0) && (
-									<div className={styles.summary__section}>
-										<h4 className={styles.summary__title}>Kontakty prywatne</h4>
-										<div className={styles.summary__grid}>
-											{formData.salaContacts.length > 0 && (
-												<div>
-													<span className={styles.summary__label}>
-														Kontakty do sal
-													</span>
-													<div className={styles.summary__tags}>
-														{formData.salaContacts.map((contact) => (
-															<span
-																key={contact}
-																className={styles.summary__tag}
-															>
-																{contact}
-															</span>
-														))}
-													</div>
-												</div>
-											)}
-											{formData.mpContacts.length > 0 && (
-												<div>
-													<span className={styles.summary__label}>
-														Kontakty do posłów
-													</span>
-													<div className={styles.summary__tags}>
-														{formData.mpContacts.map((contact) => (
-															<span
-																key={contact}
-																className={styles.summary__tag}
-															>
-																{contact}
-															</span>
-														))}
-													</div>
-												</div>
-											)}
-											{formData.institutionContacts.length > 0 && (
-												<div>
-													<span className={styles.summary__label}>
-														Kontakty do instytucji
-													</span>
-													<div className={styles.summary__tags}>
-														{formData.institutionContacts.map((contact) => (
-															<span
-																key={contact}
-																className={styles.summary__tag}
-															>
-																{contact}
-															</span>
-														))}
-													</div>
-												</div>
-											)}
-											{formData.otherContacts.length > 0 && (
-												<div>
-													<span className={styles.summary__label}>
-														Inne kontakty
-													</span>
-													<div className={styles.summary__tags}>
-														{formData.otherContacts.map((contact) => (
-															<span
-																key={contact}
-																className={styles.summary__tag}
-															>
-																{contact}
-															</span>
-														))}
-													</div>
-												</div>
-											)}
-										</div>
-									</div>
-								)}
-
-								{formData.description && (
-									<div className={styles.summary__section}>
-										<h4 className={styles.summary__title}>Opis</h4>
-										<p className={styles.summary__text}>
-											{formData.description}
-										</p>
-									</div>
-								)}
-							</div>
-						</div>
-					)}
-
-					<div className={styles.navigation}>
-						<button
-							type="button"
-							className={`${styles.nav__btn} ${styles.nav__btnPrev}`}
-							onClick={prevStep}
-							disabled={step === 1}
-						>
-							Poprzedni
-						</button>
-
-						{step < totalSteps ? (
-							<button
-								type="button"
-								className={`${styles.nav__btn} ${styles.nav__btnNext}`}
-								onClick={nextStep}
-								disabled={!isStepValid()}
-							>
-								Dalej
-								<ArrowRight size={18} />
-							</button>
-						) : (
-							<button
-								type="button"
-								className={`${styles.nav__btn} ${styles.nav__btnSubmit}`}
-								onClick={handleSubmit}
-								disabled={!isStepValid() || isSubmitting}
-							>
-								{isSubmitting ? (
-									<>
-										<span className={styles.spinner}></span>
-										Zapisywanie...
-									</>
-								) : (
-									<>
-										<CheckCircle size={18} />
-										Zakończ
-									</>
-								)}
-							</button>
-						)}
 					</div>
-				</div>
+				)}
 			</div>
 		</div>
 	);

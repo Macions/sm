@@ -175,10 +175,7 @@ function AppRoutes() {
 		<Suspense fallback={<LoadingSpinner />}>
 			<Routes>
 				<Route path="/login" element={<Navigate to="/dashboard" replace />} />
-				<Route
-					path="/onboarding"
-					element={<Onboarding onComplete={() => {}} />}
-				/>
+				<Route path="/onboarding" element={<Onboarding />} />
 				<Route path="/404" element={<NotFound />} />
 				<Route path="*" element={<NotFound />} />
 				<Route

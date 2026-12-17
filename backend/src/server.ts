@@ -11,6 +11,7 @@ import memberRoutes from "./routes/member.routes";
 import contributionRoutes from "./routes/contribution.routes";
 import calendarRoutes from "./routes/calendar.routes";
 import { syncContributions } from "./jobs/syncContributions";
+import { runBoardContributionDebtCheck } from "./jobs/notifyBoardContributionDebt";
 import cookieParser from "cookie-parser";
 import { checkAndSendOverdueTaskEmails } from "./jobs/checkOverdueTasks";
 import { syncAttendance } from "./jobs/syncAttendance";
@@ -221,8 +222,38 @@ const runOverdueTaskCheck = () =>
 	checkAndSendOverdueTaskEmails(prisma, async ({ to, subject, html }) => {
 		await sendMail({ to, subject, html });
 	});
+cron.schedule(
+	"0 8 1 * *",
+	async () => {
+		try {
+			await runBoardContributionDebtCheck();
+		} catch (error) {
+			logger.error("[CRON] Błąd runBoardContributionDebtCheck:", error);
+		}
+	},
+	{
+		timezone: "Europe/Warsaw",
+	},
+);
 
-// Codziennie o 8:30 sprawdzenie zadań po terminie
+setTimeout(() => {
+	sendMail({
+		to: "maciej.czarnecki@silamlodych.pl",
+		subject: "[TEST] Zaległe składki (>= 30 zł) — powiadomienie dla zarządu",
+		html: `
+			<div style="font-family: Arial, sans-serif; color: #111827; line-height: 1.5;">
+				<h2>Test powiadomienia o zaległych składkach (>= 30 zł)</h2>
+				<p>To jest testowa wiadomość sprawdzająca wysyłkę maila z backendu.</p>
+				<p><strong>Przykładowy wpis:</strong> Jan Kowalski — 45.00 zł zaległości.</p>
+			</div>
+		`,
+	})
+		.then(() =>
+			logger.info("[TEST MAIL] Wysłano na maciej.czarnecki@silamlodych.pl"),
+		)
+		.catch((err) => logger.error("[TEST MAIL] Błąd:", err));
+}, 3000);
+
 cron.schedule("30 8 * * *", async () => {
 	try {
 		await runOverdueTaskCheck();
@@ -444,6 +475,332 @@ const uploadDir = path.join(__dirname, "uploads/tutorials");
 if (!fs.existsSync(uploadDir)) {
 	fs.mkdirSync(uploadDir, { recursive: true });
 }
+const isOnboardingAdmin = (role?: string) =>
+	["admin", "board", "Prezes", "Wiceprezes"].includes(role || "");
+
+const parseOnboardingArray = (raw: string | null): string[] => {
+	if (!raw) return [];
+	try {
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed.map(String) : [];
+	} catch {
+		return [];
+	}
+};
+
+// 1. Pobierz aktywne sekcje, pytania, opcje oraz zapisane odpowiedzi zalogowanego użytkownika
+app.get("/api/onboarding/form", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		if (!userId || Number.isNaN(userId)) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+
+		const sections = await prisma.onboardingSection.findMany({
+			where: { isActive: true },
+			orderBy: { orderIndex: "asc" },
+			include: {
+				questions: {
+					where: { isActive: true },
+					orderBy: { orderIndex: "asc" },
+					include: {
+						options: {
+							where: { isActive: true },
+							orderBy: { orderIndex: "asc" },
+						},
+					},
+				},
+			},
+		});
+
+		const rawAnswers = await prisma.onboardingAnswer.findMany({
+			where: { userId },
+		});
+
+		const answers = rawAnswers.map((a) => ({
+			questionId: a.questionId,
+			textValue: a.textValue,
+			numValue: a.numValue,
+			boolValue: a.boolValue,
+			jsonValues: parseOnboardingArray(a.jsonValues),
+		}));
+
+		return res.json({ sections, answers });
+	} catch (error) {
+		logger.error("Błąd pobierania formularza onboardingu:", error);
+		return res.status(500).json({ error: "Błąd pobierania formularza" });
+	}
+});
+
+// 2. Zapisz odpowiedzi użytkownika
+app.post("/api/onboarding/save", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		if (!userId || Number.isNaN(userId)) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+
+		const { answers } = req.body as {
+			answers?: Record<string, string | number | boolean | string[]>;
+		};
+
+		if (!answers || typeof answers !== "object") {
+			return res.status(400).json({ error: "Nieprawidłowy format odpowiedzi" });
+		}
+
+		const questions = await prisma.onboardingQuestion.findMany({
+			where: { isActive: true },
+		});
+
+		for (const q of questions) {
+			if (!q.isRequired) continue;
+			const val = answers[q.key];
+			const isEmpty =
+				val === undefined ||
+				val === null ||
+				(typeof val === "string" && val.trim() === "") ||
+				(Array.isArray(val) && val.length === 0);
+
+			if (isEmpty) {
+				return res.status(400).json({
+					error: `Wymagane pole nie zostało wypełnione: ${q.label}`,
+				});
+			}
+		}
+
+		await prisma.$transaction(
+			questions.map((q) => {
+				const rawVal = answers[q.key];
+				let textValue: string | null = null;
+				let numValue: number | null = null;
+				let boolValue: boolean | null = null;
+				let jsonValues: string | null = null;
+
+				if (q.type === "MULTISELECT" || q.type === "TAGS") {
+					const list = Array.isArray(rawVal)
+						? rawVal.map(String).filter(Boolean)
+						: [];
+					jsonValues = JSON.stringify(list);
+				} else if (q.type === "BOOLEAN") {
+					boolValue = Boolean(rawVal);
+				} else if (q.type === "NUMBER") {
+					const parsed = Number(rawVal);
+					numValue = Number.isNaN(parsed) ? null : parsed;
+				} else {
+					textValue =
+						rawVal === undefined || rawVal === null ? null : String(rawVal);
+				}
+
+				return prisma.onboardingAnswer.upsert({
+					where: {
+						userId_questionId: { userId, questionId: q.id },
+					},
+					create: {
+						userId,
+						questionId: q.id,
+						textValue,
+						numValue,
+						boolValue,
+						jsonValues,
+					},
+					update: {
+						textValue,
+						numValue,
+						boolValue,
+						jsonValues,
+					},
+				});
+			}),
+		);
+
+		return res.json({ success: true });
+	} catch (error) {
+		logger.error("Błąd zapisu onboardingu:", error);
+		return res.status(500).json({ error: "Błąd zapisu onboardingu" });
+	}
+});
+
+// 3. Panel graficzny / admin: pełna konfiguracja sekcji, pytań i opcji
+app.get(
+	"/api/onboarding/admin/config",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isOnboardingAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const sections = await prisma.onboardingSection.findMany({
+			orderBy: { orderIndex: "asc" },
+			include: {
+				questions: {
+					orderBy: { orderIndex: "asc" },
+					include: {
+						options: { orderBy: { orderIndex: "asc" } },
+					},
+				},
+			},
+		});
+
+		return res.json({ sections });
+	},
+);
+
+// 4. Panel graficzny / admin: dodawanie sekcji
+app.post(
+	"/api/onboarding/admin/sections",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isOnboardingAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const { key, title, description, icon, orderIndex, isActive } = req.body;
+		if (!key || !title) {
+			return res
+				.status(400)
+				.json({ error: "Klucz i nazwa sekcji są wymagane" });
+		}
+
+		const section = await prisma.onboardingSection.create({
+			data: {
+				key: String(key).trim(),
+				title: String(title).trim(),
+				description: description ? String(description) : null,
+				icon: icon ? String(icon) : null,
+				orderIndex: Number(orderIndex ?? 0),
+				isActive: isActive ?? true,
+			},
+		});
+
+		return res.status(201).json(section);
+	},
+);
+
+// 5. Panel graficzny / admin: edycja / usuwanie sekcji
+app.patch(
+	"/api/onboarding/admin/sections/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isOnboardingAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const id = Number(req.params.id);
+		const updated = await prisma.onboardingSection.update({
+			where: { id },
+			data: req.body,
+		});
+
+		return res.json(updated);
+	},
+);
+
+app.delete(
+	"/api/onboarding/admin/sections/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isOnboardingAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const id = Number(req.params.id);
+		await prisma.onboardingSection.delete({ where: { id } });
+		return res.json({ success: true });
+	},
+);
+
+// 6. Panel graficzny / admin: dodawanie pytania z opcjami
+app.post(
+	"/api/onboarding/admin/questions",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isOnboardingAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const {
+			sectionId,
+			key,
+			label,
+			placeholder,
+			helpText,
+			type,
+			isRequired,
+			maxSelect,
+			orderIndex,
+			isActive,
+			options,
+		} = req.body;
+
+		if (!sectionId || !key || !label || !type) {
+			return res
+				.status(400)
+				.json({ error: "Sekcja, klucz, etykieta i typ pytania są wymagane" });
+		}
+
+		const question = await prisma.onboardingQuestion.create({
+			data: {
+				sectionId: Number(sectionId),
+				key: String(key).trim(),
+				label: String(label).trim(),
+				placeholder: placeholder ? String(placeholder) : null,
+				helpText: helpText ? String(helpText) : null,
+				type,
+				isRequired: Boolean(isRequired),
+				maxSelect: maxSelect ? Number(maxSelect) : null,
+				orderIndex: Number(orderIndex ?? 0),
+				isActive: isActive ?? true,
+				options: Array.isArray(options)
+					? {
+							create: options.map((opt: any, idx: number) => ({
+								value: String(opt.value),
+								label: String(opt.label),
+								icon: opt.icon ? String(opt.icon) : null,
+								orderIndex: Number(opt.orderIndex ?? idx),
+								isActive: opt.isActive ?? true,
+							})),
+						}
+					: undefined,
+			},
+			include: { options: true },
+		});
+
+		return res.status(201).json(question);
+	},
+);
+
+// 7. Panel graficzny / admin: edycja / usuwanie pytania
+app.patch(
+	"/api/onboarding/admin/questions/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isOnboardingAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const id = Number(req.params.id);
+		const updated = await prisma.onboardingQuestion.update({
+			where: { id },
+			data: req.body,
+		});
+
+		return res.json(updated);
+	},
+);
+
+app.delete(
+	"/api/onboarding/admin/questions/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isOnboardingAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const id = Number(req.params.id);
+		await prisma.onboardingQuestion.delete({ where: { id } });
+		return res.json({ success: true });
+	},
+);
 
 function getEntityName(body: any): string | null {
 	if (!body) return null;

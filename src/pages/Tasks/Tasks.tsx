@@ -15,6 +15,8 @@ import {
 	Calendar,
 	Tag,
 	X,
+	Folder,
+	FolderOpen,
 	FolderKanban,
 	Send,
 	File as FileIcon,
@@ -36,12 +38,14 @@ import { TaskRatingModal } from "./TaskRatingModal";
 type TaskStatus = "todo" | "in_progress" | "review" | "done";
 type TaskPriority = "low" | "medium" | "high" | "urgent";
 type GroupByMode =
-	| "role"
-	| "status"
-	| "priority"
-	| "due"
-	| "assignee"
 	| "project"
+	| "pillar"
+	| "status"
+	| "due"
+	| "priority"
+	| "assignee"
+	| "tag"
+	| "role"
 	| "none";
 type SortByMode = "priority" | "dueDate" | "title" | "status" | "assignee";
 type SortDir = "asc" | "desc";
@@ -193,8 +197,10 @@ interface TaskModalProps {
 interface TaskGroup {
 	key: string;
 	title: string;
+	subtitle?: string;
 	items: Task[];
 	overdue: number;
+	doneCount: number;
 }
 
 declare global {
@@ -205,6 +211,7 @@ declare global {
 }
 
 const PAGE_SIZE = 40;
+const GROUP_STORAGE_KEY = "tasks_group_by";
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
 	todo: "Do zrobienia",
@@ -316,8 +323,6 @@ const getTimelineStatus = (task: Task): "early" | "on_time" | "late" => {
 	return "late";
 };
 
-/* ---------- Helpery widoku ---------- */
-
 const getInitials = (name: string): string => {
 	const parts = (name || "").trim().split(/\s+/).filter(Boolean);
 	if (parts.length === 0) return "?";
@@ -379,11 +384,18 @@ const isDueWithinWeek = (task: Task): boolean => {
 	return bucket === "today" || bucket === "week";
 };
 
-const makeGroup = (key: string, title: string, items: Task[]): TaskGroup => ({
+const makeGroup = (
+	key: string,
+	title: string,
+	items: Task[],
+	subtitle?: string,
+): TaskGroup => ({
 	key,
 	title,
+	subtitle,
 	items,
 	overdue: items.filter(isTaskOverdue).length,
+	doneCount: items.filter((t) => t.status === "done").length,
 });
 
 const buildGroups = (
@@ -431,23 +443,46 @@ const buildGroups = (
 		).filter((g) => g.items.length > 0);
 	}
 
-	if (mode === "assignee" || mode === "project") {
-		const emptyLabel = mode === "assignee" ? "Bez wykonawcy" : "Bez projektu";
+	if (mode === "assignee" || mode === "project" || mode === "pillar" || mode === "tag") {
+		const emptyLabel =
+			mode === "assignee"
+				? "Bez wykonawcy"
+				: mode === "project"
+					? "Bez projektu"
+					: mode === "pillar"
+						? "Bez filaru"
+						: "Bez tagu";
+
 		const map = new Map<string, Task[]>();
 		items.forEach((t) => {
-			const raw = mode === "assignee" ? t.assignedToName : t.projectName || "";
-			const key = raw && raw !== "Nieznany" ? raw : emptyLabel;
+			const raw =
+				mode === "assignee"
+					? t.assignedToName
+					: mode === "project"
+						? t.projectName || ""
+						: mode === "pillar"
+							? t.pillar || ""
+							: t.tags?.[0] || "";
+			const key = raw && raw !== "Nieznany" ? raw.trim() : emptyLabel;
 			const list = map.get(key);
 			if (list) list.push(t);
 			else map.set(key, [t]);
 		});
+
 		return Array.from(map.entries())
 			.sort(([a], [b]) => {
 				if (a === emptyLabel) return 1;
 				if (b === emptyLabel) return -1;
 				return a.localeCompare(b, "pl");
 			})
-			.map(([key, list]) => makeGroup(key, key, list));
+			.map(([key, list]) =>
+				makeGroup(
+					key,
+					key,
+					list,
+					mode === "tag" ? "Według głównego tagu" : undefined,
+				),
+			);
 	}
 
 	const mine = items.filter((t) => isTaskAssignedToUser(t, userId));
@@ -469,8 +504,6 @@ const buildGroups = (
 	].filter((g) => g.items.length > 0);
 };
 
-/* ---------- Archiwum ---------- */
-
 function ArchivedTasksList({
 	tasks,
 	currentUser,
@@ -490,6 +523,8 @@ function ArchivedTasksList({
 		return <div className={styles.empty}>Brak zarchiwizowanych zadań.</div>;
 	}
 
+	const doneCount = tasks.filter((t) => t.status === "done").length;
+
 	return (
 		<div className={styles.table}>
 			<div className={styles.thead}>
@@ -502,8 +537,12 @@ function ArchivedTasksList({
 			</div>
 			<section className={styles.group}>
 				<div className={`${styles.groupHead} ${styles.groupHeadOpen}`}>
+					<FolderOpen size={15} />
 					<span className={styles.groupTitle}>Zarchiwizowane</span>
 					<span className={styles.groupCount}>{tasks.length}</span>
+					<span className={styles.muted}>
+						({doneCount}/{tasks.length} ukończone)
+					</span>
 				</div>
 				{visible.map((task) => (
 					<TaskRow
@@ -1148,8 +1187,6 @@ function TaskDetailModal({
 	);
 }
 
-/* ---------- Wiersz zadania ---------- */
-
 const TaskRow = memo(function TaskRow({
 	task,
 	currentUser,
@@ -1662,12 +1699,10 @@ function TaskModal({
 	const addTag = () => {
 		const trimmed = newTag.trim();
 		if (trimmed && !formData.tags?.includes(trimmed)) {
-			setFormData((prev) => {
-				return {
-					...prev,
-					tags: [...(prev.tags || []), trimmed],
-				};
-			});
+			setFormData((prev) => ({
+				...prev,
+				tags: [...(prev.tags || []), trimmed],
+			}));
 			setNewTag("");
 		}
 	};
@@ -1678,6 +1713,7 @@ function TaskModal({
 			tags: (prev.tags || []).filter((t) => t !== tag),
 		}));
 	};
+
 	return (
 		<div className={styles.backdrop} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
@@ -2178,8 +2214,6 @@ function TaskModal({
 	);
 }
 
-/* ---------- Strona ---------- */
-
 export default function Tasks() {
 	const [tasks, setTasks] = useState<Task[]>([]);
 	const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
@@ -2188,7 +2222,14 @@ export default function Tasks() {
 	const [filterStatus, setFilterStatus] = useState<string>("all");
 	const [filterPriority, setFilterPriority] = useState<string>("all");
 	const [quickView, setQuickView] = useState<QuickView>("all");
-	const [groupBy, setGroupBy] = useState<GroupByMode>("status");
+	const [groupBy, setGroupBy] = useState<GroupByMode>(() => {
+		try {
+			const saved = localStorage.getItem(GROUP_STORAGE_KEY) as GroupByMode | null;
+			return saved || "project";
+		} catch {
+			return "project";
+		}
+	});
 	const [sortBy, setSortBy] = useState<SortByMode>("priority");
 	const [sortDir, setSortDir] = useState<SortDir>("asc");
 	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -2218,6 +2259,14 @@ export default function Tasks() {
 		name: "",
 		role: "member",
 	});
+
+	useEffect(() => {
+		try {
+			localStorage.setItem(GROUP_STORAGE_KEY, groupBy);
+		} catch {
+			// pomijamy błąd localStorage
+		}
+	}, [groupBy]);
 
 	const fetchArchivedTasks = useCallback(async () => {
 		try {
@@ -2458,7 +2507,6 @@ export default function Tasks() {
 		fetchData();
 	}, [fetchData]);
 
-	/* Zmiana filtrów/grupowania resetuje paginację, zmiana grupowania także zwinięcie */
 	useEffect(() => {
 		setLimits({});
 	}, [groupBy, searchTerm, filterStatus, filterPriority, quickView]);
@@ -2872,7 +2920,6 @@ export default function Tasks() {
 		currentUser.isLeader === true ||
 		currentUser.isPillarCoordinator === true;
 
-	/* Liczniki zakładek liczone na całym zbiorze aktywnych zadań */
 	const viewCounts = useMemo(() => {
 		let mine = 0;
 		let overdue = 0;
@@ -2900,6 +2947,7 @@ export default function Tasks() {
 				task.title.toLowerCase().includes(q) ||
 				(task.description || "").toLowerCase().includes(q) ||
 				(task.projectName || "").toLowerCase().includes(q) ||
+				(task.pillar || "").toLowerCase().includes(q) ||
 				(task.assignedToName || "").toLowerCase().includes(q) ||
 				task.tags.some((tag) => tag.toLowerCase().includes(q));
 			const matchesStatus =
@@ -3102,7 +3150,7 @@ export default function Tasks() {
 					<input
 						type="text"
 						className={styles.search__input}
-						placeholder="Szukaj po tytule, osobie, projekcie, tagu…"
+						placeholder="Szukaj po tytule, osobie, projekcie, filarze, tagu…"
 						value={searchTerm}
 						onChange={(e) => setSearchTerm(e.target.value)}
 					/>
@@ -3151,15 +3199,17 @@ export default function Tasks() {
 								className={styles.select}
 								value={groupBy}
 								onChange={(e) => setGroupBy(e.target.value as GroupByMode)}
-								aria-label="Grupowanie"
+								aria-label="Grupowanie w foldery"
 							>
-								<option value="status">Grupuj: status</option>
-								<option value="due">Grupuj: termin</option>
-								<option value="priority">Grupuj: priorytet</option>
-								<option value="assignee">Grupuj: wykonawca</option>
-								<option value="project">Grupuj: projekt</option>
-								<option value="role">Grupuj: udział</option>
-								<option value="none">Bez grupowania</option>
+								<option value="project">Folder: projekt</option>
+								<option value="pillar">Folder: filar</option>
+								<option value="status">Folder: status</option>
+								<option value="due">Folder: termin</option>
+								<option value="priority">Folder: priorytet</option>
+								<option value="assignee">Folder: wykonawca</option>
+								<option value="tag">Folder: tag</option>
+								<option value="role">Folder: udział</option>
+								<option value="none">Bez folderów</option>
 							</select>
 
 							<select
@@ -3195,7 +3245,7 @@ export default function Tasks() {
 									type="button"
 									className={styles.btnSecondary}
 									onClick={toggleAllGroups}
-									title={allCollapsed ? "Rozwiń grupy" : "Zwiń grupy"}
+									title={allCollapsed ? "Rozwiń foldery" : "Zwiń foldery"}
 								>
 									{allCollapsed ? (
 										<ChevronsUpDown size={14} />
@@ -3236,8 +3286,9 @@ export default function Tasks() {
 			</div>
 
 			{!showArchived && (
-				<p className={styles.resultInfo} style={{ margin: "0 0 10px" }}>
+				<p className={styles.resultInfo} style={{ margin: "0 0 12px" }}>
 					Wyświetlono {filteredAndSortedTasks.length} z {tasks.length}
+					{groupBy !== "none" ? ` · Folderów: ${groupedSections.length}` : ""}
 				</p>
 			)}
 
@@ -3316,10 +3367,21 @@ export default function Tasks() {
 													!isCollapsed ? styles.groupChevronOpen : ""
 												}`}
 											/>
+											{!isCollapsed ? (
+												<FolderOpen size={15} />
+											) : (
+												<Folder size={15} />
+											)}
 											<span className={styles.groupTitle}>{group.title}</span>
 											<span className={styles.groupCount}>
 												{group.items.length}
 											</span>
+											<span className={styles.muted}>
+												({group.doneCount}/{group.items.length} ukończone)
+											</span>
+											{group.subtitle && (
+												<span className={styles.muted}>{group.subtitle}</span>
+											)}
 											{group.overdue > 0 && groupBy !== "due" && (
 												<span className={styles.groupAlert}>
 													{group.overdue} po terminie

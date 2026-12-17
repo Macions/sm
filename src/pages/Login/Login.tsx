@@ -185,20 +185,20 @@ const Login: React.FC = () => {
 							<span className={styles.link}>Skontaktuj się z zespołem IT</span>
 						</p>
 
-{error && (
-    <div className={styles.errorMessage} role="alert">
-        <AlertCircle size={18} className={styles.errorIcon} />
-        <span className={styles.errorText}>{error}</span>
-        <button
-            type="button"
-            className={styles.errorClose}
-            onClick={() => setError(null)}
-            aria-label="Zamknij"
-        >
-            <X size={16} />
-        </button>
-    </div>
-)}
+						{error && (
+							<div className={styles.errorMessage} role="alert">
+								<AlertCircle size={18} className={styles.errorIcon} />
+								<span className={styles.errorText}>{error}</span>
+								<button
+									type="button"
+									className={styles.errorClose}
+									onClick={() => setError(null)}
+									aria-label="Zamknij"
+								>
+									<X size={16} />
+								</button>
+							</div>
+						)}
 
 						{showEmailForm && (
 							<form onSubmit={handleSubmit}>
