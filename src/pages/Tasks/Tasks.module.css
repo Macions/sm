@@ -34,7 +34,8 @@
 	--danger-soft: #fef2f2;
 	--warn-soft: #fffbeb;
 
-	--cols: minmax(0, 1fr) 136px 116px 196px 112px 184px;
+	--cols: minmax(0, 1fr) 128px 110px 176px 156px 104px 184px;
+
 	--sticky-top: 0px;
 	width: 100%;
 	margin: 0 auto;
@@ -1216,7 +1217,7 @@
 
 @media (max-width: 1100px) {
 	.page {
-		--cols: minmax(0, 1fr) 124px 104px 168px 100px 164px;
+		--cols: minmax(0, 1fr) 118px 98px 154px 136px 96px 164px;
 		padding: 22px 18px 64px;
 	}
 }
@@ -1365,7 +1366,6 @@
 }
 .page {
 	width: 100%;
-	max-width: 1440px;
 	margin: 0 auto;
 }
 

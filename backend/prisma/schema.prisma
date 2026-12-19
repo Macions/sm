@@ -50,57 +50,61 @@ model User {
   materials                 Material[]
   onboardingAnswers         OnboardingAnswer[]
 
-  mediaContacts          MediaContact[]
-  access                 MemberAccess[]
-  items                  MemberItem[]
-  notifications          Notification[]
-  onboarding_data        onboarding_data[]
-  projects               Project[]
-  publications           Publication[]
-  refresh_tokens         refresh_tokens[]
-  socialMediaCreator     SocialMediaCreator?
-  socialMediaMember      SocialMediaMember?
-  socialTasks            SocialTask[]
-  task                   task[]
-  taskAssignees          TaskAssignee[]
-  task_attachments       task_attachments[]
-  taskComments           TaskComment[]
-  assignedTasks          Task[]                @relation("assignedTasks")
-  createdTasks           Task[]                @relation("createdTasks")
-  team_members           TeamMember[]
-  user_notifications     user_notifications[]
-  roles                  roles?                @relation(fields: [role_id], references: [id], onUpdate: Restrict, map: "users_ibfk_1")
-  vacancies              Vacancy[]
-  vacancyApplications    VacancyApplication[]
-  userGroups             UserGroup[]
-  userGroupUsers         UserGroupUser[]
-  googleToken            GoogleToken?
-  taskAbsences           TaskAbsence[]
-  eventAbsences          EventAbsence[]
-  eventAbsencesApproved  EventAbsence[]        @relation("EventAbsenceApprover")
-  pillarRequestsCreated  PillarChangeRequest[] @relation("UserPillarRequests")
-  pillarRequestsReviewed PillarChangeRequest[] @relation("ReviewerPillarRequests")
-  boardMember            BoardMember?
-  greenScreenPhoto       GreenScreenPhoto?
-  badges                 MemberBadge[]         @relation("UserBadges")
-  badgesAwarded          MemberBadge[]         @relation("BadgeAwardedBy")
-  changeHistory          MemberChangeHistory[] @relation("UserChangeHistory")
-  changeHistoryMade      MemberChangeHistory[] @relation("ChangeHistoryAuthor")
-  verifiedSkills         VerifiedSkill[]       @relation("UserVerifiedSkills")
-  verifiedSkillsAwarded  VerifiedSkill[]       @relation("VerifiedSkillAwardedBy")
-  ideas                  Idea[]                @relation("UserIdeas") // stare pomysły projektowe
-  systemIdeas            SystemIdea[]          @relation("UserSystemIdeas") // nowe pomysły systemowe
-  papers_due_date        DateTime?             @db.Date
-  papers_submitted       Boolean               @default(false)
-  papers_submitted_at    DateTime?             @db.DateTime(0)
-  trial_end_date         DateTime?             @db.Date
-  trial_notes            String?               @db.Text
-  grantsResponsible      Grant[]               @relation("GrantResponsible")
-  grantsVerified         Grant[]               @relation("GrantVerifiedBy")
-  grantsCreated          Grant[]               @relation("GrantCreatedBy")
-  recruitmentsCreated    GrantRecruitment[]    @relation("RecruitmentCreatedBy")
-  attendanceRecords      AttendanceRecord[]    @relation("UserAttendanceRecords")
-  attendanceMeetingsMade AttendanceMeeting[]   @relation("AttendanceMeetingCreator")
+  mediaContacts                         MediaContact[]
+  access                                MemberAccess[]
+  items                                 MemberItem[]
+  notifications                         Notification[]
+  onboarding_data                       onboarding_data[]
+  projects                              Project[]
+  publications                          Publication[]
+  refresh_tokens                        refresh_tokens[]
+  socialMediaCreator                    SocialMediaCreator?
+  socialMediaMember                     SocialMediaMember?
+  socialTasks                           SocialTask[]
+  task                                  task[]
+  taskAssignees                         TaskAssignee[]
+  task_attachments                      task_attachments[]
+  taskComments                          TaskComment[]
+  assignedTasks                         Task[]                         @relation("assignedTasks")
+  createdTasks                          Task[]                         @relation("createdTasks")
+  team_members                          TeamMember[]
+  user_notifications                    user_notifications[]
+  roles                                 roles?                         @relation(fields: [role_id], references: [id], onUpdate: Restrict, map: "users_ibfk_1")
+  vacancies                             Vacancy[]
+  vacancyApplications                   VacancyApplication[]
+  userGroups                            UserGroup[]
+  userGroupUsers                        UserGroupUser[]
+  googleToken                           GoogleToken?
+  taskAbsences                          TaskAbsence[]
+  eventAbsences                         EventAbsence[]
+  eventAbsencesApproved                 EventAbsence[]                 @relation("EventAbsenceApprover")
+  pillarRequestsCreated                 PillarChangeRequest[]          @relation("UserPillarRequests")
+  pillarRequestsReviewed                PillarChangeRequest[]          @relation("ReviewerPillarRequests")
+  boardMember                           BoardMember?
+  greenScreenPhoto                      GreenScreenPhoto?
+  badges                                MemberBadge[]                  @relation("UserBadges")
+  badgesAwarded                         MemberBadge[]                  @relation("BadgeAwardedBy")
+  changeHistory                         MemberChangeHistory[]          @relation("UserChangeHistory")
+  changeHistoryMade                     MemberChangeHistory[]          @relation("ChangeHistoryAuthor")
+  verifiedSkills                        VerifiedSkill[]                @relation("UserVerifiedSkills")
+  verifiedSkillsAwarded                 VerifiedSkill[]                @relation("VerifiedSkillAwardedBy")
+  ideas                                 Idea[]                         @relation("UserIdeas") // stare pomysły projektowe
+  systemIdeas                           SystemIdea[]                   @relation("UserSystemIdeas") // nowe pomysły systemowe
+  papers_due_date                       DateTime?                      @db.Date
+  papers_submitted                      Boolean                        @default(false)
+  papers_submitted_at                   DateTime?                      @db.DateTime(0)
+  trial_end_date                        DateTime?                      @db.Date
+  trial_notes                           String?                        @db.Text
+  grantsResponsible                     Grant[]                        @relation("GrantResponsible")
+  grantsVerified                        Grant[]                        @relation("GrantVerifiedBy")
+  grantsCreated                         Grant[]                        @relation("GrantCreatedBy")
+  recruitmentsCreated                   GrantRecruitment[]             @relation("RecruitmentCreatedBy")
+  attendanceRecords                     AttendanceRecord[]             @relation("UserAttendanceRecords")
+  attendanceMeetingsMade                AttendanceMeeting[]            @relation("AttendanceMeetingCreator")
+  followUpQuestionsCreated              FollowUpQuestion[]             @relation("FollowUpQuestionCreator")
+  followUpResponses                     FollowUpQuestionResponse[]     @relation("FollowUpQuestionResponses")
+  contributionExemptionRequests         ContributionExemptionRequest[] @relation("UserContributionExemptionRequests")
+  contributionExemptionRequestsReviewed ContributionExemptionRequest[] @relation("ReviewerContributionExemptionRequests")
 
   @@index([role_id], map: "idx_users_role_id")
   @@index([status], map: "idx_users_status")
@@ -1308,4 +1312,101 @@ model NewsletterCampaign {
   @@index([status])
   @@index([created_at])
   @@map("newsletter_campaigns")
+}
+
+enum FollowUpQuestionType {
+  TEXT
+  TEXTAREA
+  NUMBER
+  BOOLEAN
+  SINGLE_CHOICE
+  MULTI_CHOICE
+}
+
+enum FollowUpAudienceType {
+  ALL
+  USER
+  TEAM
+  ROLE
+  PILLAR
+}
+
+enum FollowUpResponseStatus {
+  SNOOZED
+  ANSWERED
+}
+
+model FollowUpQuestion {
+  id             Int                  @id @default(autoincrement())
+  created_by_id  Int
+  title          String?              @db.VarChar(255)
+  body           String               @db.Text
+  answer_type    FollowUpQuestionType @default(TEXT)
+  options_json   String?              @db.LongText // np. JSON z tablicą opcji dla SINGLE_CHOICE / MULTI_CHOICE
+  audience_type  FollowUpAudienceType @default(ALL)
+  audience_value String?              @db.VarChar(255) // np. user_id, team_id/nazwa, role_id/nazwa, pillar
+  batch_key      String?              @db.VarChar(100) // opcjonalny klucz serii pytań
+  batch_order    Int                  @default(0) // kolejność w serii
+  is_required    Boolean              @default(true)
+  is_active      Boolean              @default(true)
+  snooze_minutes Int                  @default(20)
+  expires_at     DateTime?            @db.DateTime(0)
+  created_at     DateTime             @default(now()) @db.DateTime(0)
+  updated_at     DateTime             @default(now()) @updatedAt @db.DateTime(0)
+
+  created_by User                       @relation("FollowUpQuestionCreator", fields: [created_by_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  responses  FollowUpQuestionResponse[]
+
+  @@index([is_active, expires_at], map: "idx_followup_q_active_expires")
+  @@index([audience_type, audience_value], map: "idx_followup_q_audience")
+  @@index([batch_key, batch_order], map: "idx_followup_q_batch")
+  @@index([created_by_id], map: "idx_followup_q_creator")
+  @@map("followup_questions")
+}
+
+model FollowUpQuestionResponse {
+  id            Int                    @id @default(autoincrement())
+  question_id   Int
+  user_id       Int
+  status        FollowUpResponseStatus @default(SNOOZED)
+  answer_text   String?                @db.LongText // odpowiedź (lub JSON dla MULTI_CHOICE)
+  answered_at   DateTime?              @db.DateTime(0) // null dopóki nie udzielono odpowiedzi
+  snoozed_until DateTime?              @db.DateTime(0) // np. now() + 20 min przy pominięciu
+  skip_count    Int                    @default(0)
+  last_seen_at  DateTime               @default(now()) @db.DateTime(0)
+  created_at    DateTime               @default(now()) @db.DateTime(0)
+  updated_at    DateTime               @default(now()) @updatedAt @db.DateTime(0)
+
+  question FollowUpQuestion @relation(fields: [question_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user     User             @relation("FollowUpQuestionResponses", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([question_id, user_id], map: "unique_followup_question_user")
+  @@index([user_id, status, snoozed_until], map: "idx_followup_r_user_status_snooze")
+  @@index([answered_at], map: "idx_followup_r_answered_at")
+  @@map("followup_question_responses")
+}
+
+model ContributionExemptionRequest {
+  id             Int       @id @default(autoincrement())
+  user_id        Int
+  period_type    String    @default("single") @db.VarChar(16)
+  start_year     Int
+  start_month    Int
+  end_year       Int
+  end_month      Int
+  reason         String?   @db.Text
+  status         String    @default("pending") @db.VarChar(16)
+  reviewed_by    Int?
+  reviewed_at    DateTime? @db.DateTime(0)
+  review_comment String?   @db.Text
+  created_at     DateTime  @default(now()) @db.Timestamp(0)
+  updated_at     DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+
+  user     User  @relation("UserContributionExemptionRequests", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reviewer User? @relation("ReviewerContributionExemptionRequests", fields: [reviewed_by], references: [id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@index([user_id, created_at], map: "idx_exemption_user_created")
+  @@index([status, created_at], map: "idx_exemption_status_created")
+  @@index([reviewed_by], map: "idx_exemption_reviewed_by")
+  @@map("contribution_exemption_requests")
 }

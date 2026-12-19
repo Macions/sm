@@ -1,57 +1,58 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { ConfirmDialog } from "../../components/common/ConfirmDialog";
-import { useState, useMemo, useEffect } from "react";
-import { logger } from "@/utils/logger";
-
 import {
-	Briefcase,
-	Search,
-	X,
-	Filter,
-	Grid,
-	List,
-	User as UserIcon,
-	Clock,
-	CheckCircle,
-	Eye,
-	Edit,
-	Trash2,
-	Plus,
-	Send,
-	Users,
-	Calendar,
-	Mail,
-	Sparkles,
-	Video,
-	Camera,
-	Megaphone,
-	Globe,
-	Link2,
+	AlertCircle,
 	Award,
-	Target,
-	TrendingUp,
-	ChevronRight,
-	Check,
-	UserPlus,
 	BookOpen,
+	Briefcase,
+	Calendar,
+	Camera,
+	Check,
+	CheckCircle,
+	ChevronDown,
+	ChevronRight,
+	Clock,
 	Code,
+	Edit,
+	Eye,
+	FileCheck,
+	FileText,
+	FolderOpen,
+	FormInput,
+	Globe,
+	Grid,
+	Heart,
+	Lightbulb,
+	Link2,
+	List,
+	Mail,
+	Megaphone,
+	MessageCircle,
+	MessageSquare,
 	Music,
 	Palette,
-	AlertCircle,
-	Smartphone,
-	Zap,
-	Star,
-	Heart,
-	MessageCircle,
-	Share2,
-	FolderOpen,
+	Plus,
+	RefreshCw,
+	Search,
+	Send,
 	Settings,
+	Share2,
+	Smartphone,
+	Sparkles,
+	Star,
 	Tag,
-	FileText,
-	FormInput,
-	MessageSquare,
-	FileCheck,
+	Target,
+	Trash2,
+	TrendingUp,
+	User as UserIcon,
+	UserPlus,
+	Users,
+	Video,
+	X,
+	Zap,
 } from "lucide-react";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
+import { logger } from "@/utils/logger";
 import styles from "./Vacancies.module.css";
 
 type VacancyStatus = "active" | "recruiting" | "filled";
@@ -59,6 +60,7 @@ type VacancyStatus = "active" | "recruiting" | "filled";
 type User = {
 	id: string;
 	name: string;
+	email?: string;
 	role: "admin" | "board" | "coordinator" | "member";
 	teamId?: string;
 };
@@ -71,6 +73,15 @@ type FormQuestion = {
 	type: "text" | "number" | "textarea" | "select" | "checkbox";
 	required: boolean;
 	options?: string[];
+};
+
+type Attachment = {
+	id: string;
+	name: string;
+	size: number;
+	type: string;
+	url: string;
+	uploadedAt: string;
 };
 
 type Vacancy = {
@@ -93,15 +104,7 @@ type Vacancy = {
 	status: VacancyStatus;
 	applicants?: string[];
 	filledBy?: string;
-	attachments?: {
-		id: string;
-		name: string;
-		size: number;
-		type: string;
-		url: string;
-		uploadedAt: string;
-	}[];
-
+	attachments?: Attachment[];
 	recruitment: {
 		type: RecruitmentType;
 		formUrl?: string;
@@ -129,7 +132,7 @@ const STATUS_LABELS: Record<VacancyStatus, string> = {
 	filled: "Obsadzony",
 };
 
-const STATUS_COLORS: Record<VacancyStatus, string> = {
+const STATUS_CLASSES: Record<VacancyStatus, string> = {
 	active: styles.statusActive,
 	recruiting: styles.statusRecruiting,
 	filled: styles.statusFilled,
@@ -141,35 +144,44 @@ const STATUS_ICONS: Record<VacancyStatus, React.ReactNode> = {
 	filled: <Check size={14} />,
 };
 
+const APP_STATUS_LABELS: Record<Application["status"], string> = {
+	pending: "Oczekuje",
+	reviewed: "Przejrzane",
+	accepted: "Zaakceptowane",
+	rejected: "Odrzucone",
+};
+
 const ICON_MAP: Record<
 	string,
 	React.ComponentType<{ size?: number; className?: string }>
 > = {
-	Briefcase: Briefcase,
-	Target: Target,
-	Video: Video,
-	Smartphone: Smartphone,
-	Camera: Camera,
-	Palette: Palette,
-	Megaphone: Megaphone,
-	MessageCircle: MessageCircle,
-	Sparkles: Sparkles,
-	Award: Award,
-	Share2: Share2,
-	Globe: Globe,
-	Zap: Zap,
-	Star: Star,
-	Heart: Heart,
-	TrendingUp: TrendingUp,
-	Code: Code,
-	Music: Music,
-	BookOpen: BookOpen,
-	Users: Users,
-	UserPlus: UserPlus,
-	FolderOpen: FolderOpen,
-	Settings: Settings,
-	Tag: Tag,
+	Briefcase,
+	Target,
+	Video,
+	Smartphone,
+	Camera,
+	Palette,
+	Megaphone,
+	MessageCircle,
+	Sparkles,
+	Award,
+	Share2,
+	Globe,
+	Zap,
+	Star,
+	Heart,
+	TrendingUp,
+	Code,
+	Music,
+	BookOpen,
+	Users,
+	UserPlus,
+	FolderOpen,
+	Settings,
+	Tag,
+	Lightbulb,
 };
+
 const ICON_LABELS: Record<string, string> = {
 	Briefcase: "Teczka",
 	Target: "Cel",
@@ -195,1436 +207,17 @@ const ICON_LABELS: Record<string, string> = {
 	FolderOpen: "Otwarty folder",
 	Settings: "Ustawienia",
 	Tag: "Tag",
+	Lightbulb: "Pomysł",
 };
 
-interface VacancyCardProps {
-	vacancy: Vacancy;
-	currentUser: User;
-	onView: (vacancy: Vacancy) => void;
-	onEdit?: (vacancy: Vacancy) => void;
-	onDelete?: (vacancy: Vacancy) => void;
-	onApply: (vacancy: Vacancy) => void;
-	viewMode: "grid" | "list";
-	hasApplied?: boolean;
-}
-
-function VacancyCard({
-	vacancy,
-	currentUser,
-	onView,
-	onEdit,
-	onDelete,
-	onApply,
-	viewMode,
-	hasApplied = false,
-}: VacancyCardProps) {
-	const IconComponent = ICON_MAP[vacancy.icon] || Briefcase;
-	const canManage =
-		currentUser.role === "admin" || currentUser.role === "board";
-
-	const isFilled = vacancy.status === "filled";
-
-	const formatDate = (date: string) => {
-		return new Date(date).toLocaleDateString("pl-PL", {
-			year: "numeric",
-			month: "short",
-			day: "numeric",
-		});
-	};
-
-	if (viewMode === "list") {
-		return (
-			<div className={`${styles.vacancyCard} ${styles.vacancyCardList}`}>
-				<div className={styles.vacancyCard__iconWrapper}>
-					<IconComponent size={32} className={styles.vacancyCard__icon} />
-				</div>
-				<div className={styles.vacancyCard__info}>
-					<div className={styles.vacancyCard__header}>
-						<h3 className={styles.vacancyCard__title}>{vacancy.title}</h3>
-						<span
-							className={`${styles.vacancyCard__status} ${STATUS_COLORS[vacancy.status]}`}
-						>
-							{STATUS_ICONS[vacancy.status]}
-							{STATUS_LABELS[vacancy.status]}
-						</span>
-					</div>
-					<p className={styles.vacancyCard__description}>
-						{vacancy.description}
-					</p>
-					<div className={styles.vacancyCard__meta}>
-						<span className={styles.vacancyCard__team}>
-							<Users size={14} />
-							{vacancy.team}
-						</span>
-						{vacancy.pillar && (
-							<span className={styles.vacancyCard__pillar}>
-								<Tag size={14} />
-								{vacancy.pillar}
-							</span>
-						)}
-						<span className={styles.vacancyCard__date}>
-							<Calendar size={14} />
-							Dodano: {formatDate(vacancy.createdAt)}
-						</span>
-						<span className={styles.vacancyCard__applicants}>
-							<UserPlus size={14} />
-							{vacancy.applicants?.length || 0} zgłoszeń
-						</span>
-					</div>
-
-					{vacancy.recruitment && (
-						<div className={styles.vacancyCard__recruitment}>
-							{vacancy.recruitment.deadline && (
-								<span className={styles.vacancyCard__deadline}>
-									<Clock size={14} />
-									Zgłoszenia do:{" "}
-									{new Date(vacancy.recruitment.deadline).toLocaleString(
-										"pl-PL",
-									)}
-								</span>
-							)}
-							<span
-								className={`${styles.vacancyCard__recruitmentType} ${styles[`vacancyCard__recruitmentType--${vacancy.recruitment.type}`]}`}
-							>
-								{vacancy.recruitment.type === "form" && (
-									<>
-										<FormInput size={14} />
-										Formularz
-									</>
-								)}
-								{vacancy.recruitment.type === "messenger" && (
-									<>
-										<MessageSquare size={14} />
-										Messenger
-									</>
-								)}
-								{vacancy.recruitment.type === "internal" && (
-									<>
-										<FileCheck size={14} />
-										Formularz
-									</>
-								)}
-							</span>
-						</div>
-					)}
-				</div>
-				<div className={styles.vacancyCard__actions}>
-					<button
-						className={styles.vacancyCard__actionBtn}
-						onClick={() => onView(vacancy)}
-						title="Szczegóły"
-					>
-						<Eye size={16} />
-					</button>
-					{canManage && (
-						<>
-							<button
-								className={styles.vacancyCard__actionBtn}
-								onClick={() => onEdit?.(vacancy)}
-								title="Edytuj"
-							>
-								<Edit size={16} />
-							</button>
-							<button
-								className={`${styles.vacancyCard__actionBtn} ${styles.vacancyCard__actionBtnDanger}`}
-								onClick={() => onDelete?.(vacancy)}
-								title="Usuń"
-							>
-								<Trash2 size={16} />
-							</button>
-						</>
-					)}
-
-					{!isFilled && !hasApplied && vacancy.status !== "recruiting" && (
-						<button
-							className={styles.vacancyCard__applyBtn}
-							onClick={() => onApply(vacancy)}
-							disabled={isFilled}
-						>
-							<Send size={14} />
-							Zgłoś się
-						</button>
-					)}
-					{hasApplied && (
-						<span className={styles.vacancyCard__appliedBadge}>
-							<Check size={14} />
-							Zgłoszono
-						</span>
-					)}
-				</div>
-			</div>
-		);
-	}
-
-	return (
-		<div
-			className={`${styles.vacancyCard} ${isFilled ? styles.vacancyCardFilled : ""}`}
-		>
-			<div className={styles.vacancyCard__iconWrapper}>
-				<IconComponent size={40} className={styles.vacancyCard__icon} />
-			</div>
-			<div className={styles.vacancyCard__content}>
-				<div className={styles.vacancyCard__header}>
-					<h3 className={styles.vacancyCard__title}>{vacancy.title}</h3>
-					<span
-						className={`${styles.vacancyCard__status} ${STATUS_COLORS[vacancy.status]}`}
-					>
-						{STATUS_ICONS[vacancy.status]}
-						{STATUS_LABELS[vacancy.status]}
-					</span>
-				</div>
-				<p className={styles.vacancyCard__description}>{vacancy.description}</p>
-				<div className={styles.vacancyCard__meta}>
-					<span className={styles.vacancyCard__team}>
-						<Users size={14} />
-						{vacancy.team}
-					</span>
-					{vacancy.pillar && (
-						<span className={styles.vacancyCard__pillar}>
-							<Tag size={14} />
-							{vacancy.pillar}
-						</span>
-					)}
-					<span className={styles.vacancyCard__applicants}>
-						<UserPlus size={14} />
-						{vacancy.applicants?.length || 0} zgłoszeń
-					</span>
-				</div>
-
-				{vacancy.recruitment && (
-					<div className={styles.vacancyCard__recruitment}>
-						{vacancy.recruitment.deadline && (
-							<span className={styles.vacancyCard__deadline}>
-								<Clock size={14} />
-								Zgłoszenia do:{" "}
-								{new Date(vacancy.recruitment.deadline).toLocaleString("pl-PL")}
-							</span>
-						)}
-						<span
-							className={`${styles.vacancyCard__recruitmentType} ${styles[`vacancyCard__recruitmentType--${vacancy.recruitment.type}`]}`}
-						>
-							{vacancy.recruitment.type === "form" && (
-								<>
-									<FormInput size={14} />
-									Formularz
-								</>
-							)}
-							{vacancy.recruitment.type === "messenger" && (
-								<>
-									<MessageSquare size={14} />
-									Messenger
-								</>
-							)}
-							{vacancy.recruitment.type === "internal" && (
-								<>
-									<FileCheck size={14} />
-									Formularz
-								</>
-							)}
-						</span>
-					</div>
-				)}
-				<div className={styles.vacancyCard__footer}>
-					<span className={styles.vacancyCard__date}>
-						<Calendar size={14} />
-						{formatDate(vacancy.createdAt)}
-					</span>
-					<div className={styles.vacancyCard__actions}>
-						<button
-							className={styles.vacancyCard__actionBtn}
-							onClick={() => onView(vacancy)}
-							title="Szczegóły"
-						>
-							<Eye size={16} />
-						</button>
-						{canManage && (
-							<>
-								<button
-									className={styles.vacancyCard__actionBtn}
-									onClick={() => onEdit?.(vacancy)}
-									title="Edytuj"
-								>
-									<Edit size={16} />
-								</button>
-								<button
-									className={`${styles.vacancyCard__actionBtn} ${styles.vacancyCard__actionBtnDanger}`}
-									onClick={() => onDelete?.(vacancy)}
-									title="Usuń"
-								>
-									<Trash2 size={16} />
-								</button>
-							</>
-						)}
-
-						{!isFilled && !hasApplied && vacancy.status !== "recruiting" && (
-							<button
-								className={styles.vacancyCard__applyBtn}
-								onClick={() => onApply(vacancy)}
-								disabled={isFilled}
-							>
-								<Send size={14} />
-								Zgłoś się
-							</button>
-						)}
-						{hasApplied && (
-							<span className={styles.vacancyCard__appliedBadge}>
-								<Check size={14} />
-								Zgłoszono
-							</span>
-						)}
-					</div>
-				</div>
-			</div>
-		</div>
-	);
-}
-
-interface ApplyModalProps {
-	isOpen: boolean;
-	vacancy: Vacancy | null;
-	currentUser: User;
-	onClose: () => void;
-	onSubmit: (
-		vacancy: Vacancy,
-		answers: Record<string, string>,
-		message: string,
-	) => void;
-}
-
-function ApplyModal({ isOpen, vacancy, onClose, onSubmit }: ApplyModalProps) {
-	const [answers, setAnswers] = useState<Record<string, string>>({});
-	const [message, setMessage] = useState("");
-	const [errors, setErrors] = useState<Record<string, string>>({});
-
-	if (!isOpen || !vacancy) return null;
-
-	const isInternal = vacancy.recruitment?.type === "internal";
-	const questions = vacancy.recruitment?.questions || [];
-	if (vacancy.status === "recruiting") {
-		onClose();
-		return null;
-	}
-	const validateForm = () => {
-		const newErrors: Record<string, string> = {};
-
-		if (isInternal) {
-			questions.forEach((q) => {
-				if (q.required && !answers[q.id]?.trim()) {
-					newErrors[q.id] = "To pytanie jest wymagane";
-				}
-			});
-		}
-
-		setErrors(newErrors);
-		return Object.keys(newErrors).length === 0;
-	};
-	const isDeadlinePassed = vacancy.recruitment?.deadline
-		? new Date(vacancy.recruitment.deadline) < new Date()
-		: false;
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-
-		if (!validateForm()) {
-			const firstError = document.querySelector(".apply-error");
-			if (firstError) {
-				firstError.scrollIntoView({ behavior: "smooth", block: "center" });
-			}
-			return;
-		}
-
-		onSubmit(vacancy, answers, message);
-		onClose();
-	};
-
-	if (!isOpen || !vacancy) return null;
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div
-				className={`${styles.modal} ${styles.modalForm}`}
-				onClick={(e) => e.stopPropagation()}
-			>
-				<div className={styles.modal__header}>
-					<div className={styles.modal__headerLeft}>
-						<Briefcase size={24} className={styles.modal__icon} />
-						<h2 className={styles.modal__title}>
-							Zgłoszenie na stanowisko: {vacancy.title}
-						</h2>
-					</div>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				{isDeadlinePassed && (
-					<div className={styles.modal__warning}>
-						<AlertCircle size={20} />
-						<span>Termin zgłoszeń już minął!</span>
-					</div>
-				)}
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__body}>
-						<div className={styles.modal__section}>
-							<div className={styles.modal__infoGrid}>
-								<div className={styles.modal__infoItem}>
-									<Clock size={16} />
-									<span>
-										Zgłoszenia do:{" "}
-										<strong>
-											{new Date(vacancy.recruitment.deadline).toLocaleString(
-												"pl-PL",
-											)}
-										</strong>
-									</span>
-								</div>
-								<div className={styles.modal__infoItem}>
-									<Briefcase size={16} />
-									<span>
-										Typ rekrutacji:{" "}
-										<strong>
-											{vacancy.recruitment.type === "form" &&
-												"Formularz zewnętrzny"}
-											{vacancy.recruitment.type === "messenger" &&
-												"Wiadomość na Messengerze"}
-											{vacancy.recruitment.type === "internal" &&
-												"Formularz na stronie"}
-										</strong>
-									</span>
-								</div>
-							</div>
-						</div>
-
-						{vacancy.recruitment.type === "form" &&
-							vacancy.recruitment.formUrl && (
-								<div className={styles.modal__section}>
-									<div className={styles.applyInfoBox}>
-										<p>
-											Rekrutacja odbywa się przez zewnętrzny formularz. Kliknij
-											poniższy link, aby przejść do formularza.
-										</p>
-										<a
-											href={vacancy.recruitment.formUrl}
-											target="_blank"
-											rel="noopener noreferrer"
-											className={styles.applyExternalLink}
-										>
-											<Link2 size={16} />
-											Przejdź do formularza
-										</a>
-										<button
-											type="button"
-											className={styles.modal__btnCancel}
-											onClick={onClose}
-											style={{ marginTop: "12px" }}
-										>
-											Zamknij
-										</button>
-									</div>
-								</div>
-							)}
-
-						{vacancy.recruitment.type === "messenger" &&
-							vacancy.recruitment.messengerContact && (
-								<div className={styles.modal__section}>
-									<div className={styles.applyInfoBox}>
-										<p>
-											Rekrutacja odbywa się przez Messenger. Skontaktuj się z
-											osobą odpowiedzialną:
-										</p>
-										<div className={styles.applyContactInfo}>
-											<UserIcon size={20} />
-											<strong>{vacancy.recruitment.messengerContact}</strong>
-										</div>
-										<button
-											type="button"
-											className={styles.modal__btnCancel}
-											onClick={onClose}
-											style={{ marginTop: "12px" }}
-										>
-											Zamknij
-										</button>
-									</div>
-								</div>
-							)}
-
-						{vacancy.recruitment.type === "internal" && (
-							<>
-								{questions.length > 0 && (
-									<div className={styles.modal__section}>
-										<h3 className={styles.modal__sectionTitle}>
-											Pytania do kandydata
-										</h3>
-										{questions.map((q) => (
-											<div key={q.id} className={styles.applyQuestion}>
-												<label className={styles.modal__label}>
-													{q.question}
-													{q.required && (
-														<span className={styles.requiredStar}>*</span>
-													)}
-												</label>
-
-												{q.type === "text" && (
-													<input
-														type="text"
-														className={`${styles.modal__input} ${errors[q.id] ? styles.modal__inputError : ""}`}
-														value={answers[q.id] || ""}
-														onChange={(e) => {
-															setAnswers({
-																...answers,
-																[q.id]: e.target.value,
-															});
-															if (errors[q.id])
-																setErrors({ ...errors, [q.id]: "" });
-														}}
-														placeholder="Twoja odpowiedź..."
-													/>
-												)}
-
-												{q.type === "number" && (
-													<input
-														type="number"
-														className={`${styles.modal__input} ${errors[q.id] ? styles.modal__inputError : ""}`}
-														value={answers[q.id] || ""}
-														onChange={(e) => {
-															setAnswers({
-																...answers,
-																[q.id]: e.target.value,
-															});
-															if (errors[q.id])
-																setErrors({ ...errors, [q.id]: "" });
-														}}
-														placeholder="Twoja odpowiedź..."
-													/>
-												)}
-
-												{q.type === "textarea" && (
-													<textarea
-														className={`${styles.modal__input} ${styles.modal__textarea} ${errors[q.id] ? styles.modal__inputError : ""}`}
-														value={answers[q.id] || ""}
-														onChange={(e) => {
-															setAnswers({
-																...answers,
-																[q.id]: e.target.value,
-															});
-															if (errors[q.id])
-																setErrors({ ...errors, [q.id]: "" });
-														}}
-														rows={3}
-														placeholder="Twoja odpowiedź..."
-													/>
-												)}
-
-												{q.type === "select" && q.options && (
-													<select
-														className={`${styles.modal__select} ${errors[q.id] ? styles.modal__inputError : ""}`}
-														value={answers[q.id] || ""}
-														onChange={(e) => {
-															setAnswers({
-																...answers,
-																[q.id]: e.target.value,
-															});
-															if (errors[q.id])
-																setErrors({ ...errors, [q.id]: "" });
-														}}
-													>
-														<option value="">Wybierz...</option>
-														{q.options.map((opt) => (
-															<option key={opt} value={opt}>
-																{opt}
-															</option>
-														))}
-													</select>
-												)}
-
-												{q.type === "checkbox" && (
-													<div className={styles.applyCheckbox}>
-														<input
-															type="checkbox"
-															checked={answers[q.id] === "true"}
-															onChange={(e) => {
-																setAnswers({
-																	...answers,
-																	[q.id]: e.target.checked ? "true" : "false",
-																});
-																if (errors[q.id])
-																	setErrors({ ...errors, [q.id]: "" });
-															}}
-															id={`checkbox-${q.id}`}
-														/>
-														<label htmlFor={`checkbox-${q.id}`}>
-															Tak, zgadzam się
-														</label>
-													</div>
-												)}
-
-												{errors[q.id] && (
-													<span
-														className={`${styles.modal__error} apply-error`}
-													>
-														{errors[q.id]}
-													</span>
-												)}
-											</div>
-										))}
-									</div>
-								)}
-
-								<div className={styles.modal__section}>
-									<h3 className={styles.modal__sectionTitle}>Wiadomość</h3>
-									<div className={styles.modal__field}>
-										<label className={styles.modal__label}>
-											Dodatkowa wiadomość (opcjonalnie)
-										</label>
-										<textarea
-											className={styles.modal__input}
-											value={message}
-											onChange={(e) => setMessage(e.target.value)}
-											rows={3}
-											placeholder="Napisz coś o sobie, dlaczego chcesz dołączyć... (opcjonalnie)"
-										/>
-									</div>
-								</div>
-							</>
-						)}
-					</div>
-
-					{vacancy.recruitment.type === "internal" && (
-						<div className={styles.modal__actions}>
-							<div className={styles.modal__actionsRight}>
-								<button
-									type="button"
-									className={styles.modal__btnCancel}
-									onClick={onClose}
-								>
-									Anuluj
-								</button>
-								<button type="submit" className={styles.modal__btnSave}>
-									<Send size={16} />
-									Wyślij zgłoszenie
-								</button>
-							</div>
-						</div>
-					)}
-				</form>
-			</div>
-		</div>
-	);
-}
-
-interface VacancyDetailModalProps {
-	isOpen: boolean;
-	vacancy: Vacancy | null;
-	currentUser: User;
-	onClose: () => void;
-	onApply: (vacancy: Vacancy) => void;
-	onOpenApply?: (vacancy: Vacancy) => void;
-	hasApplied?: boolean;
-	applications?: Application[];
-}
-
-function VacancyDetailModal({
-	isOpen,
-	vacancy,
-	currentUser,
-	onClose,
-	onOpenApply,
-	hasApplied = false,
-	applications = [],
-}: VacancyDetailModalProps) {
-	if (!isOpen || !vacancy) return null;
-
-	const responsibilities = Array.isArray(vacancy.responsibilities)
-		? vacancy.responsibilities
-		: [];
-	const requirements = Array.isArray(vacancy.requirements)
-		? vacancy.requirements
-		: [];
-	const niceToHave = Array.isArray(vacancy.niceToHave)
-		? vacancy.niceToHave
-		: [];
-	const IconComponent = ICON_MAP[vacancy.icon] || Briefcase;
-	const isFilled = vacancy.status === "filled";
-	const canManage =
-		currentUser.role === "admin" || currentUser.role === "board";
-
-	const formatDate = (date: string) => {
-		return new Date(date).toLocaleDateString("pl-PL", {
-			year: "numeric",
-			month: "long",
-			day: "numeric",
-		});
-	};
-	const formatFileSize = (bytes: number): string => {
-		if (bytes < 1024) return bytes + " B";
-		if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-		return (bytes / (1024 * 1024)).toFixed(1) + " MB";
-	};
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<div className={styles.modal__headerLeft}>
-						<IconComponent size={32} className={styles.modal__icon} />
-						<h2 className={styles.modal__title}>{vacancy.title}</h2>
-					</div>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-
-				<div className={styles.modal__body}>
-					<div className={styles.modal__statusRow}>
-						<span
-							className={`${styles.modal__status} ${STATUS_COLORS[vacancy.status]}`}
-						>
-							{STATUS_ICONS[vacancy.status]}
-							{STATUS_LABELS[vacancy.status]}
-						</span>
-						<span className={styles.modal__date}>
-							<Calendar size={14} />
-							Dodano: {formatDate(vacancy.createdAt)}
-						</span>
-					</div>
-					<div className={styles.modal__section}>
-						<h3 className={styles.modal__sectionTitle}>Opis stanowiska</h3>
-						<p className={styles.modal__description}>{vacancy.description}</p>
-					</div>
-					<div className={styles.modal__section}>
-						<h3 className={styles.modal__sectionTitle}>Zakres obowiązków</h3>
-						<ul className={styles.modal__list}>
-							{responsibilities.length > 0 ? (
-								responsibilities.map((item, index) => (
-									<li key={index} className={styles.modal__listItem}>
-										<ChevronRight size={16} />
-										{item}
-									</li>
-								))
-							) : (
-								<li className={styles.modal__listItem}>Brak obowiązków</li>
-							)}
-						</ul>
-					</div>
-					<div className={styles.modal__section}>
-						<h3 className={styles.modal__sectionTitle}>Wymagania</h3>
-						<ul className={styles.modal__list}>
-							{requirements.length > 0 ? (
-								requirements.map((item, index) => (
-									<li key={index} className={styles.modal__listItem}>
-										<Check size={16} />
-										{item}
-									</li>
-								))
-							) : (
-								<li className={styles.modal__listItem}>Brak wymagań</li>
-							)}
-						</ul>
-					</div>
-					{niceToHave.length > 0 && (
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>Mile widziane</h3>
-							<ul className={styles.modal__list}>
-								{niceToHave.map((item, index) => (
-									<li key={index} className={styles.modal__listItem}>
-										<Star size={16} />
-										{item}
-									</li>
-								))}
-							</ul>
-						</div>
-					)}
-					<div className={styles.modal__section}>
-						<h3 className={styles.modal__sectionTitle}>
-							Informacje organizacyjne
-						</h3>
-						<div className={styles.modal__infoGrid}>
-							<div className={styles.modal__infoItem}>
-								<Users size={16} />
-								<span>
-									Zespół: <strong>{vacancy.team}</strong>
-								</span>
-							</div>
-							{vacancy.pillar && (
-								<div className={styles.modal__infoItem}>
-									<Tag size={16} />
-									<span>
-										Filar: <strong>{vacancy.pillar}</strong>
-									</span>
-								</div>
-							)}
-							<div className={styles.modal__infoItem}>
-								<UserIcon size={16} />{" "}
-								<span>
-									Kontakt: <strong>{vacancy.contactPerson.name}</strong>
-								</span>
-							</div>
-							<div className={styles.modal__infoItem}>
-								<Mail size={16} />
-								<span>
-									Email: <strong>{vacancy.contactPerson.email}</strong>
-								</span>
-							</div>
-						</div>
-					</div>
-
-					{vacancy.recruitment && (
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>Rekrutacja</h3>
-							<div className={styles.modal__infoGrid}>
-								<div className={styles.modal__infoItem}>
-									<Clock size={16} />
-									<span>
-										Termin zgłoszeń:{" "}
-										<strong>
-											{new Date(vacancy.recruitment.deadline).toLocaleString(
-												"pl-PL",
-											)}
-										</strong>
-									</span>
-								</div>
-								<div className={styles.modal__infoItem}>
-									<Briefcase size={16} />
-									<span>
-										Typ:{" "}
-										<strong>
-											{vacancy.recruitment.type === "form" &&
-												"Formularz zewnętrzny"}
-											{vacancy.recruitment.type === "messenger" &&
-												"Wiadomość na Messengerze"}
-											{vacancy.recruitment.type === "internal" &&
-												"Formularz na stronie"}
-										</strong>
-									</span>
-								</div>
-							</div>
-
-							{vacancy.recruitment.type === "form" &&
-								vacancy.recruitment.formUrl && (
-									<div
-										className={styles.modal__infoItem}
-										style={{ marginTop: "8px" }}
-									>
-										<Link2 size={16} />
-										<span>
-											Link:{" "}
-											<a
-												href={vacancy.recruitment.formUrl}
-												target="_blank"
-												rel="noopener noreferrer"
-											>
-												{vacancy.recruitment.formUrl}
-											</a>
-										</span>
-									</div>
-								)}
-
-							{vacancy.recruitment.type === "messenger" &&
-								vacancy.recruitment.messengerContact && (
-									<div
-										className={styles.modal__infoItem}
-										style={{ marginTop: "8px" }}
-									>
-										<UserIcon size={16} />
-										<span>
-											Kontakt na Messengerze:{" "}
-											<strong>{vacancy.recruitment.messengerContact}</strong>
-										</span>
-									</div>
-								)}
-
-							{vacancy.recruitment.type === "internal" &&
-								vacancy.recruitment.questions &&
-								vacancy.recruitment.questions.length > 0 && (
-									<div style={{ marginTop: "12px" }}>
-										<h4
-											className={styles.modal__sectionTitle}
-											style={{ fontSize: "14px" }}
-										>
-											Pytania do kandydatów
-										</h4>
-										<ul className={styles.modal__list}>
-											{vacancy.recruitment.questions.map((q) => (
-												<li
-													key={q.id}
-													className={`${styles.modal__listItem} ${styles.q}`}
-												>
-													<ChevronRight size={16} />
-													{q.question}
-													{q.required && (
-														<span style={{ color: "#ef4444" }}>*</span>
-													)}
-													<span
-														style={{
-															fontSize: "12px",
-															color: "#94a3b8",
-															marginLeft: "8px",
-														}}
-													>
-														({q.type === "text" && "Tekst"}
-														{q.type === "number" && "Liczba"}
-														{q.type === "textarea" && "Dłuższy tekst"}
-														{q.type === "select" && "Wybór"}
-														{q.type === "checkbox" && "Checkbox"})
-													</span>
-												</li>
-											))}
-										</ul>
-									</div>
-								)}
-						</div>
-					)}
-
-					{vacancy.attachments && vacancy.attachments.length > 0 && (
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>
-								Załączniki ({vacancy.attachments.length})
-							</h3>
-							<div className={styles.modal__attachments}>
-								{vacancy.attachments.map((file) => (
-									<a
-										key={file.id}
-										href={file.url}
-										target="_blank"
-										rel="noopener noreferrer"
-										className={styles.modal__attachment}
-									>
-										<FileText size={18} />
-										<span className={styles.modal__attachmentName}>
-											{file.name}
-										</span>
-										<span className={styles.modal__attachmentSize}>
-											{formatFileSize(file.size)}
-										</span>
-										<span className={styles.modal__attachmentDate}>
-											{formatDate(file.uploadedAt)}
-										</span>
-									</a>
-								))}
-							</div>
-						</div>
-					)}
-					{vacancy.filledBy && (
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>
-								Stanowisko obsadzone
-							</h3>
-							<div className={styles.modal__filledInfo}>
-								<CheckCircle size={20} />
-								<span>Stanowisko zostało już obsadzone.</span>
-							</div>
-						</div>
-					)}
-					{vacancy.applicants && vacancy.applicants.length > 0 && canManage && (
-						<div className={styles.applicationsSection}>
-							<div className={styles.applicationsHeader}>
-								<h3 className={styles.applicationsTitle}>
-									<Users size={18} />
-									Zgłoszenia
-									<span className={styles.applicationsBadge}>
-										{vacancy.applicants.length}
-									</span>
-								</h3>
-							</div>
-
-							<div className={styles.applicationsList}>
-								{(applications || [])
-									.filter((app) => app.vacancyId === vacancy.id)
-									.map((app) => (
-										<div key={app.id} className={styles.applicationCard}>
-											<div className={styles.applicationRow}>
-												<div className={styles.applicationUser}>
-													<div className={styles.applicationAvatar}>
-														{app.userName.charAt(0).toUpperCase()}
-													</div>
-													<div className={styles.applicationUserInfo}>
-														<div className={styles.applicationUserName}>
-															{app.userName}
-														</div>
-														<div className={styles.applicationUserEmail}>
-															<Mail size={12} />
-															{app.userEmail}
-														</div>
-													</div>
-												</div>
-
-												<div className={styles.applicationMeta}>
-													<span
-														className={`${styles.applicationStatus} ${styles[`status${app.status.charAt(0).toUpperCase() + app.status.slice(1)}`]}`}
-													>
-														{app.status === "pending" && "Oczekuje"}
-														{app.status === "reviewed" && "Przejrzane"}
-														{app.status === "accepted" && "Zaakceptowane"}
-														{app.status === "rejected" && "Odrzucone"}
-													</span>
-													<span className={styles.applicationDate}>
-														<Clock size={12} />
-														{new Date(app.appliedAt).toLocaleDateString(
-															"pl-PL",
-														)}
-													</span>
-													<button
-														className={styles.applicationToggle}
-														onClick={() => {
-															const details = document.getElementById(
-																`app-details-${app.id}`,
-															);
-															if (details) {
-																const isOpen =
-																	details.style.display === "block";
-																details.style.display = isOpen
-																	? "none"
-																	: "block";
-															}
-														}}
-													>
-														<ChevronRight size={16} />
-														Szczegóły
-													</button>
-												</div>
-											</div>
-
-											<div
-												id={`app-details-${app.id}`}
-												className={styles.applicationDetails}
-												style={{ display: "none" }}
-											>
-												{app.message && (
-													<div className={styles.applicationMessage}>
-														<div className={styles.applicationMessageLabel}>
-															Wiadomość od kandydata
-														</div>
-														<p>{app.message}</p>
-													</div>
-												)}
-
-												{app.answers && Object.keys(app.answers).length > 0 && (
-													<div className={styles.applicationAnswers}>
-														<div className={styles.applicationAnswersLabel}>
-															Odpowiedzi na pytania
-														</div>
-														<div className={styles.applicationAnswersGrid}>
-															{vacancy.recruitment?.questions?.map((q) => {
-																const answer = app.answers?.[q.id];
-																if (!answer) return null;
-																return (
-																	<div
-																		key={q.id}
-																		className={styles.applicationAnswerItem}
-																	>
-																		<div
-																			className={
-																				styles.applicationAnswerQuestion
-																			}
-																		>
-																			{q.question}
-																			{q.required && (
-																				<span className={styles.requiredStar}>
-																					*
-																				</span>
-																			)}
-																		</div>
-																		<div
-																			className={styles.applicationAnswerValue}
-																		>
-																			{q.type === "checkbox"
-																				? answer === "true"
-																					? "Tak"
-																					: "Nie"
-																				: answer}
-																		</div>
-																	</div>
-																);
-															})}
-														</div>
-													</div>
-												)}
-
-												<div className={styles.applicationActions}>
-													<button className={styles.applicationActionAccept}>
-														<Check size={14} />
-														Zaakceptuj
-													</button>
-													<button className={styles.applicationActionReject}>
-														<X size={14} />
-														Odrzuć
-													</button>
-												</div>
-											</div>
-										</div>
-									))}
-							</div>
-						</div>
-					)}
-				</div>
-
-				<div className={styles.modal__footer}>
-					<button className={styles.modal__btnCancel} onClick={onClose}>
-						Zamknij
-					</button>
-					{!isFilled && !hasApplied && vacancy.status !== "recruiting" && (
-						<button
-							className={styles.modal__btnApply}
-							onClick={() => {
-								onClose();
-								if (onOpenApply) {
-									onOpenApply(vacancy);
-								}
-							}}
-						>
-							<Send size={16} />
-							Zgłoś swoją kandydaturę
-						</button>
-					)}
-					{hasApplied && (
-						<span className={styles.modal__appliedBadge}>
-							<Check size={16} />
-							Już zgłoszono
-						</span>
-					)}
-				</div>
-			</div>
-		</div>
-	);
-}
-
-interface VacancyFormModalProps {
-	isOpen: boolean;
-	vacancy: Vacancy | null;
-	currentUser: User;
-	teams: string[];
-	onClose: () => void;
-	onSave: (vacancy: Vacancy) => void;
-	onDelete?: (vacancy: Vacancy) => void;
-	members: { id: string; name: string; email: string }[];
-}
-function VacancyFormModal({
-	isOpen,
-	vacancy,
-	currentUser,
-	teams,
-	onClose,
-	onSave,
-	onDelete,
-	members = [],
-}: VacancyFormModalProps) {
-	const formatDateForInput = (dateString: string) => {
-		if (!dateString) return "";
-		try {
-			const date = new Date(dateString);
-			if (isNaN(date.getTime())) return "";
-
-			return date.toISOString().slice(0, 16);
-		} catch {
-			return "";
-		}
-	};
-
-	const [formData, setFormData] = useState<Partial<Vacancy>>({
-		title: "",
-		icon: "Briefcase",
-		description: "",
-		responsibilities: [],
-		requirements: [],
-		niceToHave: [],
-		team: "",
-		teamId: "",
-		pillar: "",
-		contactPerson: {
-			name: currentUser.name || "",
-			email: "",
-			phone: "",
-		},
-		status: "active",
-		recruitment: {
-			type: "internal",
-			deadline: "",
-			questions: [],
-		},
-	});
-	const generateEmail = (name: string): string => {
-		if (!name.trim()) return "";
-
-		const parts = name.trim().split(/\s+/);
-		if (parts.length < 2) return "";
-
-		const firstNameParts = parts.slice(0, -1);
-		const lastName = parts[parts.length - 1];
-
-		const firstName = firstNameParts.join(".");
-
-		const normalize = (str: string) => {
-			return str
-				.toLowerCase()
-				.replace(/[ąćęłńóśźż]/g, (char) => {
-					const map: Record<string, string> = {
-						ą: "a",
-						ć: "c",
-						ę: "e",
-						ł: "l",
-						ń: "n",
-						ó: "o",
-						ś: "s",
-						ź: "z",
-						ż: "z",
-					};
-					return map[char] || char;
-				})
-				.replace(/[^a-z.]/g, "");
-		};
-
-		const normalizedFirstName = normalize(firstName);
-		const normalizedLastName = normalize(lastName);
-
-		if (!normalizedFirstName || !normalizedLastName) return "";
-
-		return `${normalizedFirstName}.${normalizedLastName}@silamlodych.pl`;
-	};
-	useEffect(() => {
-		if (vacancy) {
-			const contactName =
-				vacancy.contactPerson?.name ||
-				vacancy.recruitment?.messengerContact ||
-				currentUser.name ||
-				"Admin";
-
-			const autoEmail = generateEmail(contactName);
-
-			setFormData({
-				...vacancy,
-				responsibilities: Array.isArray(vacancy.responsibilities)
-					? vacancy.responsibilities
-					: [],
-				requirements: Array.isArray(vacancy.requirements)
-					? vacancy.requirements
-					: [],
-				niceToHave: Array.isArray(vacancy.niceToHave) ? vacancy.niceToHave : [],
-				contactPerson: {
-					name: contactName,
-
-					email: vacancy.contactPerson?.email || autoEmail || "",
-					phone: vacancy.contactPerson?.phone || "",
-				},
-				recruitment: {
-					...vacancy.recruitment,
-					deadline: formatDateForInput(vacancy.recruitment?.deadline || ""),
-					questions: Array.isArray(vacancy.recruitment?.questions)
-						? vacancy.recruitment.questions
-						: [],
-				},
-			});
-		}
-	}, [vacancy, currentUser.name]);
-
-	const [newResponsibility, setNewResponsibility] = useState("");
-	const [newRequirement, setNewRequirement] = useState("");
-	const [newNiceToHave, setNewNiceToHave] = useState("");
-	const [errors, setErrors] = useState<Record<string, string>>({});
-	const [showCustomTeam, setShowCustomTeam] = useState(false);
-	const [attachments, setAttachments] = useState<
-		{
-			id: string;
-			name: string;
-			size: number;
-			type: string;
-			url: string;
-			uploadedAt: string;
-		}[]
-	>(vacancy?.attachments || []);
-	const [showSuggestions, setShowSuggestions] = useState(false);
-	const [_contactSearch, setContactSearch] = useState("");
-	const [contactSuggestions, setContactSuggestions] = useState<
-		{ id: string; name: string; email: string }[]
-	>([]);
-
-	if (!isOpen) return null;
-
-	const isEdit = !!vacancy;
-	const canManage =
-		currentUser.role === "admin" || currentUser.role === "coordinator";
-
-	const formatFileSize = (bytes: number): string => {
-		if (bytes < 1024) return bytes + " B";
-		if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-		return (bytes / (1024 * 1024)).toFixed(1) + " MB";
-	};
-
-	const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-		const files = e.target.files;
-		if (!files || files.length === 0) return;
-
-		const file = files[0];
-
-		if (file.size > 10 * 1024 * 1024) {
-			alert("Maksymalny rozmiar pliku to 10MB!");
-			e.target.value = "";
-			return;
-		}
-
-		const fileUrl = URL.createObjectURL(file);
-
-		const newAttachment = {
-			id: `att-${Date.now()}`,
-			name: file.name,
-			size: file.size,
-			type: file.type,
-			url: fileUrl,
-			uploadedAt: new Date().toISOString().split("T")[0],
-		};
-
-		setAttachments([...attachments, newAttachment]);
-		e.target.value = "";
-	};
-
-	const removeAttachment = (id: string) => {
-		const attachment = attachments.find((a) => a.id === id);
-		if (attachment) {
-			URL.revokeObjectURL(attachment.url);
-		}
-		setAttachments(attachments.filter((a) => a.id !== id));
-	};
-
-	const filterMembers = (search: string) => {
-		if (!search.trim()) {
-			setContactSuggestions([]);
-			setShowSuggestions(false);
-			return;
-		}
-		const filtered = members.filter(
-			(member: { id: string; name: string; email: string }) =>
-				member.name.toLowerCase().includes(search.toLowerCase()),
-		);
-		setContactSuggestions(filtered);
-		setShowSuggestions(filtered.length > 0);
-	};
-	const addItem = (
-		list: string[],
-		setList: (list: string[]) => void,
-		item: string,
-	) => {
-		if (item.trim() && !list.includes(item.trim())) {
-			setList([...list, item.trim()]);
-			return true;
-		}
-		return false;
-	};
-
-	const removeItem = (
-		list: string[],
-		setList: (list: string[]) => void,
-		item: string,
-	) => {
-		setList(list.filter((i) => i !== item));
-	};
-
-	const validateForm = () => {
-		const newErrors: Record<string, string> = {};
-
-		if (!formData.title?.trim()) {
-			newErrors.title = "Nazwa stanowiska jest wymagana";
-		}
-
-		if (!formData.description?.trim()) {
-			newErrors.description = "Opis stanowiska jest wymagany";
-		}
-
-		if (!formData.team?.trim()) {
-			newErrors.team = "Zespół jest wymagany";
-		}
-
-		if (!formData.contactPerson?.name?.trim()) {
-			newErrors.contactName = "Imię i nazwisko osoby kontaktowej jest wymagane";
-		}
-
-		if (!formData.contactPerson?.email?.trim()) {
-			newErrors.contactEmail = "Email osoby kontaktowej jest wymagany";
-		} else if (
-			!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.contactPerson.email)
-		) {
-			newErrors.contactEmail = "Podaj poprawny adres email";
-		}
-
-		if (formData.responsibilities && formData.responsibilities.length === 0) {
-			newErrors.responsibilities = "Dodaj przynajmniej jeden obowiązek";
-		}
-
-		if (formData.requirements && formData.requirements.length === 0) {
-			newErrors.requirements = "Dodaj przynajmniej jedno wymaganie";
-		}
-
-		setErrors(newErrors);
-		return Object.keys(newErrors).length === 0;
-	};
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-
-		if (!validateForm()) {
-			const firstError = document.querySelector(".modal__input--error");
-			if (firstError) {
-				firstError.scrollIntoView({ behavior: "smooth", block: "center" });
-			}
-			return;
-		}
-
-		const formatDateForBackend = (dateString: string) => {
-			if (!dateString) return "";
-			try {
-				const date = new Date(dateString);
-				if (isNaN(date.getTime())) return "";
-				return date.toISOString();
-			} catch {
-				return "";
-			}
-		};
-
-		const now = new Date().toISOString().split("T")[0];
-		const saveData: Vacancy = {
-			id: vacancy?.id || `vacancy-${Date.now()}`,
-			title: formData.title!.trim(),
-			icon: formData.icon || "Briefcase",
-			description: formData.description!.trim(),
-			responsibilities: formData.responsibilities || [],
-			requirements: formData.requirements || [],
-			niceToHave: formData.niceToHave || [],
-			team: formData.team!.trim(),
-			teamId: formData.teamId?.trim() || "",
-			pillar: formData.pillar?.trim() || "",
-			contactPerson: {
-				name:
-					formData.contactPerson?.name?.trim() || currentUser.name || "Admin",
-				email: formData.contactPerson?.email?.trim() || "",
-				phone: formData.contactPerson?.phone?.trim() || "",
-			},
-			createdAt: vacancy?.createdAt || now,
-			status: (formData.status as VacancyStatus) || "active",
-			applicants: vacancy?.applicants || [],
-			filledBy: vacancy?.filledBy,
-			attachments: attachments,
-			recruitment: {
-				type: formData.recruitment?.type || "internal",
-				formUrl: formData.recruitment?.formUrl,
-				messengerContact: formData.recruitment?.messengerContact,
-				questions: formData.recruitment?.questions || [],
-
-				deadline: formatDateForBackend(formData.recruitment?.deadline || ""),
-			},
-		};
-		onSave(saveData);
-		onClose();
-	};
-
-	const handleDelete = () => {
-		if (vacancy && onDelete) {
-			if (
-				window.confirm(`Czy na pewno chcesz usunąć wakat "${vacancy.title}"?`)
-			) {
-				onDelete(vacancy);
-				onClose();
-			}
-		}
-	};
-
-	const iconCategories = {
-		Stanowiska: ["Briefcase", "Target", "Award", "Sparkles", "Star"],
-		"Media i Social": [
+const ICON_GROUPS: Array<{ label: string; icons: string[] }> = [
+	{
+		label: "Stanowiska",
+		icons: ["Briefcase", "Target", "Award", "Sparkles", "Star", "Lightbulb"],
+	},
+	{
+		label: "Media i Social",
+		icons: [
 			"Video",
 			"Smartphone",
 			"Camera",
@@ -1634,7 +227,10 @@ function VacancyFormModal({
 			"Share2",
 			"Globe",
 		],
-		Inne: [
+	},
+	{
+		label: "Inne",
+		icons: [
 			"Zap",
 			"Heart",
 			"TrendingUp",
@@ -1647,910 +243,419 @@ function VacancyFormModal({
 			"Settings",
 			"Tag",
 		],
+	},
+];
+
+const authHeaders = (): Record<string, string> => {
+	const token = localStorage.getItem("accessToken");
+	return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+const formatDate = (date: string) => {
+	if (!date) return "—";
+	const parsed = new Date(date);
+	if (Number.isNaN(parsed.getTime())) return date;
+	return parsed.toLocaleDateString("pl-PL", {
+		year: "numeric",
+		month: "short",
+		day: "numeric",
+	});
+};
+
+const formatFileSize = (bytes: number): string => {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const generateEmail = (name: string): string => {
+	const parts = name.trim().split(/\s+/);
+	if (parts.length < 2) return "";
+	const normalize = (str: string) =>
+		str
+			.toLowerCase()
+			.replace(/[ąćęłńóśźż]/g, (ch) => {
+				const map: Record<string, string> = {
+					ą: "a",
+					ć: "c",
+					ę: "e",
+					ł: "l",
+					ń: "n",
+					ó: "o",
+					ś: "s",
+					ź: "z",
+					ż: "z",
+				};
+				return map[ch] || ch;
+			})
+			.replace(/[^a-z.]/g, "");
+	const first = normalize(parts.slice(0, -1).join("."));
+	const last = normalize(parts[parts.length - 1]);
+	return first && last ? `${first}.${last}@silamlodych.pl` : "";
+};
+
+const getRecruitmentLabel = (type: RecruitmentType) => {
+	if (type === "form") return "Formularz zewnętrzny";
+	if (type === "messenger") return "Messenger";
+	return "Formularz na stronie";
+};
+
+function RecruitmentMeta({ vacancy }: { vacancy: Vacancy }) {
+	const rec = vacancy.recruitment;
+	if (!rec) return null;
+	return (
+		<div className={styles.recruitmentRow}>
+			{rec.deadline && (
+				<span className={styles.deadlinePill}>
+					<Clock size={13} />
+					Do: {new Date(rec.deadline).toLocaleString("pl-PL")}
+				</span>
+			)}
+			<span className={styles.recruitmentPill}>
+				{rec.type === "form" && <FormInput size={13} />}
+				{rec.type === "messenger" && <MessageSquare size={13} />}
+				{rec.type === "internal" && <FileCheck size={13} />}
+				{getRecruitmentLabel(rec.type)}
+			</span>
+		</div>
+	);
+}
+
+function VacancyCard({
+	vacancy,
+	canManage,
+	viewMode,
+	hasApplied,
+	onView,
+	onEdit,
+	onDelete,
+	onApply,
+}: {
+	vacancy: Vacancy;
+	canManage: boolean;
+	viewMode: "grid" | "list";
+	hasApplied: boolean;
+	onView: (v: Vacancy) => void;
+	onEdit?: (v: Vacancy) => void;
+	onDelete?: (v: Vacancy) => void;
+	onApply: (v: Vacancy) => void;
+}) {
+	const IconComponent = ICON_MAP[vacancy.icon] || Briefcase;
+	const isFilled = vacancy.status === "filled";
+	const canApply = !isFilled && !hasApplied && vacancy.status !== "recruiting";
+
+	return (
+		<article
+			className={`${styles.card} ${
+				viewMode === "list" ? styles.cardList : ""
+			} ${isFilled ? styles.cardFilled : ""}`}
+		>
+			<div className={styles.cardIconBox}>
+				<IconComponent size={26} />
+			</div>
+
+			<div className={styles.cardBody}>
+				<div className={styles.cardTop}>
+					<h3 className={styles.cardTitle}>{vacancy.title}</h3>
+					<span
+						className={`${styles.statusBadge} ${STATUS_CLASSES[vacancy.status]}`}
+					>
+						{STATUS_ICONS[vacancy.status]}
+						{STATUS_LABELS[vacancy.status]}
+					</span>
+				</div>
+
+				<p className={styles.cardDesc}>{vacancy.description}</p>
+
+				<div className={styles.metaRow}>
+					<span>
+						<Users size={14} />
+						{vacancy.team}
+					</span>
+					{vacancy.pillar && (
+						<span>
+							<Tag size={14} />
+							{vacancy.pillar}
+						</span>
+					)}
+					<span>
+						<UserPlus size={14} />
+						{vacancy.applicants?.length || 0} zgłoszeń
+					</span>
+					<span>
+						<Calendar size={14} />
+						{formatDate(vacancy.createdAt)}
+					</span>
+				</div>
+
+				<RecruitmentMeta vacancy={vacancy} />
+
+				<div className={styles.cardFooter}>
+					<button
+						type="button"
+						className={styles.secondaryBtn}
+						onClick={() => onView(vacancy)}
+					>
+						<Eye size={14} />
+						Szczegóły
+					</button>
+
+					<div className={styles.cardActions}>
+						{canManage && (
+							<>
+								<button
+									type="button"
+									className={styles.iconBtn}
+									onClick={() => onEdit?.(vacancy)}
+									title="Edytuj"
+								>
+									<Edit size={15} />
+								</button>
+								<button
+									type="button"
+									className={styles.iconBtnDanger}
+									onClick={() => onDelete?.(vacancy)}
+									title="Usuń"
+								>
+									<Trash2 size={15} />
+								</button>
+							</>
+						)}
+
+						{canApply && (
+							<button
+								type="button"
+								className={styles.primaryBtn}
+								onClick={() => onApply(vacancy)}
+							>
+								<Send size={14} />
+								Zgłoś się
+							</button>
+						)}
+
+						{hasApplied && (
+							<span className={styles.appliedBadge}>
+								<Check size={14} />
+								Zgłoszono
+							</span>
+						)}
+					</div>
+				</div>
+			</div>
+		</article>
+	);
+}
+
+function ApplyModal({
+	isOpen,
+	vacancy,
+	onClose,
+	onSubmit,
+}: {
+	isOpen: boolean;
+	vacancy: Vacancy | null;
+	onClose: () => void;
+	onSubmit: (
+		vacancy: Vacancy,
+		answers: Record<string, string>,
+		message: string,
+	) => Promise<void>;
+}) {
+	const [answers, setAnswers] = useState<Record<string, string>>({});
+	const [message, setMessage] = useState("");
+	const [errors, setErrors] = useState<Record<string, string>>({});
+	const [submitting, setSubmitting] = useState(false);
+
+	useEffect(() => {
+		if (isOpen) {
+			setAnswers({});
+			setMessage("");
+			setErrors({});
+		}
+	}, [isOpen, vacancy?.id]);
+
+	if (!isOpen || !vacancy) return null;
+
+	const rec = vacancy.recruitment;
+	const isInternal = rec?.type === "internal";
+	const questions = rec?.questions || [];
+	const isDeadlinePassed = rec?.deadline
+		? new Date(rec.deadline) < new Date()
+		: false;
+
+	const handleSubmit = async (e: React.FormEvent) => {
+		e.preventDefault();
+		if (!isInternal) return;
+
+		const nextErrors: Record<string, string> = {};
+		for (const q of questions) {
+			if (q.required && !answers[q.id]?.trim()) {
+				nextErrors[q.id] = "To pytanie jest wymagane";
+			}
+		}
+		if (Object.keys(nextErrors).length > 0) {
+			setErrors(nextErrors);
+			return;
+		}
+
+		setSubmitting(true);
+		try {
+			await onSubmit(vacancy, answers, message);
+			onClose();
+		} finally {
+			setSubmitting(false);
+		}
 	};
 
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div
-				className={`${styles.modal} ${styles.modalForm}`}
-				onClick={(e) => e.stopPropagation()}
-			>
-				<div className={styles.modal__header}>
-					<div className={styles.modal__headerLeft}>
-						<Briefcase size={24} className={styles.modal__icon} />
-						<h2 className={styles.modal__title}>
-							{isEdit ? "Edytuj wakat" : "Dodaj nowy wakat"}
-						</h2>
+		<div className={styles.overlay} onClick={onClose}>
+			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+				<div className={styles.modalHeader}>
+					<div className={styles.modalTitleWrap}>
+						<Briefcase size={20} />
+						<h2>Zgłoszenie: {vacancy.title}</h2>
 					</div>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
+					<button type="button" className={styles.iconBtn} onClick={onClose}>
+						<X size={18} />
 					</button>
 				</div>
 
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__body}>
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>
-								Podstawowe informacje
-							</h3>
+				{isDeadlinePassed && (
+					<div className={styles.warningBanner}>
+						<AlertCircle size={18} />
+						<span>Termin zgłoszeń już minął.</span>
+					</div>
+				)}
 
-							<div className={styles.modal__formGrid}>
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Nazwa stanowiska{" "}
-										<span className={styles.modal__required}>*</span>
-									</label>
-									<input
-										type="text"
-										className={`${styles.modal__input} ${errors.title ? styles.modal__inputError : ""}`}
-										value={formData.title || ""}
-										onChange={(e) => {
-											setFormData({ ...formData, title: e.target.value });
-											if (errors.title) setErrors({ ...errors, title: "" });
-										}}
-										placeholder="np. Koordynator Filaru Projektowego"
-										required
-									/>
-									{errors.title && (
-										<span className={styles.modal__error}>{errors.title}</span>
-									)}
-								</div>
+				<form onSubmit={handleSubmit} className={styles.modalForm}>
+					<div className={styles.modalBody}>
+						<RecruitmentMeta vacancy={vacancy} />
 
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>Ikona</label>
-									<select
-										className={styles.modal__select}
-										value={formData.icon || "Briefcase"}
-										onChange={(e) =>
-											setFormData({ ...formData, icon: e.target.value })
-										}
-									>
-										<optgroup label="Stanowiska">
-											{iconCategories["Stanowiska"].map((icon) => (
-												<option key={icon} value={icon}>
-													{ICON_LABELS[icon]}
-												</option>
-											))}
-										</optgroup>
-										<optgroup label="Media i Social">
-											{iconCategories["Media i Social"].map((icon) => (
-												<option key={icon} value={icon}>
-													{ICON_LABELS[icon]}
-												</option>
-											))}
-										</optgroup>
-										<optgroup label="Inne">
-											{iconCategories["Inne"].map((icon) => (
-												<option key={icon} value={icon}>
-													{ICON_LABELS[icon]}
-												</option>
-											))}
-										</optgroup>
-									</select>
-									<div className={styles.modal__iconPreview}>
-										{formData.icon && (
-											<>
-												{(() => {
-													const IconComp = ICON_MAP[formData.icon!];
-													return IconComp ? <IconComp size={24} /> : null;
-												})()}
-												<span className={styles.modal__iconPreviewLabel}>
-													{ICON_LABELS[formData.icon] || formData.icon}
-												</span>
-											</>
-										)}
-									</div>
-								</div>
-							</div>
-
-							<div className={styles.modal__field}>
-								<label className={styles.modal__label}>
-									Opis stanowiska{" "}
-									<span className={styles.modal__required}>*</span>
-								</label>
-								<textarea
-									className={`${styles.modal__input} ${styles.modal__textarea} ${errors.description ? styles.modal__inputError : ""}`}
-									value={formData.description || ""}
-									onChange={(e) => {
-										setFormData({ ...formData, description: e.target.value });
-										if (errors.description)
-											setErrors({ ...errors, description: "" });
-									}}
-									rows={3}
-									placeholder="Opisz krótko czym zajmuje się osoba na tym stanowisku..."
-									required
-								/>
-								{errors.description && (
-									<span className={styles.modal__error}>
-										{errors.description}
-									</span>
-								)}
-							</div>
-						</div>
-
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>
-								Zakres obowiązków{" "}
-								<span className={styles.modal__required}>*</span>
-							</h3>
-							<div className={styles.modal__field}>
-								<div className={styles.modal__tagInput}>
-									<input
-										type="text"
-										className={styles.modal__input}
-										value={newResponsibility}
-										onChange={(e) => setNewResponsibility(e.target.value)}
-										placeholder="Dodaj obowiązek (np. Koordynacja prac zespołów)"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.responsibilities || [],
-													(list) =>
-														setFormData({
-															...formData,
-															responsibilities: list,
-														}),
-													newResponsibility,
-												);
-												setNewResponsibility("");
-												if (errors.responsibilities)
-													setErrors({ ...errors, responsibilities: "" });
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.modal__addBtn}
-										onClick={() => {
-											const added = addItem(
-												formData.responsibilities || [],
-												(list) =>
-													setFormData({ ...formData, responsibilities: list }),
-												newResponsibility,
-											);
-											if (added) {
-												setNewResponsibility("");
-												if (errors.responsibilities)
-													setErrors({ ...errors, responsibilities: "" });
-											}
-										}}
-									>
-										<Plus size={16} />
-									</button>
-								</div>
-								{errors.responsibilities && (
-									<span className={styles.modal__error}>
-										{errors.responsibilities}
-									</span>
-								)}
-								<div className={styles.modal__tags}>
-									{(formData.responsibilities || []).map((item) => (
-										<span key={item} className={styles.modal__tag}>
-											{item}
-											<button
-												type="button"
-												className={styles.modal__removeTag}
-												onClick={() =>
-													removeItem(
-														formData.responsibilities || [],
-														(list) =>
-															setFormData({
-																...formData,
-																responsibilities: list,
-															}),
-														item,
-													)
-												}
-											>
-												<X size={12} />
-											</button>
-										</span>
-									))}
-									{(formData.responsibilities || []).length === 0 && (
-										<span className={styles.modal__emptyTags}>
-											Dodaj obowiązki dla tego stanowiska
-										</span>
-									)}
-								</div>
-							</div>
-						</div>
-
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>
-								Wymagania <span className={styles.modal__required}>*</span>
-							</h3>
-							<div className={styles.modal__field}>
-								<div className={styles.modal__tagInput}>
-									<input
-										type="text"
-										className={styles.modal__input}
-										value={newRequirement}
-										onChange={(e) => setNewRequirement(e.target.value)}
-										placeholder="Dodaj wymaganie (np. Doświadczenie w zarządzaniu)"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.requirements || [],
-													(list) =>
-														setFormData({ ...formData, requirements: list }),
-													newRequirement,
-												);
-												setNewRequirement("");
-												if (errors.requirements)
-													setErrors({ ...errors, requirements: "" });
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.modal__addBtn}
-										onClick={() => {
-											const added = addItem(
-												formData.requirements || [],
-												(list) =>
-													setFormData({ ...formData, requirements: list }),
-												newRequirement,
-											);
-											if (added) {
-												setNewRequirement("");
-												if (errors.requirements)
-													setErrors({ ...errors, requirements: "" });
-											}
-										}}
-									>
-										<Plus size={16} />
-									</button>
-								</div>
-								{errors.requirements && (
-									<span className={styles.modal__error}>
-										{errors.requirements}
-									</span>
-								)}
-								<div className={styles.modal__tags}>
-									{(formData.requirements || []).map((item) => (
-										<span key={item} className={styles.modal__tag}>
-											{item}
-											<button
-												type="button"
-												className={styles.modal__removeTag}
-												onClick={() =>
-													removeItem(
-														formData.requirements || [],
-														(list) =>
-															setFormData({ ...formData, requirements: list }),
-														item,
-													)
-												}
-											>
-												<X size={12} />
-											</button>
-										</span>
-									))}
-									{(formData.requirements || []).length === 0 && (
-										<span className={styles.modal__emptyTags}>
-											Dodaj wymagania dla tego stanowiska
-										</span>
-									)}
-								</div>
-							</div>
-						</div>
-
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>Mile widziane</h3>
-							<div className={styles.modal__field}>
-								<div className={styles.modal__tagInput}>
-									<input
-										type="text"
-										className={styles.modal__input}
-										value={newNiceToHave}
-										onChange={(e) => setNewNiceToHave(e.target.value)}
-										placeholder="Dodaj umiejętność mile widzianą"
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.preventDefault();
-												addItem(
-													formData.niceToHave || [],
-													(list) =>
-														setFormData({ ...formData, niceToHave: list }),
-													newNiceToHave,
-												);
-												setNewNiceToHave("");
-											}
-										}}
-									/>
-									<button
-										type="button"
-										className={styles.modal__addBtn}
-										onClick={() => {
-											addItem(
-												formData.niceToHave || [],
-												(list) =>
-													setFormData({ ...formData, niceToHave: list }),
-												newNiceToHave,
-											);
-											setNewNiceToHave("");
-										}}
-									>
-										<Plus size={16} />
-									</button>
-								</div>
-								<div className={styles.modal__tags}>
-									{(formData.niceToHave || []).map((item) => (
-										<span key={item} className={styles.modal__tag}>
-											{item}
-											<button
-												type="button"
-												className={styles.modal__removeTag}
-												onClick={() =>
-													removeItem(
-														formData.niceToHave || [],
-														(list) =>
-															setFormData({ ...formData, niceToHave: list }),
-														item,
-													)
-												}
-											>
-												<X size={12} />
-											</button>
-										</span>
-									))}
-									{(formData.niceToHave || []).length === 0 && (
-										<span className={styles.modal__emptyTags}>
-											Brak dodatkowych wymagań
-										</span>
-									)}
-								</div>
-							</div>
-						</div>
-
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>
-								Informacje organizacyjne
-							</h3>
-
-							<div className={styles.modal__formGrid}>
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Zespół <span className={styles.modal__required}>*</span>
-									</label>
-									<select
-										className={styles.modal__select}
-										value={formData.team || ""}
-										onChange={(e) => {
-											const value = e.target.value;
-											if (value === "other") {
-												setShowCustomTeam(true);
-												setFormData({
-													...formData,
-													team: "",
-													teamId: "",
-												});
-											} else if (value) {
-												const teamId = value
-													.toLowerCase()
-													.replace(/[^a-z0-9]/g, "-")
-													.replace(/-+/g, "-")
-													.replace(/^-|-$/g, "");
-												setShowCustomTeam(false);
-												setFormData({
-													...formData,
-													team: value,
-													teamId: teamId,
-												});
-											}
-										}}
-									>
-										<option value="">Wybierz zespół...</option>
-										{teams.map((t) => (
-											<option key={t} value={t}>
-												{t}
-											</option>
-										))}
-										<option key="inny" value="Inny">
-											Inny
-										</option>
-										<option value="other">Inny zespół</option>
-									</select>
-								</div>
-								{showCustomTeam && (
-									<div className={styles.modal__field}>
-										<label className={styles.modal__label}>
-											Nazwa zespołu{" "}
-											<span className={styles.modal__required}>*</span>
-										</label>
-										<input
-											type="text"
-											className={styles.modal__input}
-											value={formData.team || ""}
-											onChange={(e) => {
-												const value = e.target.value;
-												const teamId = value
-													.toLowerCase()
-													.replace(/[^a-z0-9]/g, "-")
-													.replace(/-+/g, "-")
-													.replace(/^-|-$/g, "");
-												setFormData({
-													...formData,
-													team: value,
-													teamId: teamId,
-												});
-											}}
-											placeholder="Wpisz nazwę nowego zespołu"
-											required
-										/>
-									</div>
-								)}
-
-								<div
-									className={styles.modal__field}
-									style={{ display: "none" }}
+						{rec?.type === "form" && rec.formUrl && (
+							<div className={styles.infoBox}>
+								<p>Rekrutacja odbywa się przez zewnętrzny formularz.</p>
+								<a
+									href={rec.formUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									className={styles.primaryBtn}
 								>
-									<label className={styles.modal__label}>ID zespołu</label>
-									<input
-										type="text"
-										className={styles.modal__input}
-										value={formData.teamId || ""}
-										onChange={(e) =>
-											setFormData({ ...formData, teamId: e.target.value })
-										}
-										placeholder="np. social-media"
-									/>
-								</div>
+									<Link2 size={15} />
+									Przejdź do formularza
+								</a>
 							</div>
-						</div>
+						)}
 
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>Osoba kontaktowa</h3>
-							<p className={styles.modal__sectionDescription}>
-								Osoba, do której mogą zgłaszać się zainteresowani kandydaci.
-							</p>
+						{rec?.type === "messenger" && rec.messengerContact && (
+							<div className={styles.infoBox}>
+								<p>
+									Skontaktuj się na Messengerze z osobą:{" "}
+									<strong>{rec.messengerContact}</strong>
+								</p>
+							</div>
+						)}
 
-							<div className={styles.modal__formGrid}>
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Imię i nazwisko{" "}
-										<span className={styles.modal__required}>*</span>
-									</label>
-									<div className={styles.contactInputWrapper}>
-										<input
-											type="text"
-											className={`${styles.modal__input} ${errors.contactName ? styles.modal__inputError : ""}`}
-											value={formData.contactPerson?.name || ""}
-											onChange={(e) => {
-												const value = e.target.value;
-												setContactSearch(value);
+						{isInternal && (
+							<>
+								{questions.map((q) => (
+									<div key={q.id} className={styles.field}>
+										<label>
+											{q.question}
+											{q.required && <span className={styles.req}>*</span>}
+										</label>
 
-												const email = generateEmail(value);
-
-												setFormData({
-													...formData,
-													contactPerson: {
-														name: value,
-														email: email || formData.contactPerson?.email || "",
-														phone: formData.contactPerson?.phone || "",
-													},
-												});
-
-												filterMembers(value);
-
-												if (errors.contactName)
-													setErrors({ ...errors, contactName: "" });
-											}}
-											onFocus={() => {
-												if (contactSuggestions.length > 0) {
-													setShowSuggestions(true);
-												}
-											}}
-											onBlur={() => {
-												setTimeout(() => {
-													setShowSuggestions(false);
-												}, 200);
-											}}
-											placeholder="np. Jan Kowalski"
-											required
-											autoComplete="off"
-										/>
-
-										{showSuggestions && contactSuggestions.length > 0 && (
-											<ul className={styles.contactSuggestions}>
-												{contactSuggestions.map((member) => (
-													<li
-														key={member.id}
-														className={styles.contactSuggestionItem}
-														onMouseDown={(e) => {
-															e.preventDefault();
-															const email = generateEmail(member.name);
-															setFormData({
-																...formData,
-																contactPerson: {
-																	name: member.name,
-																	email: email,
-																	phone: formData.contactPerson?.phone || "",
-																},
-															});
-															setContactSearch(member.name);
-															setContactSuggestions([]);
-															setShowSuggestions(false);
-															if (errors.contactName)
-																setErrors({ ...errors, contactName: "" });
-															if (errors.contactEmail)
-																setErrors({ ...errors, contactEmail: "" });
-														}}
-													>
-														<div className={styles.contactSuggestionName}>
-															<UserIcon size={14} />
-															{member.name}
-														</div>
-														<div className={styles.contactSuggestionEmail}>
-															<Mail size={12} />
-															{member.email}
-														</div>
-													</li>
+										{q.type === "textarea" ? (
+											<textarea
+												rows={3}
+												value={answers[q.id] || ""}
+												onChange={(e) => {
+													setAnswers((p) => ({ ...p, [q.id]: e.target.value }));
+													if (errors[q.id])
+														setErrors((p) => ({ ...p, [q.id]: "" }));
+												}}
+												placeholder="Twoja odpowiedź..."
+											/>
+										) : q.type === "select" ? (
+											<select
+												value={answers[q.id] || ""}
+												onChange={(e) => {
+													setAnswers((p) => ({ ...p, [q.id]: e.target.value }));
+													if (errors[q.id])
+														setErrors((p) => ({ ...p, [q.id]: "" }));
+												}}
+											>
+												<option value="">Wybierz...</option>
+												{(q.options || []).map((opt) => (
+													<option key={opt} value={opt}>
+														{opt}
+													</option>
 												))}
-											</ul>
+											</select>
+										) : q.type === "checkbox" ? (
+											<label className={styles.checkboxLabel}>
+												<input
+													type="checkbox"
+													checked={answers[q.id] === "true"}
+													onChange={(e) =>
+														setAnswers((p) => ({
+															...p,
+															[q.id]: e.target.checked ? "true" : "false",
+														}))
+													}
+												/>
+												Tak, zgadzam się
+											</label>
+										) : (
+											<input
+												type={q.type === "number" ? "number" : "text"}
+												value={answers[q.id] || ""}
+												onChange={(e) => {
+													setAnswers((p) => ({ ...p, [q.id]: e.target.value }));
+													if (errors[q.id])
+														setErrors((p) => ({ ...p, [q.id]: "" }));
+												}}
+												placeholder="Twoja odpowiedź..."
+											/>
+										)}
+
+										{errors[q.id] && (
+											<span className={styles.errorText}>{errors[q.id]}</span>
 										)}
 									</div>
-									{errors.contactName && (
-										<span className={styles.modal__error}>
-											{errors.contactName}
-										</span>
-									)}
-								</div>
+								))}
 
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Email <span className={styles.modal__required}>*</span>
-									</label>
-									<input
-										type="email"
-										className={`${styles.modal__input} ${errors.contactEmail ? styles.modal__inputError : ""}`}
-										value={formData.contactPerson?.email || ""}
-										onChange={(e) => {
-											setFormData({
-												...formData,
-												contactPerson: {
-													name: formData.contactPerson?.name || "",
-													email: e.target.value,
-													phone: formData.contactPerson?.phone || "",
-												},
-											});
-											if (errors.contactEmail)
-												setErrors({ ...errors, contactEmail: "" });
-										}}
-										placeholder="jan.kowalski@silamlodych.pl"
-										required
+								<label className={styles.field}>
+									<span>Dodatkowa wiadomość (opcjonalnie)</span>
+									<textarea
+										rows={3}
+										value={message}
+										onChange={(e) => setMessage(e.target.value)}
+										placeholder="Napisz krótko o swojej motywacji..."
 									/>
-									{errors.contactEmail && (
-										<span className={styles.modal__error}>
-											{errors.contactEmail}
-										</span>
-									)}
-								</div>
-							</div>
-						</div>
-
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>Załączniki</h3>
-							<p className={styles.modal__sectionDescription}>
-								Dodaj plik z opisem stanowiska lub innymi dokumentami.
-								Obsługiwane formaty: PDF, DOC, DOCX, JPG, PNG, itp.
-							</p>
-
-							<div className={styles.attachmentsArea}>
-								<div className={styles.attachmentUpload}>
-									<label
-										htmlFor="file-upload"
-										className={styles.attachmentUploadLabel}
-									>
-										<Plus size={20} />
-										<span>Dodaj załącznik</span>
-									</label>
-									<input
-										id="file-upload"
-										type="file"
-										onChange={handleFileUpload}
-										className={styles.attachmentUploadInput}
-										disabled={!canManage}
-									/>
-								</div>
-
-								{attachments.length > 0 && (
-									<div className={styles.attachmentsList}>
-										{attachments.map((file) => (
-											<div key={file.id} className={styles.attachmentItem}>
-												<div className={styles.attachmentInfo}>
-													<div className={styles.attachmentIcon}>
-														<FileText size={20} />
-													</div>
-													<div className={styles.attachmentDetails}>
-														<span className={styles.attachmentName}>
-															{file.name}
-														</span>
-														<span className={styles.attachmentMeta}>
-															{formatFileSize(file.size)} • {file.uploadedAt}
-														</span>
-													</div>
-												</div>
-												<div className={styles.attachmentActions}>
-													<a
-														href={file.url}
-														target="_blank"
-														rel="noopener noreferrer"
-														className={styles.attachmentActionBtn}
-														title="Podgląd"
-													>
-														<Eye size={16} />
-													</a>
-													{canManage && (
-														<button
-															type="button"
-															className={`${styles.attachmentActionBtn} ${styles.attachmentActionBtnDanger}`}
-															onClick={() => removeAttachment(file.id)}
-															title="Usuń"
-														>
-															<Trash2 size={16} />
-														</button>
-													)}
-												</div>
-											</div>
-										))}
-									</div>
-								)}
-							</div>
-						</div>
-
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>
-								Informacje o rekrutacji
-							</h3>
-
-							<div className={styles.modal__formGrid}>
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Typ rekrutacji{" "}
-										<span className={styles.modal__required}>*</span>
-									</label>
-									<select
-										className={styles.modal__select}
-										value={formData.recruitment?.type || "internal"}
-										onChange={(e) => {
-											const type = e.target.value as RecruitmentType;
-											setFormData({
-												...formData,
-												recruitment: {
-													...formData.recruitment,
-													type,
-													questions: type === "internal" ? [] : undefined,
-													formUrl: undefined,
-													messengerContact: undefined,
-													deadline: formData.recruitment?.deadline || "",
-												},
-											});
-										}}
-										required
-									>
-										<option value="form">Link do formularza</option>
-										<option value="messenger">Wiadomość na Messengerze</option>
-										<option value="internal">Formularz na stronie</option>
-									</select>
-								</div>
-
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Termin zgłoszeń{" "}
-										<span className={styles.modal__required}>*</span>
-									</label>
-									<input
-										type="datetime-local"
-										className={styles.modal__input}
-										value={formData.recruitment?.deadline || ""}
-										onChange={(e) => {
-											setFormData({
-												...formData,
-												recruitment: {
-													...formData.recruitment,
-													deadline: e.target.value,
-													type: formData.recruitment?.type || "internal",
-												},
-											});
-										}}
-										required
-									/>
-									<span className={styles.modal__helper}>
-										Data i godzina, do której można zgłaszać kandydatury
-									</span>
-								</div>
-							</div>
-
-							{formData.recruitment?.type === "form" && (
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Link do formularza{" "}
-										<span className={styles.modal__required}>*</span>
-									</label>
-									<input
-										type="url"
-										className={styles.modal__input}
-										value={formData.recruitment?.formUrl || ""}
-										onChange={(e) => {
-											setFormData({
-												...formData,
-												recruitment: {
-													...formData.recruitment,
-													formUrl: e.target.value,
-													type: "form",
-													deadline: formData.recruitment?.deadline || "",
-												},
-											});
-										}}
-										placeholder="https://forms.google.com/..."
-										required
-									/>
-								</div>
-							)}
-
-							{formData.recruitment?.type === "messenger" && (
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Osoba kontaktowa na Messengerze{" "}
-										<span className={styles.modal__required}>*</span>
-									</label>
-									<input
-										type="text"
-										className={styles.modal__input}
-										value={formData.recruitment?.messengerContact || ""}
-										onChange={(e) => {
-											setFormData({
-												...formData,
-												recruitment: {
-													...formData.recruitment,
-													messengerContact: e.target.value,
-													type: "messenger",
-													deadline: formData.recruitment?.deadline || "",
-												},
-											});
-										}}
-										placeholder="np. Jan Kowalski"
-										required
-									/>
-									<span className={styles.modal__helper}>
-										Podaj imię i nazwisko osoby, do której można napisać na
-										Messengerze
-									</span>
-								</div>
-							)}
-
-							{formData.recruitment?.type === "internal" && (
-								<div className={styles.modal__field}>
-									<label className={styles.modal__label}>
-										Pytania do kandydatów
-									</label>
-									<QuestionManager
-										questions={formData.recruitment?.questions || []}
-										onAdd={(q) => {
-											setFormData({
-												...formData,
-												recruitment: {
-													...formData.recruitment,
-													questions: [
-														...(formData.recruitment?.questions || []),
-														q,
-													],
-													type: "internal",
-													deadline: formData.recruitment?.deadline || "",
-												},
-											});
-										}}
-										onRemove={(id) => {
-											setFormData({
-												...formData,
-												recruitment: {
-													...formData.recruitment,
-													questions: (
-														formData.recruitment?.questions || []
-													).filter((q) => q.id !== id),
-													type: "internal",
-													deadline: formData.recruitment?.deadline || "",
-												},
-											});
-										}}
-										onUpdate={(id, updates) => {
-											setFormData({
-												...formData,
-												recruitment: {
-													...formData.recruitment,
-													questions: (
-														formData.recruitment?.questions || []
-													).map((q) =>
-														q.id === id ? { ...q, ...updates } : q,
-													),
-													type: "internal",
-													deadline: formData.recruitment?.deadline || "",
-												},
-											});
-										}}
-									/>
-								</div>
-							)}
-						</div>
-
-						<div className={styles.modal__section}>
-							<h3 className={styles.modal__sectionTitle}>Podgląd wakatu</h3>
-							<div className={styles.modal__preview}>
-								<div className={styles.modal__previewCard}>
-									<div className={styles.modal__previewHeader}>
-										{formData.icon && (
-											<div className={styles.modal__previewIcon}>
-												{(() => {
-													const IconComp = ICON_MAP[formData.icon!];
-													return IconComp ? <IconComp size={24} /> : null;
-												})()}
-											</div>
-										)}
-										<div className={styles.modal__previewInfo}>
-											<h4>{formData.title || "Nazwa stanowiska"}</h4>
-											<span>{formData.team || "Zespół"}</span>
-											{formData.pillar && <span>• {formData.pillar}</span>}
-										</div>
-										<span
-											className={`${styles.modal__previewStatus} ${STATUS_COLORS[(formData.status as VacancyStatus) || "active"]}`}
-										>
-											{
-												STATUS_ICONS[
-													(formData.status as VacancyStatus) || "active"
-												]
-											}
-											{
-												STATUS_LABELS[
-													(formData.status as VacancyStatus) || "active"
-												]
-											}
-										</span>
-									</div>
-									<p className={styles.modal__previewDescription}>
-										{formData.description ||
-											"Opis stanowiska pojawi się tutaj..."}
-									</p>
-								</div>
-							</div>
-						</div>
+								</label>
+							</>
+						)}
 					</div>
 
-					<div className={styles.modal__actions}>
-						{isEdit && onDelete && canManage && (
+					<div className={styles.modalFooter}>
+						<button
+							type="button"
+							className={styles.secondaryBtn}
+							onClick={onClose}
+							disabled={submitting}
+						>
+							Zamknij
+						</button>
+						{isInternal && (
 							<button
-								type="button"
-								className={styles.modal__btnDelete}
-								onClick={handleDelete}
+								type="submit"
+								className={styles.primaryBtn}
+								disabled={submitting}
 							>
-								<Trash2 size={16} />
-								Usuń wakat
+								<Send size={15} />
+								{submitting ? "Wysyłanie..." : "Wyślij zgłoszenie"}
 							</button>
 						)}
-						<div className={styles.modal__actionsRight}>
-							<button
-								type="button"
-								className={styles.modal__btnCancel}
-								onClick={onClose}
-							>
-								Anuluj
-							</button>
-							<button type="submit" className={styles.modal__btnSave}>
-								{isEdit ? (
-									<>
-										<Edit size={16} />
-										Zapisz zmiany
-									</>
-								) : (
-									<>
-										<Plus size={16} />
-										Dodaj wakat
-									</>
-								)}
-							</button>
-						</div>
 					</div>
 				</form>
 			</div>
@@ -2558,295 +663,841 @@ function VacancyFormModal({
 	);
 }
 
-interface QuestionManagerProps {
-	questions: FormQuestion[];
-	onAdd: (question: FormQuestion) => void;
-	onRemove: (id: string) => void;
-	onUpdate: (id: string, updates: Partial<FormQuestion>) => void;
-	disabled?: boolean;
+function VacancyDetailModal({
+	isOpen,
+	vacancy,
+	canManage,
+	hasApplied,
+	applications,
+	onClose,
+	onOpenApply,
+	onApplicationDecision,
+}: {
+	isOpen: boolean;
+	vacancy: Vacancy | null;
+	canManage: boolean;
+	hasApplied: boolean;
+	applications: Application[];
+	onClose: () => void;
+	onOpenApply: (v: Vacancy) => void;
+	onApplicationDecision: (
+		appId: string,
+		status: "accepted" | "rejected",
+	) => void;
+}) {
+	const [expandedAppId, setExpandedAppId] = useState<string | null>(null);
+
+	if (!isOpen || !vacancy) return null;
+
+	const IconComponent = ICON_MAP[vacancy.icon] || Briefcase;
+	const isFilled = vacancy.status === "filled";
+	const canApply = !isFilled && !hasApplied && vacancy.status !== "recruiting";
+	const vacancyApps = applications.filter((a) => a.vacancyId === vacancy.id);
+
+	return (
+		<div className={styles.overlay} onClick={onClose}>
+			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+				<div className={styles.modalHeader}>
+					<div className={styles.modalTitleWrap}>
+						<IconComponent size={22} />
+						<h2>{vacancy.title}</h2>
+					</div>
+					<button type="button" className={styles.iconBtn} onClick={onClose}>
+						<X size={18} />
+					</button>
+				</div>
+
+				<div className={styles.modalBody}>
+					<div className={styles.detailMeta}>
+						<span
+							className={`${styles.statusBadge} ${STATUS_CLASSES[vacancy.status]}`}
+						>
+							{STATUS_ICONS[vacancy.status]}
+							{STATUS_LABELS[vacancy.status]}
+						</span>
+						<span>
+							<Calendar size={14} /> Dodano: {formatDate(vacancy.createdAt)}
+						</span>
+						<span>
+							<Users size={14} /> {vacancy.team}
+						</span>
+						<span>
+							<UserIcon size={14} /> {vacancy.contactPerson.name}
+						</span>
+						{vacancy.contactPerson.email && (
+							<span>
+								<Mail size={14} /> {vacancy.contactPerson.email}
+							</span>
+						)}
+					</div>
+
+					<section className={styles.sectionBlock}>
+						<h3>Opis stanowiska</h3>
+						<p>{vacancy.description}</p>
+					</section>
+
+					<div className={styles.row2}>
+						<section className={styles.sectionBlock}>
+							<h3>Zakres obowiązków</h3>
+							<ul className={styles.bulletList}>
+								{vacancy.responsibilities.length ? (
+									vacancy.responsibilities.map((item, i) => (
+										<li key={i}>
+											<ChevronRight size={14} />
+											{item}
+										</li>
+									))
+								) : (
+									<li className={styles.muted}>Brak wpisów</li>
+								)}
+							</ul>
+						</section>
+
+						<section className={styles.sectionBlock}>
+							<h3>Wymagania</h3>
+							<ul className={styles.bulletList}>
+								{vacancy.requirements.length ? (
+									vacancy.requirements.map((item, i) => (
+										<li key={i}>
+											<Check size={14} />
+											{item}
+										</li>
+									))
+								) : (
+									<li className={styles.muted}>Brak wpisów</li>
+								)}
+							</ul>
+						</section>
+					</div>
+
+					{!!vacancy.niceToHave?.length && (
+						<section className={styles.sectionBlock}>
+							<h3>Mile widziane</h3>
+							<ul className={styles.bulletList}>
+								{vacancy.niceToHave.map((item, i) => (
+									<li key={i}>
+										<Star size={14} />
+										{item}
+									</li>
+								))}
+							</ul>
+						</section>
+					)}
+
+					<section className={styles.sectionBlock}>
+						<h3>Rekrutacja</h3>
+						<RecruitmentMeta vacancy={vacancy} />
+						{vacancy.recruitment.formUrl && (
+							<a
+								href={vacancy.recruitment.formUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								className={styles.linkInline}
+							>
+								<Link2 size={14} /> {vacancy.recruitment.formUrl}
+							</a>
+						)}
+					</section>
+
+					{!!vacancy.attachments?.length && (
+						<section className={styles.sectionBlock}>
+							<h3>Załączniki ({vacancy.attachments.length})</h3>
+							<div className={styles.attachmentsList}>
+								{vacancy.attachments.map((file) => (
+									<a
+										key={file.id}
+										href={file.url}
+										target="_blank"
+										rel="noopener noreferrer"
+										className={styles.attachmentRow}
+									>
+										<FileText size={16} />
+										<span className={styles.attachmentName}>{file.name}</span>
+										<span className={styles.muted}>
+											{formatFileSize(file.size)}
+										</span>
+									</a>
+								))}
+							</div>
+						</section>
+					)}
+
+					{canManage && vacancyApps.length > 0 && (
+						<section className={styles.sectionBlock}>
+							<h3>Zgłoszenia ({vacancyApps.length})</h3>
+							<div className={styles.appsList}>
+								{vacancyApps.map((app) => {
+									const open = expandedAppId === app.id;
+									return (
+										<div key={app.id} className={styles.appCard}>
+											<button
+												type="button"
+												className={styles.appHeader}
+												onClick={() => setExpandedAppId(open ? null : app.id)}
+											>
+												<div>
+													<strong>{app.userName}</strong>
+													<span className={styles.muted}>
+														{" "}
+														· {app.userEmail}
+													</span>
+												</div>
+												<div className={styles.appMeta}>
+													<span className={styles.appBadge}>
+														{APP_STATUS_LABELS[app.status]}
+													</span>
+													<ChevronDown
+														size={16}
+														className={open ? styles.rotated : undefined}
+													/>
+												</div>
+											</button>
+
+											{open && (
+												<div className={styles.appBody}>
+													{app.message && <p>{app.message}</p>}
+													<div className={styles.cardActions}>
+														<button
+															type="button"
+															className={styles.secondaryBtn}
+															onClick={() =>
+																onApplicationDecision(app.id, "accepted")
+															}
+														>
+															<Check size={14} /> Akceptuj
+														</button>
+														<button
+															type="button"
+															className={styles.dangerBtn}
+															onClick={() =>
+																onApplicationDecision(app.id, "rejected")
+															}
+														>
+															<X size={14} /> Odrzuć
+														</button>
+													</div>
+												</div>
+											)}
+										</div>
+									);
+								})}
+							</div>
+						</section>
+					)}
+				</div>
+
+				<div className={styles.modalFooter}>
+					<button
+						type="button"
+						className={styles.secondaryBtn}
+						onClick={onClose}
+					>
+						Zamknij
+					</button>
+					{canApply && (
+						<button
+							type="button"
+							className={styles.primaryBtn}
+							onClick={() => {
+								onClose();
+								onOpenApply(vacancy);
+							}}
+						>
+							<Send size={15} />
+							Zgłoś kandydaturę
+						</button>
+					)}
+					{hasApplied && (
+						<span className={styles.appliedBadge}>
+							<Check size={15} /> Już zgłoszono
+						</span>
+					)}
+				</div>
+			</div>
+		</div>
+	);
 }
 
-function QuestionManager({
+function QuestionEditor({
 	questions,
-	onAdd,
-	onRemove,
-	onUpdate,
-	disabled = false,
-}: QuestionManagerProps) {
-	const [newQuestion, setNewQuestion] = useState("");
-	const [newType, setNewType] = useState<FormQuestion["type"]>("text");
-	const [newRequired, setNewRequired] = useState(false);
-	const [newOptions, setNewOptions] = useState("");
-	const [showAddForm, setShowAddForm] = useState(false);
-	const [editingId, setEditingId] = useState<string | null>(null);
-	const [editQuestion, setEditQuestion] = useState<Partial<FormQuestion>>({});
-	const handleAdd = () => {
-		if (!newQuestion.trim()) return;
+	onChange,
+}: {
+	questions: FormQuestion[];
+	onChange: (next: FormQuestion[]) => void;
+}) {
+	const [text, setText] = useState("");
+	const [type, setType] = useState<FormQuestion["type"]>("text");
+	const [required, setRequired] = useState(false);
+	const [optionsRaw, setOptionsRaw] = useState("");
 
-		const question: FormQuestion = {
+	const addQuestion = () => {
+		if (!text.trim()) return;
+		const item: FormQuestion = {
 			id: `q-${Date.now()}`,
-			question: newQuestion.trim(),
-			type: newType,
-			required: newRequired,
+			question: text.trim(),
+			type,
+			required,
 			options:
-				newType === "select"
-					? newOptions.split(",").map((s) => s.trim())
+				type === "select"
+					? optionsRaw
+							.split(",")
+							.map((s) => s.trim())
+							.filter(Boolean)
 					: undefined,
 		};
-
-		onAdd(question);
-		setNewQuestion("");
-		setNewOptions("");
-		setShowAddForm(false);
+		onChange([...questions, item]);
+		setText("");
+		setOptionsRaw("");
+		setRequired(false);
 	};
 
 	return (
-		<div className={styles.questionManager}>
-			{questions.length > 0 && (
-				<div className={styles.questionsList}>
-					{questions.map((q) => (
-						<div key={q.id} className={styles.questionItem}>
-							<div className={styles.questionInfo}>
-								<span className={styles.questionText}>
-									{q.question}
-									{q.required && <span className={styles.requiredStar}>*</span>}
-								</span>
-								<span className={styles.questionType}>
-									{q.type === "text" && "Tekst"}
-									{q.type === "number" && "Liczba"}
-									{q.type === "textarea" && "Dłuższy tekst"}
-									{q.type === "select" && "Wybór"}
-									{q.type === "checkbox" && "Checkbox"}
-								</span>
-								{q.options && q.options.length > 0 && (
-									<span className={styles.questionOptions}>
-										({q.options.join(", ")})
-									</span>
-								)}
-							</div>
-
-							{!disabled && (
-								<div className={styles.questionActions}>
-									<button
-										type="button"
-										className={styles.questionEdit}
-										onClick={() => {
-											setEditingId(q.id);
-											setEditQuestion({
-												question: q.question,
-												type: q.type,
-												required: q.required,
-												options: q.options,
-											});
-										}}
-									>
-										<Edit size={14} />
-									</button>
-									<button
-										type="button"
-										className={styles.questionRemove}
-										onClick={() => onRemove(q.id)}
-									>
-										<X size={16} />
-									</button>
-								</div>
-							)}
-
-							{editingId === q.id && (
-								<div className={styles.editQuestionForm}>
-									<div className={styles.formField}>
-										<label className={styles.modal__label}>Treść pytania</label>
-										<input
-											type="text"
-											className={styles.modal__input}
-											value={editQuestion.question || ""}
-											onChange={(e) =>
-												setEditQuestion({
-													...editQuestion,
-													question: e.target.value,
-												})
-											}
-										/>
-									</div>
-
-									<div className={styles.formRow}>
-										<div className={styles.formField}>
-											<label className={styles.modal__label}>
-												Typ odpowiedzi
-											</label>
-											<select
-												className={styles.modal__select}
-												value={editQuestion.type || "text"}
-												onChange={(e) =>
-													setEditQuestion({
-														...editQuestion,
-														type: e.target.value as FormQuestion["type"],
-													})
-												}
-											>
-												<option value="text">Tekst</option>
-												<option value="number">Liczba</option>
-												<option value="textarea">Dłuższy tekst</option>
-												<option value="select">Wybór z listy</option>
-												<option value="checkbox">Checkbox</option>
-											</select>
-										</div>
-
-										<div className={styles.formField}>
-											<label className={styles.modal__label}>
-												<input
-													type="checkbox"
-													checked={editQuestion.required || false}
-													onChange={(e) =>
-														setEditQuestion({
-															...editQuestion,
-															required: e.target.checked,
-														})
-													}
-												/>
-												Wymagane
-											</label>
-										</div>
-									</div>
-
-									{editQuestion.type === "select" && (
-										<div className={styles.formField}>
-											<label className={styles.modal__label}>
-												Opcje (oddzielone przecinkami)
-											</label>
-											<input
-												type="text"
-												className={styles.modal__input}
-												value={editQuestion.options?.join(", ") || ""}
-												onChange={(e) =>
-													setEditQuestion({
-														...editQuestion,
-														options: e.target.value
-															.split(",")
-															.map((s) => s.trim())
-															.filter(Boolean),
-													})
-												}
-												placeholder="np. Tak, Nie, Może"
-											/>
-										</div>
-									)}
-
-									<div className={styles.formActions}>
-										<button
-											type="button"
-											className={styles.modal__btnCancel}
-											onClick={() => setEditingId(null)}
-										>
-											Anuluj
-										</button>
-										<button
-											type="button"
-											className={styles.modal__btnSave}
-											onClick={() => {
-												if (editQuestion.question) {
-													onUpdate(q.id, editQuestion);
-													setEditingId(null);
-												}
-											}}
-										>
-											Zapisz zmiany
-										</button>
-									</div>
-								</div>
-							)}
-						</div>
-					))}
+		<div className={styles.questionBox}>
+			{questions.map((q) => (
+				<div key={q.id} className={styles.questionRow}>
+					<span>
+						<strong>{q.question}</strong>
+						{q.required && <span className={styles.req}>*</span>} · {q.type}
+					</span>
+					<button
+						type="button"
+						className={styles.iconBtnDanger}
+						onClick={() => onChange(questions.filter((x) => x.id !== q.id))}
+					>
+						<X size={14} />
+					</button>
 				</div>
-			)}
+			))}
 
-			{!disabled && (
+			<div className={styles.inlineRow}>
+				<input
+					value={text}
+					onChange={(e) => setText(e.target.value)}
+					placeholder="Treść pytania..."
+				/>
+				<select
+					value={type}
+					onChange={(e) => setType(e.target.value as FormQuestion["type"])}
+				>
+					<option value="text">Tekst</option>
+					<option value="number">Liczba</option>
+					<option value="textarea">Dłuższy tekst</option>
+					<option value="select">Wybór</option>
+					<option value="checkbox">Checkbox</option>
+				</select>
 				<button
 					type="button"
-					className={styles.addQuestionBtn}
-					onClick={() => setShowAddForm(!showAddForm)}
+					className={styles.secondaryBtn}
+					onClick={addQuestion}
 				>
-					<Plus size={16} />
-					{showAddForm ? "Anuluj" : "Dodaj pytanie"}
+					<Plus size={14} /> Dodaj
 				</button>
+			</div>
+
+			{type === "select" && (
+				<input
+					value={optionsRaw}
+					onChange={(e) => setOptionsRaw(e.target.value)}
+					placeholder="Opcje oddzielone przecinkami..."
+				/>
 			)}
 
-			{showAddForm && !disabled && (
-				<div className={styles.addQuestionForm}>
-					<div className={styles.formField}>
-						<label className={styles.modal__label}>Treść pytania</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={newQuestion}
-							onChange={(e) => setNewQuestion(e.target.value)}
-							placeholder="np. Jakie masz doświadczenie?"
-						/>
+			<label className={styles.checkboxLabel}>
+				<input
+					type="checkbox"
+					checked={required}
+					onChange={(e) => setRequired(e.target.checked)}
+				/>
+				Pytanie wymagane
+			</label>
+		</div>
+	);
+}
+
+function VacancyFormModal({
+	isOpen,
+	vacancy,
+	currentUser,
+	teams,
+	members,
+	onClose,
+	onSave,
+}: {
+	isOpen: boolean;
+	vacancy: Vacancy | null;
+	currentUser: User;
+	teams: string[];
+	members: { id: string; name: string; email: string }[];
+	onClose: () => void;
+	onSave: (v: Vacancy) => Promise<void>;
+}) {
+	const isEdit = Boolean(vacancy);
+	const [form, setForm] = useState<Partial<Vacancy>>({});
+	const [respInput, setRespInput] = useState("");
+	const [reqInput, setReqInput] = useState("");
+	const [niceInput, setNiceInput] = useState("");
+	const [attachments, setAttachments] = useState<Attachment[]>([]);
+	const [saving, setSaving] = useState(false);
+
+	useEffect(() => {
+		if (!isOpen) return;
+		const contactName =
+			vacancy?.contactPerson?.name || currentUser.name || "Admin";
+		setForm({
+			title: vacancy?.title ?? "",
+			icon: vacancy?.icon ?? "Briefcase",
+			description: vacancy?.description ?? "",
+			responsibilities: vacancy?.responsibilities ?? [],
+			requirements: vacancy?.requirements ?? [],
+			niceToHave: vacancy?.niceToHave ?? [],
+			team: vacancy?.team ?? teams[0] ?? "",
+			teamId: vacancy?.teamId ?? "",
+			pillar: vacancy?.pillar ?? "",
+			status: vacancy?.status ?? "active",
+			contactPerson: {
+				name: contactName,
+				email: vacancy?.contactPerson?.email || generateEmail(contactName),
+				phone: vacancy?.contactPerson?.phone || "",
+			},
+			recruitment: {
+				type: vacancy?.recruitment?.type ?? "internal",
+				deadline: vacancy?.recruitment?.deadline
+					? new Date(vacancy.recruitment.deadline).toISOString().slice(0, 16)
+					: "",
+				formUrl: vacancy?.recruitment?.formUrl ?? "",
+				messengerContact: vacancy?.recruitment?.messengerContact ?? "",
+				questions: vacancy?.recruitment?.questions ?? [],
+			},
+		});
+		setAttachments(vacancy?.attachments ?? []);
+	}, [isOpen, vacancy, currentUser.name, teams]);
+
+	if (!isOpen) return null;
+
+	const addTag = (
+		key: "responsibilities" | "requirements" | "niceToHave",
+		value: string,
+		clear: (v: string) => void,
+	) => {
+		const trimmed = value.trim();
+		if (!trimmed) return;
+		const current = form[key] || [];
+		if (!current.includes(trimmed)) {
+			setForm((p) => ({ ...p, [key]: [...current, trimmed] }));
+		}
+		clear("");
+	};
+
+	const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		if (file.size > 10 * 1024 * 1024) {
+			toast.error("Maksymalny rozmiar pliku to 10 MB");
+			return;
+		}
+		setAttachments((prev) => [
+			...prev,
+			{
+				id: `att-${Date.now()}`,
+				name: file.name,
+				size: file.size,
+				type: file.type,
+				url: URL.createObjectURL(file),
+				uploadedAt: new Date().toISOString().split("T")[0],
+			},
+		]);
+		e.target.value = "";
+	};
+
+	const handleSubmit = async (e: React.FormEvent) => {
+		e.preventDefault();
+		if (
+			!form.title?.trim() ||
+			!form.description?.trim() ||
+			!form.team?.trim()
+		) {
+			toast.error("Uzupełnij tytuł, opis i zespół");
+			return;
+		}
+		setSaving(true);
+		try {
+			const now = new Date().toISOString().split("T")[0];
+			const payload: Vacancy = {
+				id: vacancy?.id ?? `vacancy-${Date.now()}`,
+				title: form.title.trim(),
+				icon: form.icon || "Briefcase",
+				description: form.description.trim(),
+				responsibilities: form.responsibilities || [],
+				requirements: form.requirements || [],
+				niceToHave: form.niceToHave || [],
+				team: form.team.trim(),
+				teamId:
+					form.teamId ||
+					form.team
+						.toLowerCase()
+						.replace(/[^a-z0-9]+/g, "-")
+						.replace(/^-|-$/g, ""),
+				pillar: form.pillar?.trim() || "",
+				status: (form.status as VacancyStatus) || "active",
+				contactPerson: {
+					name: form.contactPerson?.name?.trim() || currentUser.name,
+					email: form.contactPerson?.email?.trim() || "",
+					phone: form.contactPerson?.phone?.trim() || "",
+				},
+				createdAt: vacancy?.createdAt || now,
+				applicants: vacancy?.applicants || [],
+				filledBy: vacancy?.filledBy,
+				attachments,
+				recruitment: {
+					type: form.recruitment?.type || "internal",
+					deadline: form.recruitment?.deadline
+						? new Date(form.recruitment.deadline).toISOString()
+						: "",
+					formUrl: form.recruitment?.formUrl || "",
+					messengerContact: form.recruitment?.messengerContact || "",
+					questions: form.recruitment?.questions || [],
+				},
+			};
+			await onSave(payload);
+			onClose();
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	return (
+		<div className={styles.overlay} onClick={onClose}>
+			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+				<div className={styles.modalHeader}>
+					<div className={styles.modalTitleWrap}>
+						<Briefcase size={20} />
+						<h2>{isEdit ? "Edytuj wakat" : "Dodaj nowy wakat"}</h2>
 					</div>
+					<button type="button" className={styles.iconBtn} onClick={onClose}>
+						<X size={18} />
+					</button>
+				</div>
 
-					<div className={styles.formRow}>
-						<div className={styles.formField}>
-							<label className={styles.modal__label}>Typ odpowiedzi</label>
-							<select
-								className={styles.modal__select}
-								value={newType}
-								onChange={(e) =>
-									setNewType(e.target.value as FormQuestion["type"])
-								}
-							>
-								<option value="text">Tekst</option>
-								<option value="number">Liczba</option>
-								<option value="textarea">Dłuższy tekst</option>
-								<option value="select">Wybór z listy</option>
-								<option value="checkbox">Checkbox</option>
-							</select>
-						</div>
-
-						<div className={styles.formField}>
-							<label className={styles.modal__label}>
+				<form onSubmit={handleSubmit} className={styles.modalForm}>
+					<div className={styles.modalBody}>
+						<div className={styles.row2}>
+							<label className={styles.field}>
+								<span>Nazwa stanowiska *</span>
 								<input
-									type="checkbox"
-									checked={newRequired}
-									onChange={(e) => setNewRequired(e.target.checked)}
+									required
+									value={form.title || ""}
+									onChange={(e) => setForm({ ...form, title: e.target.value })}
 								/>
-								Wymagane
 							</label>
+
+							<label className={styles.field}>
+								<span>Ikona</span>
+								<select
+									value={form.icon || "Briefcase"}
+									onChange={(e) => setForm({ ...form, icon: e.target.value })}
+								>
+									{ICON_GROUPS.map((g) => (
+										<optgroup key={g.label} label={g.label}>
+											{g.icons.map((ic) => (
+												<option key={ic} value={ic}>
+													{ICON_LABELS[ic]}
+												</option>
+											))}
+										</optgroup>
+									))}
+								</select>
+							</label>
+						</div>
+
+						<label className={styles.field}>
+							<span>Opis stanowiska *</span>
+							<textarea
+								required
+								rows={3}
+								value={form.description || ""}
+								onChange={(e) =>
+									setForm({ ...form, description: e.target.value })
+								}
+							/>
+						</label>
+
+						<div className={styles.row2}>
+							<label className={styles.field}>
+								<span>Zespół *</span>
+								<select
+									value={form.team || ""}
+									onChange={(e) => setForm({ ...form, team: e.target.value })}
+								>
+									<option value="">Wybierz zespół...</option>
+									{teams.map((t) => (
+										<option key={t} value={t}>
+											{t}
+										</option>
+									))}
+									<option value="Inny">Inny</option>
+								</select>
+							</label>
+
+							<label className={styles.field}>
+								<span>Status</span>
+								<select
+									value={form.status || "active"}
+									onChange={(e) =>
+										setForm({
+											...form,
+											status: e.target.value as VacancyStatus,
+										})
+									}
+								>
+									<option value="active">Aktywny</option>
+									<option value="recruiting">W trakcie rekrutacji</option>
+									<option value="filled">Obsadzony</option>
+								</select>
+							</label>
+						</div>
+
+						<div className={styles.row2}>
+							<label className={styles.field}>
+								<span>Osoba kontaktowa *</span>
+								<input
+									list="vacancy-members"
+									required
+									value={form.contactPerson?.name || ""}
+									onChange={(e) => {
+										const name = e.target.value;
+										const found = members.find((m) => m.name === name);
+										setForm({
+											...form,
+											contactPerson: {
+												name,
+												email: found?.email || generateEmail(name),
+												phone: form.contactPerson?.phone || "",
+											},
+										});
+									}}
+								/>
+								<datalist id="vacancy-members">
+									{members.map((m) => (
+										<option key={m.id} value={m.name} />
+									))}
+								</datalist>
+							</label>
+
+							<label className={styles.field}>
+								<span>Email kontaktowy *</span>
+								<input
+									type="email"
+									required
+									value={form.contactPerson?.email || ""}
+									onChange={(e) =>
+										setForm({
+											...form,
+											contactPerson: {
+												name: form.contactPerson?.name || "",
+												email: e.target.value,
+												phone: form.contactPerson?.phone || "",
+											},
+										})
+									}
+								/>
+							</label>
+						</div>
+
+						{(
+							[
+								["responsibilities", "Obowiązki", respInput, setRespInput],
+								["requirements", "Wymagania", reqInput, setReqInput],
+								["niceToHave", "Mile widziane", niceInput, setNiceInput],
+							] as const
+						).map(([key, label, val, setVal]) => (
+							<div key={key} className={styles.field}>
+								<span>{label}</span>
+								<div className={styles.inlineRow}>
+									<input
+										value={val}
+										onChange={(e) => setVal(e.target.value)}
+										placeholder={`Dodaj pozycję (${label.toLowerCase()})...`}
+										onKeyDown={(e) => {
+											if (e.key === "Enter") {
+												e.preventDefault();
+												addTag(key, val, setVal);
+											}
+										}}
+									/>
+									<button
+										type="button"
+										className={styles.secondaryBtn}
+										onClick={() => addTag(key, val, setVal)}
+									>
+										Dodaj
+									</button>
+								</div>
+								<div className={styles.chips}>
+									{(form[key] || []).map((item) => (
+										<span key={item} className={styles.chip}>
+											{item}
+											<button
+												type="button"
+												onClick={() =>
+													setForm((p) => ({
+														...p,
+														[key]: (p[key] || []).filter((x) => x !== item),
+													}))
+												}
+											>
+												<X size={12} />
+											</button>
+										</span>
+									))}
+								</div>
+							</div>
+						))}
+
+						<div className={styles.row2}>
+							<label className={styles.field}>
+								<span>Typ rekrutacji</span>
+								<select
+									value={form.recruitment?.type || "internal"}
+									onChange={(e) =>
+										setForm({
+											...form,
+											recruitment: {
+												...form.recruitment!,
+												type: e.target.value as RecruitmentType,
+											},
+										})
+									}
+								>
+									<option value="internal">Formularz na stronie</option>
+									<option value="form">Link do formularza</option>
+									<option value="messenger">Messenger</option>
+								</select>
+							</label>
+
+							<label className={styles.field}>
+								<span>Termin zgłoszeń</span>
+								<input
+									type="datetime-local"
+									value={form.recruitment?.deadline || ""}
+									onChange={(e) =>
+										setForm({
+											...form,
+											recruitment: {
+												...form.recruitment!,
+												deadline: e.target.value,
+											},
+										})
+									}
+								/>
+							</label>
+						</div>
+
+						{form.recruitment?.type === "form" && (
+							<label className={styles.field}>
+								<span>Link do formularza</span>
+								<input
+									type="url"
+									value={form.recruitment.formUrl || ""}
+									onChange={(e) =>
+										setForm({
+											...form,
+											recruitment: {
+												...form.recruitment!,
+												formUrl: e.target.value,
+											},
+										})
+									}
+								/>
+							</label>
+						)}
+
+						{form.recruitment?.type === "messenger" && (
+							<label className={styles.field}>
+								<span>Kontakt na Messengerze</span>
+								<input
+									value={form.recruitment.messengerContact || ""}
+									onChange={(e) =>
+										setForm({
+											...form,
+											recruitment: {
+												...form.recruitment!,
+												messengerContact: e.target.value,
+											},
+										})
+									}
+								/>
+							</label>
+						)}
+
+						{form.recruitment?.type === "internal" && (
+							<div className={styles.field}>
+								<span>Pytania rekrutacyjne</span>
+								<QuestionEditor
+									questions={form.recruitment.questions || []}
+									onChange={(next) =>
+										setForm({
+											...form,
+											recruitment: {
+												...form.recruitment!,
+												questions: next,
+											},
+										})
+									}
+								/>
+							</div>
+						)}
+
+						<div className={styles.field}>
+							<span>Załączniki</span>
+							<input type="file" onChange={handleFile} />
+							{attachments.length > 0 && (
+								<div className={styles.attachmentsList}>
+									{attachments.map((f) => (
+										<div key={f.id} className={styles.attachmentRow}>
+											<FileText size={15} />
+											<span className={styles.attachmentName}>{f.name}</span>
+											<button
+												type="button"
+												className={styles.iconBtnDanger}
+												onClick={() => {
+													URL.revokeObjectURL(f.url);
+													setAttachments((prev) =>
+														prev.filter((x) => x.id !== f.id),
+													);
+												}}
+											>
+												<X size={13} />
+											</button>
+										</div>
+									))}
+								</div>
+							)}
 						</div>
 					</div>
 
-					{newType === "select" && (
-						<div className={styles.formField}>
-							<label className={styles.modal__label}>
-								Opcje (oddzielone przecinkami)
-							</label>
-							<input
-								type="text"
-								className={styles.modal__input}
-								value={newOptions}
-								onChange={(e) => setNewOptions(e.target.value)}
-								placeholder="np. Tak, Nie, Może"
-							/>
-						</div>
-					)}
-
-					<div className={styles.formActions}>
+					<div className={styles.modalFooter}>
 						<button
 							type="button"
-							className={styles.modal__btnCancel}
-							onClick={() => setShowAddForm(false)}
+							className={styles.secondaryBtn}
+							onClick={onClose}
+							disabled={saving}
 						>
 							Anuluj
 						</button>
 						<button
-							type="button"
-							className={styles.modal__btnSave}
-							onClick={handleAdd}
+							type="submit"
+							className={styles.primaryBtn}
+							disabled={saving}
 						>
-							Dodaj pytanie
+							{saving
+								? "Zapisywanie..."
+								: isEdit
+									? "Zapisz zmiany"
+									: "Dodaj wakat"}
 						</button>
 					</div>
-				</div>
-			)}
+				</form>
+			</div>
 		</div>
 	);
 }
@@ -2857,26 +1508,33 @@ export default function Vacancies({ title }: { title?: string }) {
 	const [members, setMembers] = useState<
 		{ id: string; name: string; email: string }[]
 	>([]);
+	const [teams, setTeams] = useState<string[]>([]);
 	const [loading, setLoading] = useState(true);
-	const [searchTerm, setSearchTerm] = useState("");
-	const [selectedTeam, setSelectedTeam] = useState<string>("all");
-	const [selectedStatus, setSelectedStatus] = useState<string>("all");
-	const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-	const [isDetailOpen, setIsDetailOpen] = useState(false);
-	const [isFormOpen, setIsFormOpen] = useState(false);
-	const [selectedVacancy, setSelectedVacancy] = useState<Vacancy | null>(null);
-	const [editingVacancy, setEditingVacancy] = useState<Vacancy | null>(null);
-	const [isApplyOpen, setIsApplyOpen] = useState(false);
-	const [applyingVacancy, setApplyingVacancy] = useState<Vacancy | null>(null);
+	const [refreshing, setRefreshing] = useState(false);
 
-	const [confirmDialog, setConfirmDialog] = useState<{
-		isOpen: boolean;
-		vacancy: Vacancy | null;
-	}>({ isOpen: false, vacancy: null });
+	const [searchTerm, setSearchTerm] = useState("");
+	const [selectedTeam, setSelectedTeam] = useState("all");
+	const [selectedStatus, setSelectedStatus] = useState<"all" | VacancyStatus>(
+		"all",
+	);
+	const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+
+	const [selectedVacancy, setSelectedVacancy] = useState<Vacancy | null>(null);
+	const [isDetailOpen, setIsDetailOpen] = useState(false);
+	const [editingVacancy, setEditingVacancy] = useState<Vacancy | null>(null);
+	const [isFormOpen, setIsFormOpen] = useState(false);
+	const [applyingVacancy, setApplyingVacancy] = useState<Vacancy | null>(null);
+	const [isApplyOpen, setIsApplyOpen] = useState(false);
+	const [appliedStatuses, setAppliedStatuses] = useState<
+		Record<string, boolean>
+	>({});
+
+	const [deleteTarget, setDeleteTarget] = useState<Vacancy | null>(null);
 
 	const [currentUser, setCurrentUser] = useState<User>({
 		id: "",
 		name: "",
+		email: "",
 		role: "member",
 		teamId: "",
 	});
@@ -2886,118 +1544,86 @@ export default function Vacancies({ title }: { title?: string }) {
 		currentUser.role === "board" ||
 		currentUser.role === "coordinator";
 
-	const [teams, setTeams] = useState<string[]>([]);
+	const fetchData = useCallback(async (isRefresh = false) => {
+		try {
+			if (isRefresh) setRefreshing(true);
+			else setLoading(true);
 
-	useEffect(() => {
-		const fetchData = async () => {
-			try {
-				setLoading(true);
-				const token = localStorage.getItem("accessToken");
+			const headers = authHeaders();
+			const [userRes, teamsRes, membersRes, vacanciesRes] = await Promise.all([
+				fetch("/api/profile", { headers }).catch(() => null),
+				fetch("/api/teams", { headers }).catch(() => null),
+				fetch("/api/members", { headers }).catch(() => null),
+				fetch("/api/vacancies", { headers }),
+			]);
 
-				if (!token) {
-					logger.warn(" Brak tokenu - przekierowanie do logowania");
-					setLoading(false);
-					return;
-				}
-
-				const userResponse = await fetch("/api/profile", {
-					headers: { Authorization: `Bearer ${token}` },
+			if (userRes?.ok) {
+				const u = await userRes.json();
+				setCurrentUser({
+					id: u.id?.toString() || "",
+					name:
+						`${u.firstName || ""} ${u.lastName || ""}`.trim() || "Użytkownik",
+					email: u.email || "",
+					role: u.role || "member",
+					teamId: u.teamId || "",
 				});
-				if (userResponse.ok) {
-					const userData = await userResponse.json();
-					setCurrentUser({
-						id: userData.id?.toString() || "",
+			}
+
+			if (teamsRes?.ok) {
+				const tData = await teamsRes.json();
+				setTeams(
+					(Array.isArray(tData) ? tData : [])
+						.map((t: any) => t.name || t)
+						.sort(),
+				);
+			}
+
+			if (membersRes?.ok) {
+				const mData = await membersRes.json();
+				setMembers(
+					(Array.isArray(mData) ? mData : []).map((u: any) => ({
+						id: u.id?.toString() || "",
 						name:
-							`${userData.firstName || ""} ${userData.lastName || ""}`.trim() ||
-							"Użytkownik",
-						role: userData.role || "member",
-						teamId: userData.teamId || "",
-					});
-				}
-
-				const teamsResponse = await fetch("/api/teams", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				if (teamsResponse.ok) {
-					const teamsData = await teamsResponse.json();
-					const teamNames = (Array.isArray(teamsData) ? teamsData : []).map(
-						(t: any) => t.name || t,
-					);
-					setTeams(teamNames.sort());
-				}
-
-				const membersResponse = await fetch("/api/members", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				if (membersResponse.ok) {
-					const membersData = await membersResponse.json();
-					const mappedMembers = (
-						Array.isArray(membersData) ? membersData : []
-					).map((user: any) => ({
-						id: user.id?.toString() || "",
-						name:
-							`${user.first_name || ""} ${user.last_name || ""}`.trim() ||
-							user.email ||
+							`${u.first_name || ""} ${u.last_name || ""}`.trim() ||
+							u.email ||
 							"Nieznany",
-						email: user.email || "",
-					}));
-					setMembers(mappedMembers);
-				}
+						email: u.email || "",
+					})),
+				);
+			}
 
-				const vacanciesResponse = await fetch("/api/vacancies", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-
-				if (vacanciesResponse.ok) {
-					const vacanciesData = await vacanciesResponse.json();
-
-					const parseJson = (data: any) => {
-						if (!data) return [];
-						if (Array.isArray(data)) return data;
-						if (typeof data === "string") {
-							try {
-								let parsed = JSON.parse(data);
-
-								if (typeof parsed === "string") {
-									try {
-										parsed = JSON.parse(parsed);
-									} catch {
-										return [];
-									}
-								}
-								return Array.isArray(parsed) ? parsed : [];
-							} catch {
-								return [];
-							}
+			if (vacanciesRes.ok) {
+				const vData = await vacanciesRes.json();
+				const parseList = (raw: any): string[] => {
+					if (Array.isArray(raw)) return raw;
+					if (typeof raw === "string") {
+						try {
+							const p = JSON.parse(raw);
+							return Array.isArray(p) ? p : [];
+						} catch {
+							return [];
 						}
-						return [];
-					};
+					}
+					return [];
+				};
 
-					const mapped = (
-						Array.isArray(vacanciesData) ? vacanciesData : []
-					).map((v: any) => ({
+				const mapped: Vacancy[] = (Array.isArray(vData) ? vData : []).map(
+					(v: any) => ({
 						id: v.id?.toString() || `vacancy-${Date.now()}`,
 						title: v.title || "",
 						icon: v.icon || "Briefcase",
 						description: v.description || "",
-						responsibilities: parseJson(v.responsibilities),
-						requirements: parseJson(v.requirements),
-						niceToHave: parseJson(v.nice_to_have),
+						responsibilities: parseList(v.responsibilities),
+						requirements: parseList(v.requirements),
+						niceToHave: parseList(v.nice_to_have),
 						team: v.team || "",
 						teamId: v.team_id || "",
 						pillar: v.pillar || "",
-
 						contactPerson: {
 							name:
-								v.contact_person?.first_name && v.contact_person?.last_name
-									? `${v.contact_person.first_name} ${v.contact_person.last_name}`.trim()
-									: v.contact_person?.name ||
-										v.recruitment_messenger_contact ||
-										currentUser.name ||
-										"Admin",
+								v.contact_person?.name ||
+								v.recruitment_messenger_contact ||
+								"Admin",
 							email: v.contact_person?.email || "",
 							phone: v.contact_person?.phone || "",
 						},
@@ -3005,476 +1631,341 @@ export default function Vacancies({ title }: { title?: string }) {
 							v.created_at ||
 							v.createdAt ||
 							new Date().toISOString().split("T")[0],
-						status: v.status || "active",
+						status: (v.status as VacancyStatus) || "active",
 						applicants: v.applicants || [],
-						filledBy: v.filled_by || v.filledBy || undefined,
+						filledBy: v.filled_by || v.filledBy,
 						attachments: v.attachments || [],
 						recruitment: {
 							type: v.recruitment_type || v.recruitment?.type || "internal",
-							formUrl:
-								v.recruitment_form_url || v.recruitment?.formUrl || undefined,
+							formUrl: v.recruitment_form_url || v.recruitment?.formUrl,
 							messengerContact:
 								v.recruitment_messenger_contact ||
-								v.recruitment?.messengerContact ||
-								undefined,
-							questions: parseJson(v.questions || v.recruitment?.questions),
+								v.recruitment?.messengerContact,
+							questions: parseList(
+								v.questions || v.recruitment?.questions,
+							) as any,
 							deadline: v.recruitment_deadline || v.recruitment?.deadline || "",
 						},
-					}));
-
-					setVacancies(mapped);
-				} else {
-					logger.warn(" Błąd pobierania wakatów:", vacanciesResponse.status);
-					setVacancies([]);
-				}
-			} catch (error) {
-				logger.error(" Błąd pobierania danych:", error);
-				setVacancies([]);
-				setApplications([]);
-			} finally {
-				setLoading(false);
+					}),
+				);
+				setVacancies(mapped);
 			}
-		};
-
-		fetchData();
+		} catch (err) {
+			logger.error("[Vacancies] Błąd pobierania:", err);
+			toast.error("Nie udało się pobrać wakatów");
+		} finally {
+			setLoading(false);
+			setRefreshing(false);
+		}
 	}, []);
 
 	useEffect(() => {
-		const checkDeadlines = () => {
-			const now = new Date();
-			const updated = vacancies.map((v) => {
-				if (v.recruitment?.deadline) {
-					const deadline = new Date(v.recruitment.deadline);
-					if (deadline < now && v.status === "active") {
-						return { ...v, status: "recruiting" as VacancyStatus };
+		fetchData(false);
+	}, [fetchData]);
+
+	useEffect(() => {
+		if (!vacancies.length || !currentUser.id) return;
+		let cancelled = false;
+		(async () => {
+			const next: Record<string, boolean> = {};
+			for (const v of vacancies) {
+				try {
+					const res = await fetch(`/api/vacancies/${v.id}/check-application`, {
+						headers: authHeaders(),
+					});
+					if (res.ok) {
+						const d = await res.json();
+						next[v.id] = Boolean(d.hasApplied);
 					}
-					if (deadline >= now && v.status === "recruiting") {
-						return { ...v, status: "active" as VacancyStatus };
-					}
+				} catch {
+					next[v.id] = false;
 				}
-				return v;
-			});
-
-			const hasChanges = updated.some(
-				(v, i) => v.status !== vacancies[i].status,
-			);
-			if (hasChanges) {
-				setVacancies(updated);
 			}
+			if (!cancelled) setAppliedStatuses(next);
+		})();
+		return () => {
+			cancelled = true;
 		};
+	}, [vacancies, currentUser.id]);
 
-		checkDeadlines();
-		const interval = setInterval(checkDeadlines, 60000);
-		return () => clearInterval(interval);
+	const stats = useMemo(() => {
+		return {
+			active: vacancies.filter((v) => v.status === "active").length,
+			recruiting: vacancies.filter((v) => v.status === "recruiting").length,
+			filled: vacancies.filter((v) => v.status === "filled").length,
+		};
 	}, [vacancies]);
 
 	const filteredVacancies = useMemo(() => {
+		const q = searchTerm.trim().toLowerCase();
+		const order: Record<VacancyStatus, number> = {
+			active: 0,
+			recruiting: 1,
+			filled: 2,
+		};
 		return vacancies
-			.filter((vacancy) => {
-				const matchesSearch =
-					vacancy.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-					vacancy.description
-						.toLowerCase()
-						.includes(searchTerm.toLowerCase()) ||
-					vacancy.team.toLowerCase().includes(searchTerm.toLowerCase()) ||
-					vacancy.responsibilities.some((r) =>
-						r.toLowerCase().includes(searchTerm.toLowerCase()),
-					) ||
-					vacancy.requirements.some((r) =>
-						r.toLowerCase().includes(searchTerm.toLowerCase()),
-					);
-
-				const matchesTeam =
-					selectedTeam === "all" || vacancy.team === selectedTeam;
-				const matchesStatus =
-					selectedStatus === "all" || vacancy.status === selectedStatus;
-
-				return matchesSearch && matchesTeam && matchesStatus;
+			.filter((v) => {
+				if (selectedTeam !== "all" && v.team !== selectedTeam) return false;
+				if (selectedStatus !== "all" && v.status !== selectedStatus)
+					return false;
+				if (!q) return true;
+				return (
+					v.title.toLowerCase().includes(q) ||
+					v.description.toLowerCase().includes(q) ||
+					v.team.toLowerCase().includes(q) ||
+					v.responsibilities.some((r) => r.toLowerCase().includes(q)) ||
+					v.requirements.some((r) => r.toLowerCase().includes(q))
+				);
 			})
 			.sort((a, b) => {
-				const statusOrder = { active: 0, recruiting: 1, filled: 2 };
-				const statusCompare = statusOrder[a.status] - statusOrder[b.status];
-				if (statusCompare !== 0) return statusCompare;
-				return (
-					new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-				);
+				const diff = order[a.status] - order[b.status];
+				return diff !== 0
+					? diff
+					: new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
 			});
 	}, [vacancies, searchTerm, selectedTeam, selectedStatus]);
-	const activeCount = vacancies.filter((v) => v.status === "active").length;
-
-	const handleViewVacancy = (vacancy: Vacancy) => {
-		setSelectedVacancy(vacancy);
-		setIsDetailOpen(true);
-	};
-
-	const handleAddVacancy = () => {
-		setEditingVacancy(null);
-		setIsFormOpen(true);
-	};
-
-	const handleOpenApply = (vacancy: Vacancy) => {
-		setApplyingVacancy(vacancy);
-		setIsApplyOpen(true);
-	};
 
 	const handleSubmitApplication = async (
 		vacancy: Vacancy,
 		answers: Record<string, string>,
 		message: string,
 	) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-
-			const existingApplication = applications.find(
-				(a) => a.vacancyId === vacancy.id && a.userId === currentUser.id,
-			);
-			if (existingApplication) {
-				toast.error("Już zgłosiłeś się na to stanowisko!");
-				return;
-			}
-
-			const finalMessage =
-				message && message.trim() !== "" ? message : undefined;
-
-			const newApplication: Application = {
-				id: `app-${crypto.randomUUID()}`,
-				vacancyId: vacancy.id,
-				userId: currentUser.id,
-				userName: currentUser.name,
-				userEmail: "jan.kowalski@silamlodych.pl",
-				message: finalMessage,
-				appliedAt: new Date().toISOString().split("T")[0],
-				status: "pending",
-				answers: answers,
-			};
-
-			setApplications([...applications, newApplication]);
-
-			const updatedVacancies = vacancies.map((v) => {
-				if (v.id === vacancy.id) {
-					return {
-						...v,
-						applicants: [...(v.applicants || []), currentUser.id],
-					};
-				}
-				return v;
-			});
-			setVacancies(updatedVacancies);
-
-			setAppliedStatuses((prev) => ({
-				...prev,
-				[vacancy.id]: true,
-			}));
-
-			try {
-				logger.debug(
-					" Wysyłam zgłoszenie do:",
-					`/api/vacancies/${vacancy.id}/apply`,
-				);
-				logger.debug(" Dane:", {
-					message: finalMessage || "",
-					answers: answers || {},
-				});
-
-				const response = await fetch(`/api/vacancies/${vacancy.id}/apply`, {
-					method: "POST",
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						message: finalMessage || "",
-						answers: answers || {},
-					}),
-				});
-
-				logger.debug(" Status odpowiedzi:", response.status);
-
-				if (!response.ok) {
-					const errorText = await response.text();
-					logger.warn(" Backend zwrócił błąd:", response.status, errorText);
-				} else {
-					const result = await response.json();
-					logger.debug(" Zapisano w backendzie:", result);
-				}
-			} catch (error) {
-				logger.warn(" Backend niedostępny, zapisano lokalnie:", error);
-			}
-
-			toast.success(
-				`Zgłoszenie na stanowisko "${vacancy.title}" zostało wysłane!`,
-			);
-
-			setIsApplyOpen(false);
-			setApplyingVacancy(null);
-		} catch (error) {
-			logger.error("Błąd zgłaszania:", error);
-			toast.error("Nie udało się zgłosić na wakat");
-		}
-	};
-
-	const handleEditVacancy = (vacancy: Vacancy) => {
-		setEditingVacancy(vacancy);
-		setIsFormOpen(true);
-	};
-
-	const handleDeleteVacancy = (vacancy: Vacancy) => {
-		setConfirmDialog({ isOpen: true, vacancy });
-	};
-
-	const confirmDeleteVacancy = async () => {
-		const vacancy = confirmDialog.vacancy;
-		if (!vacancy) return;
-
-		setConfirmDialog({ isOpen: false, vacancy: null });
+		const app: Application = {
+			id: `app-${crypto.randomUUID()}`,
+			vacancyId: vacancy.id,
+			userId: currentUser.id,
+			userName: currentUser.name,
+			userEmail: currentUser.email || "czlonek@silamlodych.pl",
+			message: message.trim() || undefined,
+			appliedAt: new Date().toISOString().split("T")[0],
+			status: "pending",
+			answers,
+		};
+		setApplications((prev) => [...prev, app]);
+		setAppliedStatuses((prev) => ({ ...prev, [vacancy.id]: true }));
+		setVacancies((prev) =>
+			prev.map((v) =>
+				v.id === vacancy.id
+					? { ...v, applicants: [...(v.applicants || []), currentUser.id] }
+					: v,
+			),
+		);
 
 		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/vacancies/${vacancy.id}`, {
-				method: "DELETE",
-				headers: {
-					Authorization: `Bearer ${token}`,
-				},
+			await fetch(`/api/vacancies/${vacancy.id}/apply`, {
+				method: "POST",
+				headers: { ...authHeaders(), "Content-Type": "application/json" },
+				body: JSON.stringify({ message: message.trim() || "", answers }),
 			});
-
-			if (!response.ok) {
-				throw new Error("Błąd usuwania");
-			}
-
-			setVacancies(vacancies.filter((v) => v.id !== vacancy.id));
-			toast.success(`Wakat "${vacancy.title}" został usunięty.`);
-		} catch (error) {
-			logger.error("Błąd usuwania:", error);
-
-			setVacancies(vacancies.filter((v) => v.id !== vacancy.id));
-			toast.success(`Wakat "${vacancy.title}" został usunięty lokalnie.`);
+		} catch (err) {
+			logger.warn("[Vacancies] Zapisano zgłoszenie lokalnie:", err);
 		}
-	};
-
-	const cancelDeleteVacancy = () => {
-		setConfirmDialog({ isOpen: false, vacancy: null });
+		toast.success(`Zgłoszono kandydaturę na „${vacancy.title}”`);
 	};
 
 	const handleSaveVacancy = async (vacancy: Vacancy) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const isEdit = vacancies.some((v) => v.id === vacancy.id);
-
-			if (isEdit) {
-				setVacancies(vacancies.map((v) => (v.id === vacancy.id ? vacancy : v)));
-				toast.success(`Wakat "${vacancy.title}" został zaktualizowany!`);
-			} else {
-				const newVacancy = {
-					...vacancy,
-					id: `vacancy-${Date.now()}`,
-				};
-				setVacancies([newVacancy, ...vacancies]);
-				toast.success(`Wakat "${vacancy.title}" został dodany!`);
-			}
-
-			try {
-				const url = isEdit ? `/api/vacancies/${vacancy.id}` : "/api/vacancies";
-				const method = isEdit ? "PUT" : "POST";
-
-				await fetch(url, {
-					method: method,
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						title: vacancy.title,
-						icon: vacancy.icon,
-						description: vacancy.description,
-						responsibilities: JSON.stringify(vacancy.responsibilities),
-						requirements: JSON.stringify(vacancy.requirements),
-						nice_to_have: JSON.stringify(vacancy.niceToHave || []),
-						team: vacancy.team,
-						team_id: vacancy.teamId,
-						pillar: vacancy.pillar || "",
-						status: vacancy.status,
-						recruitment_type: vacancy.recruitment.type,
-						recruitment_deadline: vacancy.recruitment.deadline,
-						recruitment_form_url: vacancy.recruitment.formUrl || "",
-						recruitment_messenger_contact:
-							vacancy.recruitment.messengerContact || "",
-						questions: vacancy.recruitment.questions || [],
-					}),
-				});
-			} catch (error) {
-				logger.warn(" Backend niedostępny, zapisano lokalnie");
-			}
-		} catch (error) {
-			logger.error("Błąd zapisywania:", error);
-			toast.error("Nie udało się zapisać wakatu");
-		}
-	};
-
-	const handleApply = (vacancy: Vacancy) => {
-		const existingApplication = applications.find(
-			(a) => a.vacancyId === vacancy.id && a.userId === currentUser.id,
+		const exists = vacancies.some((v) => v.id === vacancy.id);
+		setVacancies((prev) =>
+			exists
+				? prev.map((v) => (v.id === vacancy.id ? vacancy : v))
+				: [vacancy, ...prev],
 		);
-		if (existingApplication) {
-			toast.error("Już zgłosiłeś się na to stanowisko!");
-			return;
-		}
-
-		if (
-			window.confirm(
-				`Czy chcesz zgłosić swoją kandydaturę na stanowisko "${vacancy.title}"?`,
-			)
-		) {
-			const newApplication: Application = {
-				id: `app-${crypto.randomUUID()}`,
-				vacancyId: vacancy.id,
-				userId: currentUser.id,
-				userName: currentUser.name,
-				userEmail: "jan.kowalski@silamlodych.pl",
-				message: "",
-				appliedAt: new Date().toISOString().split("T")[0],
-				status: "pending",
-			};
-
-			setApplications([...applications, newApplication]);
-
-			const updatedVacancies = vacancies.map((v) => {
-				if (v.id === vacancy.id) {
-					return {
-						...v,
-						applicants: [...(v.applicants || []), currentUser.id],
-					};
-				}
-				return v;
+		try {
+			await fetch(exists ? `/api/vacancies/${vacancy.id}` : "/api/vacancies", {
+				method: exists ? "PUT" : "POST",
+				headers: { ...authHeaders(), "Content-Type": "application/json" },
+				body: JSON.stringify({
+					title: vacancy.title,
+					icon: vacancy.icon,
+					description: vacancy.description,
+					responsibilities: JSON.stringify(vacancy.responsibilities),
+					requirements: JSON.stringify(vacancy.requirements),
+					nice_to_have: JSON.stringify(vacancy.niceToHave || []),
+					team: vacancy.team,
+					team_id: vacancy.teamId,
+					pillar: vacancy.pillar || "",
+					status: vacancy.status,
+					recruitment_type: vacancy.recruitment.type,
+					recruitment_deadline: vacancy.recruitment.deadline,
+					recruitment_form_url: vacancy.recruitment.formUrl || "",
+					recruitment_messenger_contact:
+						vacancy.recruitment.messengerContact || "",
+					questions: vacancy.recruitment.questions || [],
+				}),
 			});
-			setVacancies(updatedVacancies);
-
-			toast.success(
-				`Zgłoszenie na stanowisko "${vacancy.title}" zostało wysłane!`,
-			);
+		} catch (err) {
+			logger.warn("[Vacancies] Zapisano wakat lokalnie:", err);
 		}
+		toast.success(exists ? "Zaktualizowano wakat" : "Dodano wakat");
 	};
 
-	const [appliedStatuses, setAppliedStatuses] = useState<
-		Record<string, boolean>
-	>({});
-
-	const checkAllApplications = async () => {
-		const statuses: Record<string, boolean> = {};
-		for (const vacancy of vacancies) {
-			try {
-				const token = localStorage.getItem("accessToken");
-				const response = await fetch(
-					`/api/vacancies/${vacancy.id}/check-application`,
-					{
-						headers: {
-							Authorization: `Bearer ${token}`,
-						},
-					},
-				);
-				if (response.ok) {
-					const data = await response.json();
-					statuses[vacancy.id] = data.hasApplied;
-				}
-			} catch (error) {
-				logger.error("Błąd sprawdzania:", error);
-				statuses[vacancy.id] = false;
-			}
+	const confirmDelete = async () => {
+		if (!deleteTarget) return;
+		const target = deleteTarget;
+		setDeleteTarget(null);
+		setVacancies((prev) => prev.filter((v) => v.id !== target.id));
+		try {
+			await fetch(`/api/vacancies/${target.id}`, {
+				method: "DELETE",
+				headers: authHeaders(),
+			});
+		} catch (err) {
+			logger.warn("[Vacancies] Usunięto wakat lokalnie:", err);
 		}
-		setAppliedStatuses(statuses);
-	};
-
-	useEffect(() => {
-		if (vacancies.length > 0 && currentUser.id) {
-			checkAllApplications();
-		}
-	}, [vacancies, currentUser.id]);
-
-	const hasApplied = (vacancyId: string) => {
-		return appliedStatuses[vacancyId] || false;
-	};
-
-	const clearFilters = () => {
-		setSearchTerm("");
-		setSelectedTeam("all");
-		setSelectedStatus("all");
+		toast.success(`Usunięto wakat „${target.title}”`);
 	};
 
 	if (loading) {
 		return (
-			<div className={styles.vacancies}>
-				<div className={styles.loading}>
-					<div className={styles.loading__spinner}></div>
+			<div className={styles.page}>
+				<div className={styles.loadingBox}>
+					<div className={styles.spinner} />
+					<span>Ładowanie wakatów...</span>
 				</div>
 			</div>
 		);
 	}
-	const getWakatLabel = (count: number) => {
-		if (count === 1) return "aktywny wakat";
-		if (
-			count % 10 >= 2 &&
-			count % 10 <= 4 &&
-			(count % 100 < 12 || count % 100 > 14)
-		) {
-			return "aktywne wakaty";
-		}
-		return "aktywnych wakatów";
-	};
 
 	return (
-		<div className={styles.vacancies}>
-			<h1>{title ?? "Wakaty"}</h1>
-			<div className={styles.header}>
-				<div className={styles.header__left}>
-					<h1 className={styles.header__title}>
-						Wolne stanowiska w Sile Młodych
-					</h1>
-					<p className={styles.header__subtitle}>
-						Sprawdź aktualnie dostępne funkcje i dołącz do zespołów, w których
-						możesz rozwijać swoje umiejętności.
-					</p>
-					<div className={styles.header__stats}>
-						<span className={styles.header__stat}>
-							<Briefcase size={18} />
-							{activeCount} {getWakatLabel(activeCount)}
-						</span>
-						<span className={styles.header__stat}>
-							<Users size={18} />
-							{vacancies.length} wszystkich wakatów
-						</span>
+		<div className={styles.page}>
+			<header className={styles.header}>
+				<div className={styles.titleWrap}>
+					<span className={styles.titleIcon}>
+						<Briefcase size={22} />
+					</span>
+					<div>
+						<h1 className={styles.title}>
+							{title ?? "Wolne stanowiska w Sile Młodych"}
+						</h1>
+						<p className={styles.subtitle}>
+							Sprawdź aktualne funkcje i dołącz do zespołów, w których możesz
+							rozwijać swoje umiejętności.
+						</p>
 					</div>
 				</div>
-				{canManage && (
-					<button className={styles.header__addBtn} onClick={handleAddVacancy}>
-						<Plus size={18} />
-						Dodaj wakat
-					</button>
-				)}
-			</div>
 
-			<div className={styles.filters}>
-				<div className={styles.filters__search}>
-					<Search size={18} className={styles.filters__searchIcon} />
-					<input
-						type="text"
-						className={styles.filters__searchInput}
-						placeholder="Szukaj wakatów..."
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-					{searchTerm && (
+				<div className={styles.headerActions}>
+					<button
+						type="button"
+						className={styles.secondaryBtn}
+						onClick={() => fetchData(true)}
+						disabled={refreshing}
+					>
+						<RefreshCw
+							size={15}
+							className={refreshing ? styles.spin : undefined}
+						/>
+						Odśwież
+					</button>
+					{canManage && (
 						<button
-							className={styles.filters__clear}
-							onClick={() => setSearchTerm("")}
+							type="button"
+							className={styles.primaryBtn}
+							onClick={() => {
+								setEditingVacancy(null);
+								setIsFormOpen(true);
+							}}
 						>
-							<X size={14} />
+							<Plus size={16} />
+							Dodaj wakat
 						</button>
 					)}
 				</div>
+			</header>
 
-				<div className={styles.filters__group}>
-					<Filter size={16} className={styles.filters__groupIcon} />
+			<section className={styles.kpiRow}>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>Wszystkie</span>
+					<strong className={styles.kpiValue}>{vacancies.length}</strong>
+				</div>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>Aktywne</span>
+					<strong className={styles.kpiValue}>{stats.active}</strong>
+				</div>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>W rekrutacji</span>
+					<strong className={styles.kpiValue}>{stats.recruiting}</strong>
+				</div>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>Obsadzone</span>
+					<strong className={styles.kpiValue}>{stats.filled}</strong>
+				</div>
+			</section>
+
+			<section className={styles.panel}>
+				<div className={styles.tabsBar}>
+					<div className={styles.tabs} role="tablist">
+						{(
+							[
+								["all", "Wszystkie", vacancies.length],
+								["active", "Aktywne", stats.active],
+								["recruiting", "W rekrutacji", stats.recruiting],
+								["filled", "Obsadzone", stats.filled],
+							] as const
+						).map(([key, label, count]) => (
+							<button
+								key={key}
+								type="button"
+								role="tab"
+								aria-selected={selectedStatus === key}
+								onClick={() => setSelectedStatus(key)}
+								className={`${styles.tabBtn} ${
+									selectedStatus === key ? styles.tabBtnActive : ""
+								}`}
+							>
+								{label}
+								<span className={styles.countPill}>{count}</span>
+							</button>
+						))}
+					</div>
+
+					<div className={styles.viewSwitch}>
+						<button
+							type="button"
+							className={`${styles.viewBtn} ${
+								viewMode === "grid" ? styles.viewBtnActive : ""
+							}`}
+							onClick={() => setViewMode("grid")}
+							title="Siatka"
+						>
+							<Grid size={15} />
+							Siatka
+						</button>
+						<button
+							type="button"
+							className={`${styles.viewBtn} ${
+								viewMode === "list" ? styles.viewBtnActive : ""
+							}`}
+							onClick={() => setViewMode("list")}
+							title="Lista"
+						>
+							<List size={15} />
+							Lista
+						</button>
+					</div>
+				</div>
+
+				<div className={styles.toolbar}>
+					<div className={styles.searchBox}>
+						<Search size={17} className={styles.searchIcon} />
+						<input
+							value={searchTerm}
+							onChange={(e) => setSearchTerm(e.target.value)}
+							placeholder="Szukaj wakatów, zespołów, wymagań..."
+						/>
+						{searchTerm && (
+							<button
+								type="button"
+								className={styles.searchClear}
+								onClick={() => setSearchTerm("")}
+							>
+								<X size={14} />
+							</button>
+						)}
+					</div>
+
 					<select
-						className={styles.filters__select}
+						className={styles.select}
 						value={selectedTeam}
 						onChange={(e) => setSelectedTeam(e.target.value)}
 					>
@@ -3486,101 +1977,106 @@ export default function Vacancies({ title }: { title?: string }) {
 						))}
 					</select>
 
-					<select
-						className={styles.filters__select}
-						value={selectedStatus}
-						onChange={(e) => setSelectedStatus(e.target.value)}
-					>
-						<option value="all">Wszystkie statusy</option>
-						<option value="active">Aktywne</option>
-						<option value="recruiting">W trakcie rekrutacji</option>
-						<option value="filled">Obsadzone</option>
-					</select>
-
-					<div className={styles.filters__viewToggle}>
+					{(searchTerm ||
+						selectedTeam !== "all" ||
+						selectedStatus !== "all") && (
 						<button
-							className={`${styles.filters__viewBtn} ${viewMode === "grid" ? styles.filters__viewBtnActive : ""}`}
-							onClick={() => setViewMode("grid")}
-							title="Widok kafelków"
+							type="button"
+							className={styles.secondaryBtn}
+							onClick={() => {
+								setSearchTerm("");
+								setSelectedTeam("all");
+								setSelectedStatus("all");
+							}}
 						>
-							<Grid size={18} />
-						</button>
-						<button
-							className={`${styles.filters__viewBtn} ${viewMode === "list" ? styles.filters__viewBtnActive : ""}`}
-							onClick={() => setViewMode("list")}
-							title="Widok listy"
-						>
-							<List size={18} />
-						</button>
-					</div>
-
-					{(selectedTeam !== "all" ||
-						selectedStatus !== "all" ||
-						searchTerm) && (
-						<button className={styles.filters__reset} onClick={clearFilters}>
-							Wyczyść filtry
+							Resetuj
 						</button>
 					)}
 				</div>
-			</div>
 
-			<div
-				className={`${styles.vacanciesGrid} ${viewMode === "list" ? styles.vacanciesGridList : ""}`}
-			>
 				{filteredVacancies.length === 0 ? (
-					<div className={styles.emptyState}>
-						<Briefcase size={48} className={styles.emptyState__icon} />
-						<h3 className={styles.emptyState__title}>Brak wakatów</h3>
-						<p className={styles.emptyState__description}>
+					<div className={styles.empty}>
+						<Briefcase size={42} />
+						<h3>Brak wakatów</h3>
+						<p>
 							{searchTerm || selectedTeam !== "all" || selectedStatus !== "all"
-								? "Nie znaleziono wakatów spełniających kryteria wyszukiwania."
-								: canManage
-									? "Nie ma jeszcze żadnych wakatów. Kliknij 'Dodaj wakat' aby utworzyć pierwszy."
-									: "Nie ma jeszcze żadnych wakatów."}
+								? "Nie znaleziono wakatów spełniających kryteria."
+								: "Nie dodano jeszcze żadnych wakatów."}
 						</p>
-						{canManage &&
-							filteredVacancies.length === 0 &&
-							!searchTerm &&
-							selectedTeam === "all" &&
-							selectedStatus === "all" && (
-								<button
-									className={styles.emptyState__btn}
-									onClick={handleAddVacancy}
-								>
-									<Plus size={16} />
-									Dodaj pierwszy wakat
-								</button>
-							)}
+						{canManage && vacancies.length === 0 && (
+							<button
+								type="button"
+								className={styles.primaryBtn}
+								onClick={() => {
+									setEditingVacancy(null);
+									setIsFormOpen(true);
+								}}
+							>
+								<Plus size={16} />
+								Dodaj pierwszy wakat
+							</button>
+						)}
 					</div>
 				) : (
-					filteredVacancies.map((vacancy) => (
-						<VacancyCard
-							key={`${vacancy.id}-${hasApplied(vacancy.id)}`}
-							vacancy={vacancy}
-							currentUser={currentUser}
-							onView={handleViewVacancy}
-							onEdit={canManage ? handleEditVacancy : undefined}
-							onDelete={canManage ? handleDeleteVacancy : undefined}
-							onApply={handleOpenApply}
-							viewMode={viewMode}
-							hasApplied={hasApplied(vacancy.id)}
-						/>
-					))
+					<div
+						className={`${viewMode === "list" ? styles.list : styles.grid} ${
+							viewMode === "grid" && filteredVacancies.length === 1
+								? styles.gridSingle
+								: ""
+						}`}
+					>
+						{filteredVacancies.map((vacancy) => (
+							<VacancyCard
+								key={vacancy.id}
+								vacancy={vacancy}
+								canManage={canManage}
+								viewMode={viewMode}
+								hasApplied={Boolean(appliedStatuses[vacancy.id])}
+								onView={(v) => {
+									setSelectedVacancy(v);
+									setIsDetailOpen(true);
+								}}
+								onEdit={(v) => {
+									setEditingVacancy(v);
+									setIsFormOpen(true);
+								}}
+								onDelete={(v) => setDeleteTarget(v)}
+								onApply={(v) => {
+									setApplyingVacancy(v);
+									setIsApplyOpen(true);
+								}}
+							/>
+						))}
+					</div>
 				)}
-			</div>
+			</section>
 
 			<VacancyDetailModal
 				isOpen={isDetailOpen}
 				vacancy={selectedVacancy}
-				currentUser={currentUser}
+				canManage={canManage}
+				hasApplied={
+					selectedVacancy ? Boolean(appliedStatuses[selectedVacancy.id]) : false
+				}
+				applications={applications}
 				onClose={() => {
 					setIsDetailOpen(false);
 					setSelectedVacancy(null);
 				}}
-				onApply={handleApply}
-				onOpenApply={handleOpenApply}
-				hasApplied={selectedVacancy ? hasApplied(selectedVacancy.id) : false}
-				applications={applications}
+				onOpenApply={(v) => {
+					setApplyingVacancy(v);
+					setIsApplyOpen(true);
+				}}
+				onApplicationDecision={(appId, status) => {
+					setApplications((prev) =>
+						prev.map((a) => (a.id === appId ? { ...a, status } : a)),
+					);
+					toast.success(
+						status === "accepted"
+							? "Zaakceptowano zgłoszenie"
+							: "Odrzucono zgłoszenie",
+					);
+				}}
 			/>
 
 			<VacancyFormModal
@@ -3588,19 +2084,17 @@ export default function Vacancies({ title }: { title?: string }) {
 				vacancy={editingVacancy}
 				currentUser={currentUser}
 				teams={teams}
+				members={members}
 				onClose={() => {
 					setIsFormOpen(false);
 					setEditingVacancy(null);
 				}}
 				onSave={handleSaveVacancy}
-				members={members}
-				onDelete={canManage ? handleDeleteVacancy : undefined}
 			/>
 
 			<ApplyModal
 				isOpen={isApplyOpen}
 				vacancy={applyingVacancy}
-				currentUser={currentUser}
 				onClose={() => {
 					setIsApplyOpen(false);
 					setApplyingVacancy(null);
@@ -3609,13 +2103,13 @@ export default function Vacancies({ title }: { title?: string }) {
 			/>
 
 			<ConfirmDialog
-				isOpen={confirmDialog.isOpen}
+				isOpen={Boolean(deleteTarget)}
 				title="Potwierdź usunięcie"
-				message={`Czy na pewno chcesz usunąć wakat "${confirmDialog.vacancy?.title}"? Tej operacji nie można cofnąć.`}
+				message={`Czy na pewno chcesz usunąć wakat „${deleteTarget?.title ?? ""}”? Tej operacji nie można cofnąć.`}
 				confirmText="Usuń"
 				cancelText="Anuluj"
-				onConfirm={confirmDeleteVacancy}
-				onCancel={cancelDeleteVacancy}
+				onConfirm={confirmDelete}
+				onCancel={() => setDeleteTarget(null)}
 			/>
 		</div>
 	);

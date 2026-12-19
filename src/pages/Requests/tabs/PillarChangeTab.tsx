@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import {
+	AlertCircle,
+	CheckCircle,
+	Clock,
 	Plus,
 	X,
-	CheckCircle,
 	XCircle,
-	Clock,
-	AlertCircle,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import styles from "./PillarChangeTab.module.css";
@@ -71,12 +71,20 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 	return (await res.json()) as T;
 }
 
-const STATUS_LABEL: Record<string, string> = {
+const STATUS_LABEL: Record<PillarRequest["status"], string> = {
 	pending: "Oczekujący",
 	approved: "Zatwierdzony",
 	rejected: "Odrzucony",
 	cancelled: "Anulowany",
 };
+
+const FILTER_OPTIONS: ReadonlyArray<{ key: StatusFilter; label: string }> = [
+	{ key: "all", label: "Wszystkie" },
+	{ key: "pending", label: "Oczekujące" },
+	{ key: "approved", label: "Zatwierdzone" },
+	{ key: "rejected", label: "Odrzucone" },
+	{ key: "cancelled", label: "Anulowane" },
+];
 
 function fullName(p?: { first_name?: string; last_name?: string } | null) {
 	if (!p) return "—";
@@ -87,7 +95,7 @@ function fullName(p?: { first_name?: string; last_name?: string } | null) {
 function initials(p?: { first_name?: string; last_name?: string } | null) {
 	const a = p?.first_name?.[0] || "";
 	const b = p?.last_name?.[0] || "";
-	return `${a}${b}` || "?";
+	return `${a}${b}`.toUpperCase() || "?";
 }
 
 function fmtDate(v?: string | null) {
@@ -106,6 +114,7 @@ function fmtDate(v?: string | null) {
 export default function PillarChangeTab() {
 	const { user } = useAuth();
 	const isAdminOrBoard = user?.role === "admin" || user?.role === "board";
+	const currentUserId = Number(user?.id);
 
 	const [pillars, setPillars] = useState<PillarOption[]>([]);
 	const [requests, setRequests] = useState<PillarRequest[]>([]);
@@ -123,32 +132,33 @@ export default function PillarChangeTab() {
 	const [reviewComment, setReviewComment] = useState("");
 	const [reviewSubmitting, setReviewSubmitting] = useState(false);
 	const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+	const [cancellingId, setCancellingId] = useState<number | null>(null);
 
-	const loadAll = async () => {
+	const loadAll = useCallback(async () => {
 		setLoading(true);
 		setError(null);
 		try {
 			const [pillarsRes, requestsRes] = await Promise.all([
-				apiFetch<any[]>(`${API_BASE}/teams`),
+				apiFetch<Array<{ id: number; name?: string }>>(`${API_BASE}/teams`),
 				apiFetch<PillarRequest[]>(`${API_BASE}/pillar-requests`),
 			]);
 
 			const filary = pillarsRes
 				.filter((t) => String(t.name || "").startsWith("Filar "))
-				.map((t) => ({ id: t.id, name: t.name }));
+				.map((t) => ({ id: t.id, name: String(t.name) }));
 
 			setPillars(filary);
-			setRequests(requestsRes);
-		} catch (e: any) {
-			setError(e?.message || "Nie udało się pobrać danych");
+			setRequests(Array.isArray(requestsRes) ? requestsRes : []);
+		} catch (e: unknown) {
+			setError(e instanceof Error ? e.message : "Nie udało się pobrać danych");
 		} finally {
 			setLoading(false);
 		}
-	};
+	}, []);
 
 	useEffect(() => {
 		loadAll();
-	}, []);
+	}, [loadAll]);
 
 	const handleSubmit = async () => {
 		if (!toPillarId) {
@@ -170,8 +180,10 @@ export default function PillarChangeTab() {
 			setReason("");
 			toast.success("Wniosek o zmianę filaru został wysłany");
 			await loadAll();
-		} catch (e: any) {
-			setSubmitError(e?.message || "Nie udało się złożyć wniosku");
+		} catch (e: unknown) {
+			setSubmitError(
+				e instanceof Error ? e.message : "Nie udało się złożyć wniosku",
+			);
 		} finally {
 			setSubmitting(false);
 		}
@@ -193,14 +205,17 @@ export default function PillarChangeTab() {
 				status === "approved" ? "Wniosek zatwierdzony" : "Wniosek odrzucony",
 			);
 			await loadAll();
-		} catch (e: any) {
-			toast.error(e?.message || "Nie udało się rozpatrzyć wniosku");
+		} catch (e: unknown) {
+			toast.error(
+				e instanceof Error ? e.message : "Nie udało się rozpatrzyć wniosku",
+			);
 		} finally {
 			setReviewSubmitting(false);
 		}
 	};
 
 	const handleCancel = async (id: number) => {
+		setCancellingId(id);
 		try {
 			await apiFetch(`${API_BASE}/pillar-requests/${id}`, {
 				method: "PUT",
@@ -209,10 +224,39 @@ export default function PillarChangeTab() {
 			setConfirmCancelId(null);
 			toast.success("Wniosek został anulowany");
 			await loadAll();
-		} catch (e: any) {
-			toast.error(e?.message || "Nie udało się anulować");
+		} catch (e: unknown) {
+			toast.error(e instanceof Error ? e.message : "Nie udało się anulować");
+		} finally {
+			setCancellingId(null);
 		}
 	};
+
+	const myPendingRequest = useMemo(
+		() =>
+			requests.find(
+				(r) => r.user?.id === currentUserId && r.status === "pending",
+			),
+		[requests, currentUserId],
+	);
+
+	const filteredRequests = useMemo(
+		() =>
+			statusFilter === "all"
+				? requests
+				: requests.filter((r) => r.status === statusFilter),
+		[requests, statusFilter],
+	);
+
+	const counts = useMemo<Record<StatusFilter, number>>(
+		() => ({
+			all: requests.length,
+			pending: requests.filter((r) => r.status === "pending").length,
+			approved: requests.filter((r) => r.status === "approved").length,
+			rejected: requests.filter((r) => r.status === "rejected").length,
+			cancelled: requests.filter((r) => r.status === "cancelled").length,
+		}),
+		[requests],
+	);
 
 	if (loading) {
 		return <div className={styles.stateBox}>Ładowanie wniosków…</div>;
@@ -223,35 +267,10 @@ export default function PillarChangeTab() {
 		);
 	}
 
-	const myPendingRequest = requests.find(
-		(r) => r.user.id === Number(user?.id) && r.status === "pending",
-	);
-
-	const filteredRequests =
-		statusFilter === "all"
-			? requests
-			: requests.filter((r) => r.status === statusFilter);
-
-	const counts: Record<StatusFilter, number> = {
-		all: requests.length,
-		pending: requests.filter((r) => r.status === "pending").length,
-		approved: requests.filter((r) => r.status === "approved").length,
-		rejected: requests.filter((r) => r.status === "rejected").length,
-		cancelled: requests.filter((r) => r.status === "cancelled").length,
-	};
-
-	const filterOptions: { key: StatusFilter; label: string }[] = [
-		{ key: "all", label: "Wszystkie" },
-		{ key: "pending", label: "Oczekujące" },
-		{ key: "approved", label: "Zatwierdzone" },
-		{ key: "rejected", label: "Odrzucone" },
-		{ key: "cancelled", label: "Anulowane" },
-	];
-
 	return (
 		<div className={styles.wrapper}>
 			<div className={styles.header}>
-				<div>
+				<div className={styles.headerText}>
 					<h2 className={styles.title}>Zmiana filaru</h2>
 					<p className={styles.subtitle}>
 						Złóż wniosek o przeniesienie do innego filaru. Zostanie on
@@ -274,7 +293,10 @@ export default function PillarChangeTab() {
 			{myPendingRequest && !formOpen && (
 				<div className={styles.infoBox}>
 					<Clock size={18} />
-					Masz już wniosek w trakcie rozpatrywania. Poczekaj na decyzję zarządu.
+					<span>
+						Masz już wniosek w trakcie rozpatrywania. Poczekaj na decyzję
+						zarządu.
+					</span>
 				</div>
 			)}
 
@@ -326,7 +348,7 @@ export default function PillarChangeTab() {
 						{submitError && (
 							<div className={styles.errorBox}>
 								<AlertCircle size={16} />
-								{submitError}
+								<span>{submitError}</span>
 							</div>
 						)}
 					</div>
@@ -353,7 +375,7 @@ export default function PillarChangeTab() {
 			)}
 
 			<div className={styles.tabsBar}>
-				{filterOptions.map((opt) => (
+				{FILTER_OPTIONS.map((opt) => (
 					<button
 						key={opt.key}
 						type="button"
@@ -383,7 +405,7 @@ export default function PillarChangeTab() {
 								<div className={styles.requestHeader}>
 									<div className={styles.requestUser}>
 										<div className={styles.avatar}>{initials(r.user)}</div>
-										<div>
+										<div className={styles.userText}>
 											<div className={styles.userName}>{fullName(r.user)}</div>
 											<div className={styles.userEmail}>
 												{r.user?.email || "—"}
@@ -475,24 +497,22 @@ export default function PillarChangeTab() {
 												</div>
 											</div>
 										) : (
-											<div>
-												<button
-													type="button"
-													className={styles.primaryBtn}
-													onClick={() => {
-														setReviewingId(r.id);
-														setReviewComment("");
-													}}
-												>
-													Rozpatrz
-												</button>
-											</div>
+											<button
+												type="button"
+												className={styles.primaryBtn}
+												onClick={() => {
+													setReviewingId(r.id);
+													setReviewComment("");
+												}}
+											>
+												Rozpatrz
+											</button>
 										)}
 									</div>
 								)}
 
 								{!isAdminOrBoard &&
-									r.user.id === Number(user?.id) &&
+									r.user?.id === currentUserId &&
 									r.status === "pending" && (
 										<div className={styles.requestActions}>
 											{confirmCancelId === r.id ? (
@@ -502,27 +522,29 @@ export default function PillarChangeTab() {
 														type="button"
 														className={styles.rejectBtn}
 														onClick={() => handleCancel(r.id)}
+														disabled={cancellingId === r.id}
 													>
-														Tak, anuluj
+														{cancellingId === r.id
+															? "Anulowanie…"
+															: "Tak, anuluj"}
 													</button>
 													<button
 														type="button"
 														className={styles.secondaryBtn}
 														onClick={() => setConfirmCancelId(null)}
+														disabled={cancellingId === r.id}
 													>
 														Wróć
 													</button>
 												</div>
 											) : (
-												<div>
-													<button
-														type="button"
-														className={styles.secondaryBtn}
-														onClick={() => setConfirmCancelId(r.id)}
-													>
-														Anuluj wniosek
-													</button>
-												</div>
+												<button
+													type="button"
+													className={styles.secondaryBtn}
+													onClick={() => setConfirmCancelId(r.id)}
+												>
+													Anuluj wniosek
+												</button>
 											)}
 										</div>
 									)}

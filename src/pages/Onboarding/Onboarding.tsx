@@ -387,6 +387,8 @@ export default function Onboarding() {
 			}
 
 			localStorage.setItem("onboardingCompleted", "true");
+			localStorage.setItem("onboardingData", JSON.stringify(answers));
+
 			toast.success("Onboarding zapisany");
 			safeNavigate("/dashboard", navigate);
 		} catch (err) {

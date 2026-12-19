@@ -4,6 +4,11 @@ import Onboarding from "@/pages/Onboarding/Onboarding";
 import { logger } from "@/utils/logger";
 import api from "@/api/axios";
 import MyTeam from "./pages/myTeam/MyTeam";
+import Newsletter from "./pages/Newsletter/Newsletter";
+import NewsletterConfirm from "./pages/Newsletter/NewsletterConfirm";
+import NewsletterUnsubscribe from "./pages/Newsletter/NewsletterUnsubscribe";
+import Requests from "./pages/Requests/Requests";
+import NotFound from "@/pages/404";
 
 const DashboardLayout = lazy(() => import("@/layouts/DashboardLayout"));
 const Login = lazy(() => import("@/pages/Login/Login"));
@@ -18,17 +23,13 @@ const Vacancies = lazy(() => import("@/pages/Vacancies/Vacancies"));
 const SocialMedia = lazy(() => import("@/pages/SocialMedia/SocialMedia"));
 const Profile = lazy(() => import("@/pages/Profile/Profile"));
 const Calendar = lazy(() => import("@/pages/Calendar/Calendar"));
+
 const Grants = lazy(() => import("@/pages/Grants/Grants"));
 const Tasks = lazy(() => import("@/pages/Tasks/Tasks"));
-import Newsletter from "./pages/Newsletter/Newsletter";
-import NewsletterConfirm from "./pages/Newsletter/NewsletterConfirm";
-import NewsletterUnsubscribe from "./pages/Newsletter/NewsletterUnsubscribe";
 const TrialPeriods = lazy(() => import("@/pages/TrialPeriods/TrialPeriods"));
 const Ideas = lazy(() => import("@/pages/Ideas/Ideas"));
 const Attendance = lazy(() => import("@/pages/Attendance/AttendancePage"));
-import Requests from "./pages/Requests/Requests";
 const Maintenance = lazy(() => import("@/pages/Maintenance/Maintenance"));
-import NotFound from "@/pages/404";
 
 const MAINTENANCE_BYPASS_EMAILS = ["maksym.marczak@silamlodych.pl"];
 
@@ -53,10 +54,10 @@ const LoadingSpinner = () => (
 			}}
 		/>
 		<style>{`
-            @keyframes spin {
-                to { transform: rotate(360deg); }
-            }
-        `}</style>
+			@keyframes spin {
+				to { transform: rotate(360deg); }
+			}
+		`}</style>
 	</div>
 );
 
@@ -79,7 +80,7 @@ function AppRoutes() {
 			}
 			api
 				.get("/status/maintenance")
-				.then(({ data }) => setIsMaintenance(data.enabled === true))
+				.then(({ data }) => setIsMaintenance(data?.enabled === true))
 				.catch(() => setIsMaintenance(false));
 		};
 
@@ -108,21 +109,22 @@ function AppRoutes() {
 		const verifyToken = async () => {
 			const user = localStorage.getItem("user");
 			if (!user) {
-				logger.debug(" [Auth] Brak użytkownika");
+				logger.debug("[Auth] Brak użytkownika");
 				setIsAuthenticated(false);
 				setIsLoading(false);
 				return;
 			}
 
 			try {
-				logger.debug(" [Auth] Weryfikacja tokena...");
+				logger.debug("[Auth] Weryfikacja tokena...");
 				await api.get("/auth/me");
-				logger.debug(" [Auth] Token ważny");
+				logger.debug("[Auth] Token ważny");
 				setIsAuthenticated(true);
 			} catch (error: any) {
+				const status = error?.response?.status ?? error?.message ?? "unknown";
 				logger.warn(
-					" [Auth] Token wygasł lub jest nieprawidłowy",
-					error?.response?.status,
+					"[Auth] Token wygasł lub jest nieprawidłowy:",
+					String(status),
 				);
 				localStorage.removeItem("user");
 				setIsAuthenticated(false);
@@ -177,7 +179,6 @@ function AppRoutes() {
 				<Route path="/login" element={<Navigate to="/dashboard" replace />} />
 				<Route path="/onboarding" element={<Onboarding />} />
 				<Route path="/404" element={<NotFound />} />
-				<Route path="*" element={<NotFound />} />
 				<Route
 					path="/newsletter/confirm/:token"
 					element={<NewsletterConfirm />}
@@ -212,6 +213,7 @@ function AppRoutes() {
 					<Route path="/ideas" element={<Ideas />} />
 					<Route path="/grants" element={<Grants />} />
 				</Route>
+				<Route path="*" element={<NotFound />} />
 			</Routes>
 		</Suspense>
 	);

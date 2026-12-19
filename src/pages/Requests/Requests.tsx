@@ -1,30 +1,45 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CalendarOff, Users } from "lucide-react";
+import { CalendarOff, Receipt, Users } from "lucide-react";
 import Leave from "../Leave/Leave";
 import PillarChangeTab from "./tabs/PillarChangeTab";
+import ContributionExemptionTab from "./tabs/ContributionExemptionTab";
 import styles from "./Requests.module.css";
 
-type Tab = "leave" | "pillar-change";
+type Tab = "leave" | "pillar-change" | "contribution-exemption";
+
+function parseTab(value: string | null): Tab {
+	if (value === "pillar-change") return "pillar-change";
+	if (value === "contribution-exemption") return "contribution-exemption";
+	return "leave";
+}
 
 export default function Requests() {
 	const [params, setParams] = useSearchParams();
-	const urlTab = (params.get("tab") as Tab) || "leave";
+	const urlTab = parseTab(params.get("tab"));
 	const [tab, setTab] = useState<Tab>(urlTab);
 
 	useEffect(() => {
 		setTab(urlTab);
 	}, [urlTab]);
 
-	const switchTab = (t: Tab) => {
-		setTab(t);
-		setParams({ tab: t }, { replace: true });
-	};
+	const switchTab = useCallback(
+		(nextTab: Tab) => {
+			setTab(nextTab);
+			const nextParams = new URLSearchParams(params);
+			nextParams.set("tab", nextTab);
+			setParams(nextParams, { replace: true });
+		},
+		[params, setParams],
+	);
 
 	return (
 		<div className={styles.page}>
-			<div className={styles.tabs}>
+			<div className={styles.tabs} role="tablist" aria-label="Rodzaj wniosku">
 				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === "leave"}
 					className={`${styles.tab} ${tab === "leave" ? styles.tabActive : ""}`}
 					onClick={() => switchTab("leave")}
 				>
@@ -32,6 +47,9 @@ export default function Requests() {
 					Urlop
 				</button>
 				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === "pillar-change"}
 					className={`${styles.tab} ${
 						tab === "pillar-change" ? styles.tabActive : ""
 					}`}
@@ -40,11 +58,24 @@ export default function Requests() {
 					<Users size={16} />
 					Zmiana filaru
 				</button>
+				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === "contribution-exemption"}
+					className={`${styles.tab} ${
+						tab === "contribution-exemption" ? styles.tabActive : ""
+					}`}
+					onClick={() => switchTab("contribution-exemption")}
+				>
+					<Receipt size={16} />
+					Zwolnienie ze składek
+				</button>
 			</div>
 
-			<div className={styles.tabContent}>
+			<div className={styles.tabContent} role="tabpanel">
 				{tab === "leave" && <Leave />}
 				{tab === "pillar-change" && <PillarChangeTab />}
+				{tab === "contribution-exemption" && <ContributionExemptionTab />}
 			</div>
 		</div>
 	);

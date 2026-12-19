@@ -29,6 +29,7 @@ import {
 	ArrowUp,
 	ArrowDown,
 	AlertCircle,
+	Bell,
 } from "lucide-react";
 import { FiInfo } from "react-icons/fi";
 import styles from "./Tasks.module.css";
@@ -86,8 +87,12 @@ interface Task {
 	feedbackFileSize?: number;
 	feedbackFileType?: string;
 	feedbackSubmittedAt?: string;
-	assignedType?: "user" | "team" | "pillar" | "role";
+	assignedType?: "user" | "team" | "pillar" | "role" | "project";
 	assignedGroup?: string;
+	coordinatorId?: string;
+	coordinatorName?: string;
+	remindersCount?: number;
+	lastRemindedAt?: string;
 	isRecurring?: boolean;
 	recurrencePattern?: "daily" | "weekly" | "monthly";
 	recurrenceEndDate?: string;
@@ -165,6 +170,7 @@ interface TaskRowProps {
 	onDelete?: (task: Task) => void;
 	onStatusChange: (task: Task, status: TaskStatus, userId?: string) => void;
 	onFeedback?: (task: Task) => void;
+	onRemindCoordinator?: (task: Task) => void;
 }
 
 interface TaskDetailModalProps {
@@ -173,6 +179,7 @@ interface TaskDetailModalProps {
 	currentUser: CurrentUser;
 	onClose: () => void;
 	onEdit?: () => void;
+	onRemindCoordinator?: (task: Task) => void;
 }
 
 interface FeedbackModalProps {
@@ -280,6 +287,10 @@ const canViewTask = (task: Task, user: CurrentUser): boolean => {
 		return true;
 	}
 
+	if (task.assignees?.some((a) => String(a.userId) === userId)) {
+		return true;
+	}
+
 	if (user.isLeader === true && task.pillar && user.pillarName) {
 		if (
 			task.pillar === user.pillarName ||
@@ -297,7 +308,8 @@ const isTaskAssignedToUser = (task: Task, userId: string): boolean => {
 	const id = String(userId);
 	return (
 		String(task.assignedTo) === id ||
-		Boolean(task.assignedUsers?.map(String).includes(id))
+		Boolean(task.assignedUsers?.map(String).includes(id)) ||
+		Boolean(task.assignees?.some((a) => String(a.userId) === id))
 	);
 };
 
@@ -443,7 +455,12 @@ const buildGroups = (
 		).filter((g) => g.items.length > 0);
 	}
 
-	if (mode === "assignee" || mode === "project" || mode === "pillar" || mode === "tag") {
+	if (
+		mode === "assignee" ||
+		mode === "project" ||
+		mode === "pillar" ||
+		mode === "tag"
+	) {
 		const emptyLabel =
 			mode === "assignee"
 				? "Bez wykonawcy"
@@ -532,9 +549,11 @@ function ArchivedTasksList({
 				<span className={styles.thStatic}>Status</span>
 				<span className={styles.thStatic}>Priorytet</span>
 				<span className={styles.thStatic}>Wykonawca</span>
+				<span className={styles.thStatic}>Autor</span>
 				<span className={styles.thStatic}>Termin</span>
 				<span />
 			</div>
+
 			<section className={styles.group}>
 				<div className={`${styles.groupHead} ${styles.groupHeadOpen}`}>
 					<FolderOpen size={15} />
@@ -847,6 +866,7 @@ function TaskDetailModal({
 	currentUser,
 	onClose,
 	onEdit,
+	onRemindCoordinator,
 }: TaskDetailModalProps) {
 	const [showAllAssigneesDetail, setShowAllAssigneesDetail] = useState(false);
 
@@ -917,6 +937,16 @@ function TaskDetailModal({
 	const canInspectAllAssignees =
 		hasElevatedRole(currentUser) ||
 		String(currentUser.id) === String(task.createdBy);
+
+	const canRemind =
+		!isArchived &&
+		task.status !== "done" &&
+		Boolean(onRemindCoordinator) &&
+		Boolean(
+			task.coordinatorId ||
+			(task.assignedType && task.assignedType !== "user") ||
+			task.projectId,
+		);
 
 	return (
 		<div className={styles.backdrop} onClick={onClose}>
@@ -1000,6 +1030,16 @@ function TaskDetailModal({
 									: task.assignedToName}
 							</div>
 						</div>
+						<div>
+							<span className={styles.detail__label}>Autor</span>
+							<div className={styles.detail__val}>
+								<User size={14} />
+								{task.createdByName ||
+									(String(task.createdBy) === String(currentUser.id)
+										? `${currentUser.name} (Ty)`
+										: "Nieznany")}
+							</div>
+						</div>
 
 						{task.projectId && task.projectName && (
 							<div>
@@ -1023,6 +1063,19 @@ function TaskDetailModal({
 							<span className={styles.detail__label}>Utworzone</span>
 							<div className={styles.detail__val}>
 								{formatDate(task.createdAt)}
+							</div>
+						</div>
+
+						<div>
+							<span className={styles.detail__label}>Przypomnienia</span>
+							<div className={styles.detail__val}>
+								<Bell size={14} />
+								<span>
+									{task.remindersCount || 0}
+									{task.lastRemindedAt
+										? ` · ostatnie: ${formatDate(task.lastRemindedAt)}`
+										: ""}
+								</span>
 							</div>
 						</div>
 
@@ -1171,6 +1224,17 @@ function TaskDetailModal({
 					>
 						Zamknij
 					</button>
+					{canRemind && onRemindCoordinator && (
+						<button
+							type="button"
+							className={styles.btnSecondary}
+							onClick={() => onRemindCoordinator(task)}
+						>
+							<Bell size={14} />
+							Przypomnij koordynatorowi
+							{task.remindersCount ? ` (${task.remindersCount})` : ""}
+						</button>
+					)}
 					{!isArchived && onEdit && canManageTask(currentUser, task) && (
 						<button
 							type="button"
@@ -1195,6 +1259,7 @@ const TaskRow = memo(function TaskRow({
 	onDelete,
 	onStatusChange,
 	onFeedback,
+	onRemindCoordinator,
 }: TaskRowProps) {
 	const [showAllAssignees, setShowAllAssignees] = useState(false);
 
@@ -1220,6 +1285,16 @@ const TaskRow = memo(function TaskRow({
 		hasElevatedRole(currentUser) ||
 		String(currentUser.id) === String(task.createdBy);
 
+	const canRemind =
+		!isArchived &&
+		task.status !== "done" &&
+		Boolean(onRemindCoordinator) &&
+		Boolean(
+			task.coordinatorId ||
+			(task.assignedType && task.assignedType !== "user") ||
+			task.projectId,
+		);
+
 	const getAssignedLabel = () => {
 		if (isMultiUser && task.assignees && task.assignees.length > 0) {
 			if (canSeeAllAssignees) {
@@ -1240,8 +1315,15 @@ const TaskRow = memo(function TaskRow({
 	};
 
 	const assignedLabel = getAssignedLabel();
-	const showAuthor =
-		currentUser.role === "admin" || currentUser.role === "board";
+	const authorLabel =
+		task.createdByName && task.createdByName !== "Nieznany"
+			? String(task.createdBy) === String(currentUser.id)
+				? `${task.createdByName} (Ty)`
+				: task.createdByName
+			: String(task.createdBy) === String(currentUser.id)
+				? `${currentUser.name} (Ty)`
+				: "Nieznany";
+
 	const canToggleAssignees =
 		isMultiUser &&
 		Boolean(task.assignees && task.assignees.length > 0) &&
@@ -1297,11 +1379,15 @@ const TaskRow = memo(function TaskRow({
 							Odpowiedź przesłana
 						</span>
 					)}
-					{showAuthor && (
+										<span className={styles.subItem}>
+						<User size={12} />
+						Autor: {authorLabel}
+					</span>
+
+					{Boolean(task.remindersCount) && (
 						<span className={styles.subItem}>
-							{String(task.createdBy) === String(currentUser.id)
-								? "Autor: Ty"
-								: `Autor: ${task.createdByName || "Nieznany"}`}
+							<Bell size={12} />
+							Przypomnienia: {task.remindersCount}
 						</span>
 					)}
 				</div>
@@ -1364,6 +1450,13 @@ const TaskRow = memo(function TaskRow({
 					)}
 				</div>
 
+				<div className={styles.cell} title={`Autor: ${authorLabel}`}>
+					<span className={styles.avatar} aria-hidden="true">
+						{getInitials(authorLabel.replace(" (Ty)", ""))}
+					</span>
+					<span className={styles.cellLabel}>{authorLabel}</span>
+				</div>
+
 				<div className={`${styles.cell} ${styles.dueCell}`}>
 					<span className={overdue ? styles.overdue : ""}>
 						{formatDueShort(task.dueDate)}
@@ -1420,6 +1513,20 @@ const TaskRow = memo(function TaskRow({
 					>
 						<Eye size={15} />
 					</button>
+
+					{canRemind && onRemindCoordinator && (
+						<button
+							type="button"
+							className={styles.iconBtn}
+							onClick={() => onRemindCoordinator(task)}
+							title={`Przypomnij koordynatorowi${
+								task.remindersCount ? ` (${task.remindersCount})` : ""
+							}`}
+							aria-label={`Przypomnij koordynatorowi: ${task.title}`}
+						>
+							<Bell size={15} />
+						</button>
+					)}
 
 					{!isArchived && canManage && onEdit && (
 						<button
@@ -1659,6 +1766,14 @@ function TaskModal({
 		e.preventDefault();
 		if (!validateForm()) return;
 
+		const assignedType =
+			(formData.assignedType as
+				| "user"
+				| "team"
+				| "pillar"
+				| "role"
+				| "project") || "user";
+
 		const saveData: Task = {
 			id: task?.id || `task-${Date.now()}`,
 			title: formData.title!.trim(),
@@ -1675,12 +1790,13 @@ function TaskModal({
 			createdAt: task?.createdAt || new Date().toISOString(),
 			updatedAt: new Date().toISOString(),
 			tags: formData.tags || [],
-			projectId: formData.projectId || undefined,
+			projectId:
+				assignedType === "project"
+					? formData.assignedGroup || formData.projectId || undefined
+					: formData.projectId || undefined,
 			requiresFeedback: formData.requiresFeedback || false,
 			feedbackType: formData.feedbackType || "text",
-			assignedType:
-				(formData.assignedType as "user" | "team" | "pillar" | "role") ||
-				"user",
+			assignedType,
 			assignedGroup: formData.assignedGroup || "",
 			isRecurring: formData.isRecurring || false,
 			recurrencePattern:
@@ -1903,7 +2019,8 @@ function TaskModal({
 											| "user"
 											| "team"
 											| "pillar"
-											| "role";
+											| "role"
+											| "project";
 										setFormData({
 											...formData,
 											assignedType: nextType,
@@ -1916,6 +2033,7 @@ function TaskModal({
 									<option value="team">Zespół</option>
 									<option value="pillar">Filar</option>
 									<option value="role">Rola</option>
+									<option value="project">Projekt</option>
 								</select>
 							</div>
 
@@ -2053,7 +2171,9 @@ function TaskModal({
 										? "Zespół"
 										: formData.assignedType === "pillar"
 											? "Filar"
-											: "Rola"}{" "}
+											: formData.assignedType === "project"
+												? "Projekt"
+												: "Rola"}{" "}
 									<span className={styles.req}>*</span>
 								</label>
 								<select
@@ -2079,6 +2199,12 @@ function TaskModal({
 										pillars.map((p) => (
 											<option key={p} value={p}>
 												{p}
+											</option>
+										))}
+									{formData.assignedType === "project" &&
+										projects.map((p) => (
+											<option key={p.id} value={p.id}>
+												{p.name}
 											</option>
 										))}
 									{formData.assignedType === "role" &&
@@ -2224,7 +2350,9 @@ export default function Tasks() {
 	const [quickView, setQuickView] = useState<QuickView>("all");
 	const [groupBy, setGroupBy] = useState<GroupByMode>(() => {
 		try {
-			const saved = localStorage.getItem(GROUP_STORAGE_KEY) as GroupByMode | null;
+			const saved = localStorage.getItem(
+				GROUP_STORAGE_KEY,
+			) as GroupByMode | null;
 			return saved || "project";
 		} catch {
 			return "project";
@@ -2471,6 +2599,14 @@ export default function Tasks() {
 							task.created_by_name || task.createdByName || "Nieznany",
 						tags: Array.isArray(task.tags) ? task.tags : [],
 						assignees,
+						coordinatorId: task.coordinator_id
+							? String(task.coordinator_id)
+							: task.coordinatorId,
+						coordinatorName: task.coordinator_name || task.coordinatorName,
+						remindersCount: Number(
+							task.reminders_count ?? task.remindersCount ?? 0,
+						),
+						lastRemindedAt: task.last_reminded_at || task.lastRemindedAt,
 					};
 				});
 
@@ -2592,6 +2728,43 @@ export default function Tasks() {
 	const handleOpenFeedback = useCallback((task: Task) => {
 		setFeedbackTask(task);
 		setIsFeedbackOpen(true);
+	}, []);
+
+	const handleRemindCoordinator = useCallback(async (task: Task) => {
+		try {
+			const token = localStorage.getItem("accessToken");
+			const res = await fetch(`/api/tasks/${task.id}/remind-coordinator`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}` },
+			});
+			if (!res.ok) {
+				const err = await res.json().catch(() => ({}));
+				throw new Error(err.error || "Nie udało się wysłać przypomnienia");
+			}
+			const data = await res.json();
+			const updatedFields: Partial<Task> = {
+				coordinatorId: data.coordinatorId
+					? String(data.coordinatorId)
+					: task.coordinatorId,
+				remindersCount: data.remindersCount ?? (task.remindersCount || 0) + 1,
+				lastRemindedAt: data.lastRemindedAt || new Date().toISOString(),
+			};
+
+			setTasks((prev) =>
+				prev.map((t) => (t.id === task.id ? { ...t, ...updatedFields } : t)),
+			);
+			setSelectedTask((prev) =>
+				prev && prev.id === task.id ? { ...prev, ...updatedFields } : prev,
+			);
+			toast.success("Wysłano przypomnienie do koordynatora");
+		} catch (error) {
+			logger.error("Błąd przypomnienia koordynatora:", error);
+			toast.error(
+				error instanceof Error
+					? error.message
+					: "Nie udało się wysłać przypomnienia",
+			);
+		}
 	}, []);
 
 	const handleSubmitFeedback = async (
@@ -3339,6 +3512,7 @@ export default function Tasks() {
 							{renderSortHead("status", "Status")}
 							{renderSortHead("priority", "Priorytet")}
 							{renderSortHead("assignee", "Wykonawca")}
+							<span className={styles.thStatic}>Autor</span>
 							{renderSortHead("dueDate", "Termin")}
 							<span />
 						</div>
@@ -3410,6 +3584,7 @@ export default function Tasks() {
 													}
 													onStatusChange={handleStatusChange}
 													onFeedback={handleOpenFeedback}
+													onRemindCoordinator={handleRemindCoordinator}
 												/>
 											))}
 											{hidden > 0 && (
@@ -3459,6 +3634,7 @@ export default function Tasks() {
 						? handleEditFromDetail
 						: undefined
 				}
+				onRemindCoordinator={handleRemindCoordinator}
 			/>
 
 			<TaskModal

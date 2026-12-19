@@ -20,9 +20,6 @@ api.interceptors.request.use(
 	(error) => Promise.reject(error),
 );
 
-
-
-
 const handleLogout = () => {
 	localStorage.removeItem("accessToken");
 	localStorage.removeItem("refreshToken");
@@ -46,9 +43,6 @@ const handleLogout = () => {
 	}
 };
 
-
-
-
 let isRefreshing = false;
 let failedQueue: Array<{
 	resolve: (token: string) => void;
@@ -70,28 +64,21 @@ const processQueue = (error: any | null, token: string | null = null) => {
 const isRefreshUrl = (url?: string) =>
 	typeof url === "string" && url.includes("/api/auth/refresh-token");
 
-
-
-
 api.interceptors.response.use(
 	(response) => response,
 	async (error) => {
 		const originalRequest = error.config;
 		const status = error.response?.status;
 
-
 		if (!originalRequest) {
 			return Promise.reject(error);
 		}
 
-
 		if (status === 401 && !originalRequest._retry) {
-
 			if (isRefreshUrl(originalRequest.url)) {
 				handleLogout();
 				return Promise.reject(error);
 			}
-
 
 			if (isRefreshing) {
 				return new Promise((resolve, reject) => {
@@ -114,7 +101,7 @@ api.interceptors.response.use(
 				}
 
 				const response = await axios.post(
-					`${API_URL}/api/auth/refresh-token`,
+					`${API_URL}/auth/refresh-token`,
 					{ refreshToken },
 					{ withCredentials: true },
 				);
@@ -127,13 +114,10 @@ api.interceptors.response.use(
 				localStorage.setItem("accessToken", accessToken);
 				api.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
 
-
 				processQueue(null, accessToken);
-
 
 				originalRequest.headers = originalRequest.headers || {};
 				originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-
 
 				startAutoLogoutTimer(accessToken);
 
@@ -147,8 +131,6 @@ api.interceptors.response.use(
 			}
 		}
 
-
-
 		if (status === 401 && originalRequest._retry) {
 			handleLogout();
 		}
@@ -156,9 +138,6 @@ api.interceptors.response.use(
 		return Promise.reject(error);
 	},
 );
-
-
-
 
 let logoutTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -184,31 +163,22 @@ export const startAutoLogoutTimer = (accessToken?: string) => {
 	const exp = decodeJwtExp(token);
 	if (!exp) return;
 
-
 	const ms = exp - Date.now() - 30_000;
 
 	if (ms <= 0) {
-
-
 		return;
 	}
 
 	logoutTimer = setTimeout(() => {
-
-
 		const current = localStorage.getItem("accessToken");
 		const currentExp = current ? decodeJwtExp(current) : null;
 		if (!currentExp || currentExp - 30_000 <= Date.now()) {
 			handleLogout();
 		} else {
-
 			startAutoLogoutTimer(current!);
 		}
 	}, ms);
 };
-
-
-
 
 const originalFetch = window.fetch;
 window.fetch = function (...args) {
@@ -236,9 +206,7 @@ window.fetch = function (...args) {
 	}
 
 	return originalFetch.call(this, url, options).then(async (response) => {
-
 		if (response.status === 401) {
-
 			if (typeof url === "string" && url.includes("/api/auth/refresh-token")) {
 				handleLogout();
 				throw new Error("Unauthorized");
@@ -279,7 +247,6 @@ window.fetch = function (...args) {
 			handleLogout();
 			throw new Error("Unauthorized");
 		}
-
 
 		if (response.status === 304) {
 			const headers = options.headers as Record<string, string> | undefined;

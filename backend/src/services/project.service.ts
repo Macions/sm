@@ -114,21 +114,52 @@ export class ProjectService {
 
 	async updateProject(id: string, data: any): Promise<ProjectResponse> {
 		try {
+			const numericId = Number.parseInt(id, 10);
+			if (!Number.isInteger(numericId) || numericId <= 0) {
+				throw new Error("Nieprawidłowe ID projektu");
+			}
+
+			const parsedCoordinatorId =
+				data.coordinator_id === "" ||
+				data.coordinator_id === null ||
+				data.coordinator_id === undefined
+					? null
+					: Number(data.coordinator_id);
+
+			if (parsedCoordinatorId !== null && Number.isNaN(parsedCoordinatorId)) {
+				throw new Error("Nieprawidłowy coordinator_id");
+			}
+
+			let parsedEstimatedEnd: Date | null | undefined = undefined;
+			if (data.estimated_end !== undefined) {
+				if (!data.estimated_end) {
+					parsedEstimatedEnd = null;
+				} else {
+					const date = new Date(data.estimated_end);
+					if (Number.isNaN(date.getTime())) {
+						throw new Error("Nieprawidłowy estimated_end");
+					}
+					parsedEstimatedEnd = date;
+				}
+			}
+
 			const updateData: any = {
 				name: data.name,
 				description: data.description || null,
 				pillar: data.pillar || null,
-				coordinator_id: data.coordinator_id ?? null,
-				team: data.team || null,
+				coordinator_id: parsedCoordinatorId,
+				team: Array.isArray(data.team)
+					? data.team.join(",")
+					: data.team || null,
 				status: data.status || "planning",
 			};
 
-			if (data.estimated_end) {
-				updateData.estimated_end = new Date(data.estimated_end);
+			if (parsedEstimatedEnd !== undefined) {
+				updateData.estimated_end = parsedEstimatedEnd;
 			}
 
 			const project = await prisma.project.update({
-				where: { id: parseInt(id) },
+				where: { id: numericId },
 				data: updateData,
 			});
 

@@ -8,7 +8,6 @@ import { visualizer } from "rollup-plugin-visualizer";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-
 const SUSPICIOUS_PATTERNS = [
 	/\.\.\//,
 	/%2e%2e%2f/i,
@@ -31,28 +30,16 @@ const SUSPICIOUS_PATTERNS = [
 ];
 
 export default defineConfig(({ mode }) => {
+	const env = loadEnv(mode, process.cwd(), "");
 
-	const env = loadEnv(mode, process.cwd(), '');
+	const isDevelopment = mode === "development";
+	const isDocker = env.DOCKER_ENV === "true" || mode === "production";
+	const apiUrl =
+		env.VITE_API_URL ||
+		(isDocker ? "http://backend:3000" : "http://localhost:3000");
 
-	const isDevelopment = mode === 'development';
-	const isDocker = env.DOCKER_ENV === 'true' || mode === 'production';
-	const apiUrl = env.VITE_API_URL || (isDocker
-		? 'http://backend:3000'
-		: 'http://localhost:3000'
-	);
-
-
-
-
-
-
-
-
-
-
-	const host = env.VITE_HOST || (isDocker ? '0.0.0.0' : 'localhost');
-	const port = parseInt(env.PORT || '5173');
-
+	const host = env.VITE_HOST || (isDocker ? "0.0.0.0" : "localhost");
+	const port = parseInt(env.PORT || "5173");
 
 	const allowedHosts = [
 		"turbine-protector-aluminum.ngrok-free.dev",
@@ -60,9 +47,8 @@ export default defineConfig(({ mode }) => {
 		"127.0.0.1",
 	];
 
-
 	if (env.VITE_ALLOWED_HOSTS) {
-		allowedHosts.push(...env.VITE_ALLOWED_HOSTS.split(','));
+		allowedHosts.push(...env.VITE_ALLOWED_HOSTS.split(","));
 	}
 
 	return {
@@ -79,7 +65,6 @@ export default defineConfig(({ mode }) => {
 					server.middlewares.use((req, res, next) => {
 						const url = req.url || "";
 
-
 						if (SUSPICIOUS_PATTERNS.some((pattern) => pattern.test(url))) {
 							console.warn(`🛡️ Zablokowano podejrzane zapytanie: ${url}`);
 							res.statusCode = 403;
@@ -87,7 +72,6 @@ export default defineConfig(({ mode }) => {
 							res.end("Forbidden - Suspicious request detected");
 							return;
 						}
-
 
 						let csp = [
 							"default-src 'self'",
@@ -102,7 +86,6 @@ export default defineConfig(({ mode }) => {
 						];
 
 						if (isDevelopment) {
-
 							csp = [
 								"default-src 'self'",
 								"script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* https://*.ngrok-free.dev https://accounts.google.com https://apis.google.com",
@@ -116,7 +99,6 @@ export default defineConfig(({ mode }) => {
 								"frame-ancestors 'none'",
 							];
 						} else {
-
 							csp = [
 								"default-src 'self'",
 								"script-src 'self' https://accounts.google.com https://apis.google.com",
@@ -202,9 +184,6 @@ export default defineConfig(({ mode }) => {
 			},
 		},
 
-
-
-
 		test: {
 			globals: true,
 			environment: "jsdom",
@@ -226,9 +205,8 @@ export default defineConfig(({ mode }) => {
 		},
 
 		define: {
-
-			'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
-			'process.env.VITE_API_URL': JSON.stringify(apiUrl),
+			"import.meta.env.VITE_API_URL": JSON.stringify(apiUrl),
+			"process.env.VITE_API_URL": JSON.stringify(apiUrl),
 		},
 	};
 });

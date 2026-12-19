@@ -1,36 +1,35 @@
-import { safeNavigate } from "@/utils/safeNavigation";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import React from "react";
 import toast from "react-hot-toast";
-import { useEffect } from "react";
-import { useState } from "react";
-import { logger } from "@/utils/logger";
 import {
-	User,
-	MapPin,
-	Briefcase,
-	Clock,
-	CheckCircle,
 	AlertCircle,
-	Mail,
-	Phone,
-	Calendar,
-	Edit,
-	Save,
-	X,
-	Users,
-	Star,
 	Award,
 	BookOpen,
+	Briefcase,
+	Calendar,
+	Camera,
+	CheckCircle,
+	Clock,
+	CreditCard,
+	Edit,
+	Eye,
+	Mail,
+	MapPin,
+	Phone,
+	Plus,
+	RefreshCw,
+	Save,
+	Settings,
+	Shield,
+	Star,
 	TrendingUp,
 	Umbrella,
-	CreditCard,
-	Eye,
-	Shield,
-	Camera,
-	Settings,
-	Plus,
+	User,
+	Users,
+	X,
 } from "lucide-react";
+import { safeNavigate } from "@/utils/safeNavigation";
+import { logger } from "@/utils/logger";
 import styles from "./Profile.module.css";
 
 type MemberStatus = "active" | "trial" | "mentor";
@@ -46,6 +45,13 @@ type DevelopmentArea =
 	| "event_organization";
 
 type ContributionStatus = "paid" | "partial" | "unpaid";
+
+interface LeaveHistoryItem {
+	id: string;
+	startDate: string;
+	endDate: string;
+	status: "approved" | "pending" | "rejected" | string;
+}
 
 interface Member {
 	id: string;
@@ -80,14 +86,40 @@ interface Member {
 	leave?: {
 		isOnLeave: boolean;
 		endDate?: string;
-		history: {
-			id: string;
-			startDate: string;
-			endDate: string;
-			status: string;
-		}[];
+		history: LeaveHistoryItem[];
 	};
 }
+
+interface CompletedTask {
+	id?: string;
+	title: string;
+	priority?: "urgent" | "high" | "medium" | "low" | string;
+	rating?: number;
+	isEarly?: boolean;
+	isOnTime?: boolean;
+	isLate?: boolean;
+	completedAt?: string;
+	deadline?: string;
+}
+
+interface ContributionHistoryItem {
+	month: number;
+	year: number;
+	amount: number;
+	status: string;
+	months: number[];
+}
+
+interface ContributionStats {
+	currentMonth: ContributionHistoryItem;
+	summary: {
+		totalPaid: number;
+		totalContributions: number;
+		overdueMonths: number;
+	};
+}
+
+type ProfileTab = "profile" | "activity" | "contributions" | "private";
 
 const EMPTY_USER: Member = {
 	id: "",
@@ -112,16 +144,16 @@ const STATUS_LABELS: Record<MemberStatus, string> = {
 	mentor: "Mentor",
 };
 
-const STATUS_COLORS: Record<MemberStatus, string> = {
+const STATUS_CLASSES: Record<MemberStatus, string> = {
 	trial: styles.statusTrial,
 	active: styles.statusFull,
 	mentor: styles.statusMentor,
 };
 
 const STATUS_ICONS: Record<MemberStatus, React.ReactNode> = {
-	trial: <Clock size={16} />,
-	active: <CheckCircle size={16} />,
-	mentor: <Star size={16} />,
+	trial: <Clock size={15} />,
+	active: <CheckCircle size={15} />,
+	mentor: <Star size={15} />,
 };
 
 const POLISH_PROVINCES = [
@@ -167,6 +199,39 @@ const DEVELOPMENT_AREA_ICONS: Record<DevelopmentArea, React.ReactNode> = {
 	event_organization: <Calendar size={14} />,
 };
 
+const MONTHS_PL = [
+	"Styczeń",
+	"Luty",
+	"Marzec",
+	"Kwiecień",
+	"Maj",
+	"Czerwiec",
+	"Lipiec",
+	"Sierpień",
+	"Wrzesień",
+	"Październik",
+	"Listopad",
+	"Grudzień",
+];
+
+const authHeaders = (): Record<string, string> => {
+	const token = localStorage.getItem("accessToken");
+	return token
+		? { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+		: { "Content-Type": "application/json" };
+};
+
+const formatDate = (date?: string) => {
+	if (!date) return "Brak danych";
+	const parsed = new Date(date);
+	if (Number.isNaN(parsed.getTime())) return date;
+	return parsed.toLocaleDateString("pl-PL", {
+		year: "numeric",
+		month: "long",
+		day: "numeric",
+	});
+};
+
 export default function Profile({
 	title,
 	userId,
@@ -174,1304 +239,936 @@ export default function Profile({
 	title?: string;
 	userId?: string;
 }) {
+	const navigate = useNavigate();
+
 	const [user, setUser] = useState<Member>(EMPTY_USER);
 	const [loading, setLoading] = useState(true);
+	const [refreshing, setRefreshing] = useState(false);
 	const [isEditing, setIsEditing] = useState(false);
+	const [savingProfile, setSavingProfile] = useState(false);
 
 	const [editData, setEditData] = useState<Partial<Member>>({});
-	const [selectedTab, setSelectedTab] = useState<string>("profile");
-	const [contributionStats, setContributionStats] = useState<any>(null);
-	const [contributionHistory, setContributionHistory] = useState<any[]>([]);
+	const [selectedTab, setSelectedTab] = useState<ProfileTab>("profile");
+
+	const [contributionStats, setContributionStats] =
+		useState<ContributionStats | null>(null);
+	const [contributionHistory, setContributionHistory] = useState<
+		ContributionHistoryItem[]
+	>([]);
+	const [loadingContributions, setLoadingContributions] = useState(false);
+
+	const [completedTasks, setCompletedTasks] = useState<CompletedTask[]>([]);
+	const [loadingTasks, setLoadingTasks] = useState(false);
 
 	const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
 	const [newSkillName, setNewSkillName] = useState("");
 	const [isAddingSkill, setIsAddingSkill] = useState(false);
 
-	const [completedTasks, setCompletedTasks] = useState<any[]>([]);
-	const [loadingTasks, setLoadingTasks] = useState(false);
-	const [loadingContributions, setLoadingContributions] = useState(false);
-	const [loadingHistory, _setLoadingHistory] = useState(false);
+	const resolveTargetUserId = useCallback(async (explicitId?: string) => {
+		if (explicitId) return explicitId;
+		const res = await fetch("/api/profile", { headers: authHeaders() });
+		if (!res.ok) return undefined;
+		const data = await res.json();
+		return data?.id ? String(data.id) : undefined;
+	}, []);
 
-	const navigate = useNavigate();
-
-	const fetchCompletedTasks = async (userId?: string) => {
-		try {
-			setLoadingTasks(true);
-			const token = localStorage.getItem("accessToken");
-
-			let targetUserId = userId;
-			if (!targetUserId) {
-				const profileRes = await fetch("/api/profile", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				if (profileRes.ok) {
-					const profile = await profileRes.json();
-					targetUserId = profile.id;
-				}
-			}
-
-			if (!targetUserId) {
-				logger.warn("Brak ID użytkownika");
-				setLoadingTasks(false);
-				return;
-			}
-
-			const url = `/api/tasks/completed/${targetUserId}`;
-
-			const response = await fetch(url, {
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-			});
-
-			if (response.ok) {
-				const data = await response.json();
-				setCompletedTasks(data.tasks || []);
-			} else {
-				logger.error("Błąd pobierania zadań:", response.status);
-			}
-		} catch (error) {
-			logger.error("Błąd:", error);
-		} finally {
-			setLoadingTasks(false);
-		}
-	};
-
-	const fetchProfile = async () => {
-		try {
-			setLoading(true);
-			const token = localStorage.getItem("accessToken");
-			const url = userId ? `/api/profile/${userId}` : "/api/profile";
-
-			const response = await fetch(url, {
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-			});
-
-			if (!response.ok) {
-				throw new Error("Nie udało się pobrać profilu");
-			}
-
-			const data = await response.json();
-			setUser(data);
-		} catch (error) {
-			logger.error("Błąd pobierania profilu:", error);
-			toast.error("Nie udało się pobrać profilu");
-		} finally {
-			setLoading(false);
-		}
-	};
-
-	const fetchContributions = async (userId?: string) => {
-		try {
-			setLoadingContributions(true);
-			const token = localStorage.getItem("accessToken");
-
-			let targetUserId = userId;
-			if (!targetUserId) {
-				const profileRes = await fetch("/api/profile", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				if (profileRes.ok) {
-					const profile = await profileRes.json();
-					targetUserId = profile.id;
-				}
-			}
-
-			const url = targetUserId
-				? `/api/contributions/history/${targetUserId}`
-				: "/api/contributions/history/me";
-
-			const response = await fetch(url, {
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-			});
-
-			if (response.ok) {
-				const data = await response.json();
-
-				if (data.history) {
-					const groupedMap = new Map<
-						string,
-						{
-							month: number;
-							year: number;
-							amount: number;
-							status: string;
-							months: number[];
-						}
-					>();
-
-					data.history.forEach((item: any) => {
-						const key = `${item.month}-${item.year}`;
-						const amount = Number(item.amount) || 0;
-						const isPaid = item.status === "paid" || item.status === "PAID";
-
-						if (groupedMap.has(key)) {
-							const existing = groupedMap.get(key)!;
-							existing.amount += amount;
-							if (isPaid) {
-								existing.status = "PAID";
-							}
-						} else {
-							groupedMap.set(key, {
-								month: item.month,
-								year: item.year,
-								amount: amount,
-								status: isPaid ? "PAID" : "PENDING",
-								months: [item.month],
-							});
-						}
-					});
-
-					const groupedHistory = Array.from(groupedMap.values()).sort(
-						(a, b) => {
-							if (a.year !== b.year) return b.year - a.year;
-							return b.month - a.month;
-						},
-					);
-
-					setContributionHistory(groupedHistory);
-
-					const totalPaid = groupedHistory.reduce((sum: number, item: any) => {
-						const isPaid = item.status === "paid" || item.status === "PAID";
-						return isPaid ? sum + item.amount : sum;
-					}, 0);
-
-					const currentDate = new Date();
-					const currentMonth = currentDate.getMonth() + 1;
-					const currentYear = currentDate.getFullYear();
-
-					const currentMonthData = groupedHistory.find(
-						(item: any) =>
-							item.month === currentMonth && item.year === currentYear,
-					);
-
-					const isOverdue =
-						!currentMonthData || currentMonthData.status !== "PAID";
-
-					setContributionStats({
-						currentMonth: currentMonthData || {
-							month: currentMonth,
-							year: currentYear,
-							amount: 0,
-							status: "PENDING",
-							months: [currentMonth],
-						},
-						summary: {
-							totalPaid: totalPaid,
-							totalContributions: groupedHistory.length,
-							overdueMonths: isOverdue ? 1 : 0,
-						},
-					});
-				}
-			} else {
-				logger.error("Błąd:", response.status);
-			}
-		} catch (error) {
-			logger.error("Błąd:", error);
-		} finally {
-			setLoadingContributions(false);
-		}
-	};
-
-	useEffect(() => {
-		fetchProfile();
-		if (userId) {
-			fetchContributions(userId);
-			fetchCompletedTasks(userId);
-		} else {
-			fetchContributions();
-			fetchCompletedTasks();
-		}
+	const fetchProfile = useCallback(async () => {
+		const url = userId ? `/api/profile/${userId}` : "/api/profile";
+		const res = await fetch(url, { headers: authHeaders() });
+		if (!res.ok) throw new Error("Nie udało się pobrać profilu");
+		const data: Member = await res.json();
+		setUser({
+			...EMPTY_USER,
+			...data,
+			currentTasks: Array.isArray(data.currentTasks) ? data.currentTasks : [],
+			projects: Array.isArray(data.projects) ? data.projects : [],
+			developmentAreas: Array.isArray(data.developmentAreas)
+				? data.developmentAreas
+				: [],
+			skills: Array.isArray(data.skills) ? data.skills : [],
+		});
 	}, [userId]);
 
-	const handleEditToggle = async () => {
-		if (isEditing) {
+	const fetchCompletedTasks = useCallback(
+		async (explicitId?: string) => {
 			try {
-				const token = localStorage.getItem("accessToken");
-				const response = await fetch("/api/profile", {
-					method: "PUT",
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						firstName: editData.firstName || user.firstName,
-						lastName: editData.lastName || user.lastName,
-						province: editData.province || user.province,
-						description: editData.description || user.description,
-						skills: editData.skills || user.skills,
-						developmentAreas:
-							editData.developmentAreas || user.developmentAreas,
-						availability: editData.availability || user.availability,
-						phone: editData.phone || user.phone || null,
-					}),
+				setLoadingTasks(true);
+				const targetId = await resolveTargetUserId(explicitId);
+				if (!targetId) return;
+				const res = await fetch(`/api/tasks/completed/${targetId}`, {
+					headers: authHeaders(),
 				});
+				if (!res.ok) return;
+				const data = await res.json();
+				setCompletedTasks(Array.isArray(data.tasks) ? data.tasks : []);
+			} catch (err) {
+				logger.error("[Profile] Błąd pobierania zadań:", err);
+			} finally {
+				setLoadingTasks(false);
+			}
+		},
+		[resolveTargetUserId],
+	);
 
-				if (!response.ok) {
-					throw new Error("Nie udało się zapisać zmian");
+	const fetchContributions = useCallback(
+		async (explicitId?: string) => {
+			try {
+				setLoadingContributions(true);
+				const targetId = await resolveTargetUserId(explicitId);
+				const url = targetId
+					? `/api/contributions/history/${targetId}`
+					: "/api/contributions/history/me";
+				const res = await fetch(url, { headers: authHeaders() });
+				if (!res.ok) return;
+				const data = await res.json();
+				if (!Array.isArray(data.history)) return;
+
+				const grouped = new Map<string, ContributionHistoryItem>();
+				for (const item of data.history) {
+					const key = `${item.month}-${item.year}`;
+					const amount = Number(item.amount) || 0;
+					const isPaid = item.status === "paid" || item.status === "PAID";
+					const existing = grouped.get(key);
+					if (existing) {
+						existing.amount += amount;
+						if (isPaid) existing.status = "PAID";
+					} else {
+						grouped.set(key, {
+							month: item.month,
+							year: item.year,
+							amount,
+							status: isPaid ? "PAID" : "PENDING",
+							months: [item.month],
+						});
+					}
 				}
 
-				setUser({
-					...user,
-					...editData,
+				const sorted = Array.from(grouped.values()).sort((a, b) =>
+					a.year !== b.year ? b.year - a.year : b.month - a.month,
+				);
+				setContributionHistory(sorted);
+
+				const totalPaid = sorted.reduce(
+					(sum, item) => (item.status === "PAID" ? sum + item.amount : sum),
+					0,
+				);
+				const now = new Date();
+				const currentMonth = now.getMonth() + 1;
+				const currentYear = now.getFullYear();
+				const currentData = sorted.find(
+					(item) => item.month === currentMonth && item.year === currentYear,
+				);
+				const isOverdue = !currentData || currentData.status !== "PAID";
+
+				setContributionStats({
+					currentMonth: currentData || {
+						month: currentMonth,
+						year: currentYear,
+						amount: 0,
+						status: "PENDING",
+						months: [currentMonth],
+					},
+					summary: {
+						totalPaid,
+						totalContributions: sorted.length,
+						overdueMonths: isOverdue ? 1 : 0,
+					},
 				});
-				setEditData({});
-				toast.success("Profil zaktualizowany!");
-			} catch (error) {
-				logger.error("Błąd zapisu:", error);
-				toast.error("Nie udało się zapisać zmian");
-				return;
+			} catch (err) {
+				logger.error("[Profile] Błąd pobierania składek:", err);
+			} finally {
+				setLoadingContributions(false);
 			}
-		} else {
-			setEditData({
-				firstName: user.firstName,
-				lastName: user.lastName,
-				province: user.province,
-				description: user.description,
-				skills: user.skills,
-				developmentAreas: user.developmentAreas,
-				availability: user.availability,
-				phone: user.phone || "",
+		},
+		[resolveTargetUserId],
+	);
+
+	const loadAll = useCallback(
+		async (isManualRefresh = false) => {
+			try {
+				if (isManualRefresh) setRefreshing(true);
+				else setLoading(true);
+				await fetchProfile();
+				await Promise.all([
+					fetchCompletedTasks(userId),
+					fetchContributions(userId),
+				]);
+			} catch (err) {
+				logger.error("[Profile] Błąd ładowania:", err);
+				toast.error("Nie udało się pobrać profilu");
+			} finally {
+				setLoading(false);
+				setRefreshing(false);
+			}
+		},
+		[fetchProfile, fetchCompletedTasks, fetchContributions, userId],
+	);
+
+	useEffect(() => {
+		loadAll(false);
+	}, [loadAll]);
+
+	const startEditing = () => {
+		setEditData({
+			firstName: user.firstName,
+			lastName: user.lastName,
+			province: user.province,
+			description: user.description ?? "",
+			skills: [...user.skills],
+			developmentAreas: [...user.developmentAreas],
+			availability: user.availability,
+			phone: user.phone ?? "",
+		});
+		setIsEditing(true);
+	};
+
+	const handleSaveProfile = async () => {
+		try {
+			setSavingProfile(true);
+			const payload = {
+				firstName: editData.firstName ?? user.firstName,
+				lastName: editData.lastName ?? user.lastName,
+				province: editData.province ?? user.province,
+				description: editData.description ?? user.description ?? "",
+				skills: editData.skills ?? user.skills,
+				developmentAreas: editData.developmentAreas ?? user.developmentAreas,
+				availability: editData.availability ?? user.availability,
+				phone: (editData.phone ?? user.phone) || null,
+			};
+			const res = await fetch("/api/profile", {
+				method: "PUT",
+				headers: authHeaders(),
+				body: JSON.stringify(payload),
 			});
+			if (!res.ok) throw new Error("Nie udało się zapisać zmian");
+			setUser((prev) => ({
+				...prev,
+				...payload,
+				phone: payload.phone ?? undefined,
+			}));
+			setEditData({});
+			setIsEditing(false);
+			toast.success("Profil zaktualizowany");
+		} catch (err) {
+			logger.error("[Profile] Błąd zapisu:", err);
+			toast.error("Nie udało się zapisać zmian");
+		} finally {
+			setSavingProfile(false);
 		}
-		setIsEditing(!isEditing);
-	};
-
-	const handleCancelEdit = () => {
-		setIsEditing(false);
-		setEditData({});
-	};
-
-	const handleInputChange = <K extends keyof Member>(
-		field: K,
-		value: Member[K],
-	) => {
-		setEditData((prev) => ({
-			...prev,
-			[field]: value,
-		}));
 	};
 
 	const toggleDevelopmentArea = (area: DevelopmentArea) => {
-		const current = editData.developmentAreas || user.developmentAreas;
-		if (current.includes(area)) {
-			handleInputChange(
-				"developmentAreas",
-				current.filter((a) => a !== area),
-			);
-		} else {
-			handleInputChange("developmentAreas", [...current, area]);
-		}
-	};
-
-	const handleOpenSkillModal = () => {
-		setNewSkillName("");
-		setIsSkillModalOpen(true);
-	};
-
-	const handleCloseSkillModal = () => {
-		setIsSkillModalOpen(false);
-		setNewSkillName("");
+		const current = editData.developmentAreas ?? user.developmentAreas;
+		const next = current.includes(area)
+			? current.filter((a) => a !== area)
+			: [...current, area];
+		setEditData((prev) => ({ ...prev, developmentAreas: next }));
 	};
 
 	const handleAddSkill = async () => {
-		if (!newSkillName.trim()) {
+		const trimmed = newSkillName.trim();
+		if (!trimmed) {
 			toast.error("Nazwa umiejętności jest wymagana");
 			return;
 		}
-
 		try {
 			setIsAddingSkill(true);
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/profile/skills", {
+			const res = await fetch("/api/profile/skills", {
 				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ skill: newSkillName.trim() }),
+				headers: authHeaders(),
+				body: JSON.stringify({ skill: trimmed }),
 			});
-
-			if (!response.ok) {
-				throw new Error("Nie udało się dodać umiejętności");
-			}
-
-			const data = await response.json();
+			if (!res.ok) throw new Error("Nie udało się dodać umiejętności");
+			const data = await res.json();
+			const nextSkills = Array.isArray(data.skills)
+				? data.skills
+				: [...user.skills, trimmed];
+			setUser((prev) => ({ ...prev, skills: nextSkills }));
 			if (isEditing) {
-				handleInputChange("skills", data.skills);
-			} else {
-				setUser({ ...user, skills: data.skills });
+				setEditData((prev) => ({ ...prev, skills: nextSkills }));
 			}
-			toast.success("Umiejętność dodana!");
-			handleCloseSkillModal();
-		} catch (error) {
-			logger.error("Błąd dodawania umiejętności:", error);
+			toast.success("Dodano umiejętność");
+			setIsSkillModalOpen(false);
+			setNewSkillName("");
+		} catch (err) {
+			logger.error("[Profile] Błąd dodawania umiejętności:", err);
 			toast.error("Nie udało się dodać umiejętności");
 		} finally {
 			setIsAddingSkill(false);
 		}
 	};
 
-	const removeSkill = async (skill: string) => {
+	const handleRemoveSkill = async (skill: string) => {
 		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(
+			const res = await fetch(
 				`/api/profile/skills/${encodeURIComponent(skill)}`,
 				{
 					method: "DELETE",
-					headers: {
-						Authorization: `Bearer ${token}`,
-					},
+					headers: authHeaders(),
 				},
 			);
-
-			if (!response.ok) {
-				throw new Error("Nie udało się usunąć umiejętności");
-			}
-
-			const data = await response.json();
+			if (!res.ok) throw new Error("Nie udało się usunąć umiejętności");
+			const data = await res.json();
+			const nextSkills = Array.isArray(data.skills)
+				? data.skills
+				: user.skills.filter((s) => s !== skill);
+			setUser((prev) => ({ ...prev, skills: nextSkills }));
 			if (isEditing) {
-				handleInputChange("skills", data.skills);
-			} else {
-				setUser({ ...user, skills: data.skills });
+				setEditData((prev) => ({ ...prev, skills: nextSkills }));
 			}
-			toast.success("Umiejętność usunięta!");
-		} catch (error) {
-			logger.error("Błąd:", error);
+			toast.success("Usunięto umiejętność");
+		} catch (err) {
+			logger.error("[Profile] Błąd usuwania umiejętności:", err);
 			toast.error("Nie udało się usunąć umiejętności");
 		}
 	};
 
-	const formatDate = (date: string) => {
-		if (!date) return "Brak danych";
-		return new Date(date).toLocaleDateString("pl-PL", {
-			year: "numeric",
-			month: "long",
-			day: "numeric",
-		});
-	};
+	const displayUser = useMemo(
+		() => (isEditing ? { ...user, ...editData } : user),
+		[isEditing, user, editData],
+	);
 
-	const canViewPrivate = true;
+	const taskStats = useMemo(() => {
+		const total = completedTasks.length;
+		const rated = completedTasks.filter(
+			(t) => typeof t.rating === "number" && t.rating > 0,
+		);
+		const avgRating =
+			rated.length > 0
+				? (
+						rated.reduce((sum, t) => sum + (t.rating || 0), 0) / rated.length
+					).toFixed(1)
+				: "—";
+		return {
+			total,
+			ratedCount: rated.length,
+			avgRating,
+			early: completedTasks.filter((t) => t.isEarly).length,
+			onTime: completedTasks.filter((t) => t.isOnTime).length,
+			late: completedTasks.filter((t) => t.isLate).length,
+		};
+	}, [completedTasks]);
 
-	const displayUser = isEditing ? { ...user, ...editData } : user;
 	if (loading) {
 		return (
-			<div className={styles.loadingContainer}>
-				<div className={styles.loading__spinner}></div>
-			</div>
-		);
-	}
-
-	const getMonthName = (monthNumber: number): string => {
-		const months = [
-			"Styczeń",
-			"Luty",
-			"Marzec",
-			"Kwiecień",
-			"Maj",
-			"Czerwiec",
-			"Lipiec",
-			"Sierpień",
-			"Wrzesień",
-			"Październik",
-			"Listopad",
-			"Grudzień",
-		];
-		return months[monthNumber - 1] || "Nieznany";
-	};
-
-	if (!user || !user.id) {
-		return (
-			<div className={styles.profile}>
-				<div className={styles.error}>
-					<AlertCircle size={48} />
-					<h2>Nie znaleziono profilu</h2>
-					<p>Użytkownik o podanym ID nie istnieje.</p>
+			<div className={styles.page}>
+				<div className={styles.loadingBox}>
+					<div className={styles.spinner} />
+					<span>Ładowanie profilu...</span>
 				</div>
 			</div>
 		);
 	}
+
+	if (!user.id) {
+		return (
+			<div className={styles.page}>
+				<div className={styles.emptyCard}>
+					<AlertCircle size={44} />
+					<h2>Nie znaleziono profilu</h2>
+					<p>Użytkownik o podanym identyfikatorze nie istnieje.</p>
+				</div>
+			</div>
+		);
+	}
+
+	const initials =
+		`${displayUser.firstName?.[0] ?? ""}${displayUser.lastName?.[0] ?? ""}`.toUpperCase();
 
 	return (
-		<div className={styles.profile}>
-			<div className={styles.header}>
-				<div className={styles.header__left}>
-					<h1 className={styles.header__title}>{title ?? "Mój profil"}</h1>
-					<p className={styles.header__subtitle}>
-						Twoje dane, funkcje, zespoły oraz informacje związane z
-						działalnością w Stowarzyszeniu Siła Młodych.
-					</p>
+		<div className={styles.page}>
+			<header className={styles.header}>
+				<div className={styles.titleWrap}>
+					<span className={styles.titleIcon}>
+						<User size={22} />
+					</span>
+					<div>
+						<h1 className={styles.title}>{title ?? "Mój profil"}</h1>
+						<p className={styles.subtitle}>
+							Dane osobowe, funkcje, zespoły, zadania oraz historia składek.
+						</p>
+					</div>
 				</div>
-				<div className={styles.header__actions}>
-					<button className={styles.header__editBtn} onClick={handleEditToggle}>
-						{isEditing ? <Save size={18} /> : <Edit size={18} />}
-						{isEditing ? "Zapisz zmiany" : "Edytuj profil"}
+
+				<div className={styles.headerActions}>
+					<button
+						type="button"
+						className={styles.secondaryBtn}
+						onClick={() => loadAll(true)}
+						disabled={refreshing || isEditing}
+					>
+						<RefreshCw
+							size={15}
+							className={refreshing ? styles.spin : undefined}
+						/>
+						Odśwież
 					</button>
-					{isEditing && (
+
+					{isEditing ? (
+						<>
+							<button
+								type="button"
+								className={styles.primaryBtn}
+								onClick={handleSaveProfile}
+								disabled={savingProfile}
+							>
+								<Save size={15} />
+								{savingProfile ? "Zapisywanie..." : "Zapisz zmiany"}
+							</button>
+							<button
+								type="button"
+								className={styles.secondaryBtn}
+								onClick={() => {
+									setIsEditing(false);
+									setEditData({});
+								}}
+								disabled={savingProfile}
+							>
+								<X size={15} />
+								Anuluj
+							</button>
+						</>
+					) : (
 						<button
-							className={styles.header__cancelBtn}
-							onClick={handleCancelEdit}
+							type="button"
+							className={styles.primaryBtn}
+							onClick={startEditing}
 						>
-							<X size={18} />
-							Anuluj
+							<Edit size={15} />
+							Edytuj profil
 						</button>
 					)}
 				</div>
-			</div>
+			</header>
 
-			<div className={styles.tabs}>
-				<button
-					className={`${styles.tab} ${selectedTab === "profile" ? styles.tabActive : ""}`}
-					onClick={() => setSelectedTab("profile")}
-				>
-					<User size={16} />
-					Profil
-				</button>
-				<button
-					className={`${styles.tab} ${selectedTab === "activity" ? styles.tabActive : ""}`}
-					onClick={() => setSelectedTab("activity")}
-				>
-					<TrendingUp size={16} />
-					Aktywność
-				</button>
-				{user?.status !== "trial" && (
-					<button
-						className={`${styles.tab} ${selectedTab === "contributions" ? styles.tabActive : ""}`}
-						onClick={() => setSelectedTab("contributions")}
-					>
-						<CreditCard size={16} />
-						Składki
-					</button>
-				)}
-				<button
-					className={`${styles.tab} ${selectedTab === "private" ? styles.tabActive : ""}`}
-					onClick={() => setSelectedTab("private")}
-				>
-					<Shield size={16} />
-					Prywatne
-				</button>
-			</div>
+			<section className={styles.kpiRow}>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>Ukończone zadania</span>
+					<strong className={styles.kpiValue}>{taskStats.total}</strong>
+				</div>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>Średnia ocena</span>
+					<strong className={styles.kpiValue}>{taskStats.avgRating}</strong>
+				</div>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>Umiejętności</span>
+					<strong className={styles.kpiValue}>
+						{displayUser.skills.length}
+					</strong>
+				</div>
+				<div className={styles.kpiCard}>
+					<span className={styles.kpiLabel}>Opłacone składki</span>
+					<strong className={styles.kpiValue}>
+						{contributionStats?.summary.totalPaid ?? 0} zł
+					</strong>
+				</div>
+			</section>
 
-			<div className={styles.content}>
-				<div className={styles.profileCard}>
-					<div className={styles.profileCard__header}>
-						<div className={styles.profileCard__avatarSection}>
-							<div className={styles.profileCard__avatar}>
-								{displayUser.avatar ||
-									(displayUser.firstName?.[0] || "") +
-										(displayUser.lastName?.[0] || "")}
-							</div>
-							<div className={styles.profileCard__userInfo}>
-								<h2 className={styles.profileCard__name}>
-									{displayUser.firstName} {displayUser.lastName}
-								</h2>
-								<p className={styles.profileCard__function}>
-									<Briefcase size={16} />
-									{displayUser.function}
-								</p>
-								<div className={styles.profileCard__meta}>
-									<span>
-										<Users size={14} />
-										{displayUser.team}
-									</span>
-									<span>
-										<MapPin size={14} />
-										{displayUser.province}
-									</span>
-									<span
-										className={`${styles.profileCard__status} ${STATUS_COLORS[displayUser.status]}`}
-									>
-										{STATUS_ICONS[displayUser.status]}
-										{STATUS_LABELS[displayUser.status]}
-									</span>
-								</div>
-							</div>
+			<section className={styles.panel}>
+				<div className={styles.profileTop}>
+					<div className={styles.avatarRow}>
+						<div className={styles.avatar}>
+							{displayUser.avatar || initials || "U"}
 						</div>
-						<div className={styles.profileCard__contact}>
-							<div className={styles.profileCard__contactItem}>
-								<Mail size={14} />
-								<span>{displayUser.email}</span>
+						<div>
+							<h2 className={styles.userName}>
+								{displayUser.firstName} {displayUser.lastName}
+							</h2>
+							<div className={styles.userRole}>
+								<Briefcase size={15} />
+								<span>{displayUser.function || "Członek"}</span>
 							</div>
-							<div className={styles.profileCard__contactItem}>
-								<Phone size={14} />
-								<span>{displayUser.phone || "Brak numeru"}</span>
-							</div>
-							<div className={styles.profileCard__contactItem}>
-								<Calendar size={14} />
-								<span>Dołączył: {formatDate(displayUser.joinDate)}</span>
+							<div className={styles.metaRow}>
+								<span>
+									<Users size={14} /> {displayUser.team || "Brak zespołu"}
+								</span>
+								<span>
+									<MapPin size={14} /> {displayUser.province || "Brak danych"}
+								</span>
+								<span
+									className={`${styles.statusBadge} ${STATUS_CLASSES[displayUser.status]}`}
+								>
+									{STATUS_ICONS[displayUser.status]}
+									{STATUS_LABELS[displayUser.status]}
+								</span>
 							</div>
 						</div>
 					</div>
 
-					<div className={styles.profileCard__description}>
-						{isEditing ? (
-							<textarea
-								className={styles.section__input}
-								value={editData.description || user.description || ""}
-								onChange={(e) =>
-									handleInputChange("description", e.target.value)
-								}
-								rows={3}
-								placeholder="Dodaj opis o sobie..."
-							/>
-						) : (
-							<p>{displayUser.description || "Brak opisu"}</p>
-						)}
+					<div className={styles.contactBox}>
+						<span>
+							<Mail size={14} /> {displayUser.email || "Brak emaila"}
+						</span>
+						<span>
+							<Phone size={14} /> {displayUser.phone || "Brak numeru"}
+						</span>
+						<span>
+							<Calendar size={14} /> Dołączył:{" "}
+							{formatDate(displayUser.joinDate)}
+						</span>
 					</div>
 				</div>
 
-				<div className={styles.sections}>
-					{selectedTab === "profile" && (
-						<>
-							<div className={styles.section}>
-								<h3 className={styles.section__title}>
-									<Briefcase size={20} />
-									Dane osobowe
-								</h3>
-								<div className={styles.section__grid}>
-									<div className={styles.section__item}>
-										<span className={styles.section__label}>Imię</span>
-										{isEditing ? (
-											<input
-												type="text"
-												className={styles.section__input}
-												value={editData.firstName || user.firstName}
-												onChange={(e) =>
-													handleInputChange("firstName", e.target.value)
-												}
-											/>
-										) : (
-											<span className={styles.section__value}>
-												{displayUser.firstName}
-											</span>
-										)}
-									</div>
+				<div className={styles.bioBox}>
+					{isEditing ? (
+						<textarea
+							className={styles.textarea}
+							rows={3}
+							value={editData.description ?? ""}
+							onChange={(e) =>
+								setEditData((p) => ({ ...p, description: e.target.value }))
+							}
+							placeholder="Krótki opis o sobie..."
+						/>
+					) : (
+						<p>{displayUser.description || "Brak opisu profilowego."}</p>
+					)}
+				</div>
 
-									<div className={styles.section__item}>
-										<span className={styles.section__label}>Nazwisko</span>
-										{isEditing ? (
-											<input
-												type="text"
-												className={styles.section__input}
-												value={editData.lastName || user.lastName}
-												onChange={(e) =>
-													handleInputChange("lastName", e.target.value)
-												}
-											/>
-										) : (
-											<span className={styles.section__value}>
-												{displayUser.lastName}
-											</span>
-										)}
-									</div>
+				<div className={styles.tabs} role="tablist">
+					<button
+						type="button"
+						role="tab"
+						aria-selected={selectedTab === "profile"}
+						className={`${styles.tabBtn} ${
+							selectedTab === "profile" ? styles.tabBtnActive : ""
+						}`}
+						onClick={() => setSelectedTab("profile")}
+					>
+						<User size={15} /> Profil
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={selectedTab === "activity"}
+						className={`${styles.tabBtn} ${
+							selectedTab === "activity" ? styles.tabBtnActive : ""
+						}`}
+						onClick={() => setSelectedTab("activity")}
+					>
+						<TrendingUp size={15} /> Aktywność
+						<span className={styles.countPill}>{completedTasks.length}</span>
+					</button>
+					{user.status !== "trial" && (
+						<button
+							type="button"
+							role="tab"
+							aria-selected={selectedTab === "contributions"}
+							className={`${styles.tabBtn} ${
+								selectedTab === "contributions" ? styles.tabBtnActive : ""
+							}`}
+							onClick={() => setSelectedTab("contributions")}
+						>
+							<CreditCard size={15} /> Składki
+						</button>
+					)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={selectedTab === "private"}
+						className={`${styles.tabBtn} ${
+							selectedTab === "private" ? styles.tabBtnActive : ""
+						}`}
+						onClick={() => setSelectedTab("private")}
+					>
+						<Shield size={15} /> Prywatne
+					</button>
+				</div>
 
-									<div className={styles.section__item}>
-										<span className={styles.section__label}>Funkcja</span>
-										<span className={styles.section__value}>
-											{displayUser.function}
-										</span>
-									</div>
-
-									<div className={styles.section__item}>
-										<span className={styles.section__label}>Zespół</span>
-										<span className={styles.section__value}>
-											{displayUser.team}
-										</span>
-									</div>
-
-									<div className={styles.section__item}>
-										<span className={styles.section__label}>Województwo</span>
-										{isEditing ? (
-											<select
-												className={styles.section__select}
-												value={editData.province || user.province || ""}
-												onChange={(e) =>
-													handleInputChange("province", e.target.value)
-												}
-											>
-												<option value="">Wybierz województwo</option>
-												{POLISH_PROVINCES.map((province) => (
-													<option key={province} value={province}>
-														{province}
-													</option>
-												))}
-											</select>
-										) : (
-											<span className={styles.section__value}>
-												{displayUser.province || "Brak danych"}
-											</span>
-										)}
-									</div>
-
-									<div className={styles.section__item}>
-										<span className={styles.section__label}>Telefon</span>
-										{isEditing ? (
-											<input
-												type="tel"
-												className={styles.section__input}
-												value={editData.phone || user.phone || ""}
-												onChange={(e) =>
-													handleInputChange("phone", e.target.value)
-												}
-												placeholder="np. 123 456 789"
-											/>
-										) : (
-											<span className={styles.section__value}>
-												{displayUser.phone || "Brak numeru"}
-											</span>
-										)}
-									</div>
-
-									<div className={styles.section__item}>
-										<span className={styles.section__label}>
-											Data dołączenia
-										</span>
-										<span className={styles.section__value}>
-											{formatDate(displayUser.joinDate)}
-										</span>
-									</div>
-								</div>
-							</div>
-
-							<div className={styles.section}>
-								<h3 className={styles.section__title}>
-									<BookOpen size={20} />
-									Rozwój i umiejętności
-								</h3>
-
-								<div className={styles.section__field}>
-									<label className={styles.section__label}>
-										Obszary rozwoju
-									</label>
-									<div className={styles.section__areas}>
-										{Object.entries(DEVELOPMENT_AREA_LABELS).map(
-											([key, label]) => {
-												const area = key as DevelopmentArea;
-												const isSelected = (
-													editData.developmentAreas ||
-													user.developmentAreas ||
-													[]
-												).includes(area);
-												return (
-													<button
-														key={key}
-														className={`${styles.section__area} ${isSelected ? styles.section__areaSelected : ""}`}
-														onClick={() =>
-															isEditing ? toggleDevelopmentArea(area) : null
-														}
-														disabled={!isEditing}
-													>
-														{DEVELOPMENT_AREA_ICONS[area]}
-														{label}
-														{isSelected && isEditing && (
-															<CheckCircle size={12} />
-														)}
-													</button>
-												);
-											},
-										)}
-									</div>
-								</div>
-
-								<div className={styles.section__field}>
-									<label className={styles.section__label}>Umiejętności</label>
-									<div className={styles.section__skills}>
-										{(editData.skills || user.skills || []).map((skill) => (
-											<span key={skill} className={styles.section__skill}>
-												{skill}
-												{isEditing && (
-													<button
-														className={styles.section__removeSkill}
-														onClick={() => removeSkill(skill)}
-													>
-														<X size={12} />
-													</button>
-												)}
-											</span>
-										))}
-										{isEditing && (
-											<button
-												className={styles.section__addSkill}
-												onClick={handleOpenSkillModal}
-											>
-												<Plus size={14} />
-												Dodaj umiejętność
-											</button>
-										)}
-									</div>
-								</div>
-
-								{isSkillModalOpen && (
-									<div
-										className={styles.modalOverlay}
-										onClick={handleCloseSkillModal}
-									>
-										<div
-											className={styles.modal}
-											onClick={(e) => e.stopPropagation()}
-										>
-											<div className={styles.modalHeader}>
-												<h3 className={styles.modalTitle}>Dodaj umiejętność</h3>
-												<button
-													className={styles.modalClose}
-													onClick={handleCloseSkillModal}
-												>
-													<X size={20} />
-												</button>
-											</div>
-											<div className={styles.modalBody}>
-												<p className={styles.modalDescription}>
-													Wpisz nazwę umiejętności, którą chcesz dodać do
-													swojego profilu.
-												</p>
-												<input
-													type="text"
-													className={styles.modalInput}
-													value={newSkillName}
-													onChange={(e) => setNewSkillName(e.target.value)}
-													placeholder="np. Python, Projektowanie graficzne, Zarządzanie projektami"
-													autoFocus
-													onKeyDown={(e) => {
-														if (e.key === "Enter") {
-															handleAddSkill();
-														}
-														if (e.key === "Escape") {
-															handleCloseSkillModal();
-														}
-													}}
-												/>
-											</div>
-											<div className={styles.modalFooter}>
-												<button
-													className={styles.modalBtnCancel}
-													onClick={handleCloseSkillModal}
-												>
-													Anuluj
-												</button>
-												<button
-													className={styles.modalBtnSave}
-													onClick={handleAddSkill}
-													disabled={isAddingSkill || !newSkillName.trim()}
-												>
-													{isAddingSkill ? "Dodawanie..." : "Dodaj umiejętność"}
-												</button>
-											</div>
-										</div>
-									</div>
-								)}
-								<div className={styles.section__field}>
-									<label className={styles.section__label}>Dostępność</label>
+				{selectedTab === "profile" && (
+					<div className={styles.stack}>
+						<div className={styles.card}>
+							<h3 className={styles.cardTitle}>
+								<Briefcase size={18} /> Dane osobowe
+							</h3>
+							<div className={styles.grid2}>
+								<label className={styles.field}>
+									<span>Imię</span>
 									{isEditing ? (
 										<input
-											type="text"
-											className={styles.section__input}
-											value={editData.availability || user.availability}
+											value={editData.firstName ?? ""}
 											onChange={(e) =>
-												handleInputChange("availability", e.target.value)
+												setEditData((p) => ({
+													...p,
+													firstName: e.target.value,
+												}))
 											}
 										/>
 									) : (
-										<p className={styles.section__value}>
-											{displayUser.availability}
-										</p>
+										<strong>{displayUser.firstName || "—"}</strong>
 									)}
+								</label>
+
+								<label className={styles.field}>
+									<span>Nazwisko</span>
+									{isEditing ? (
+										<input
+											value={editData.lastName ?? ""}
+											onChange={(e) =>
+												setEditData((p) => ({
+													...p,
+													lastName: e.target.value,
+												}))
+											}
+										/>
+									) : (
+										<strong>{displayUser.lastName || "—"}</strong>
+									)}
+								</label>
+
+								<div className={styles.field}>
+									<span>Funkcja</span>
+									<strong>{displayUser.function || "—"}</strong>
+								</div>
+
+								<div className={styles.field}>
+									<span>Zespół</span>
+									<strong>{displayUser.team || "—"}</strong>
+								</div>
+
+								<label className={styles.field}>
+									<span>Województwo</span>
+									{isEditing ? (
+										<select
+											value={editData.province ?? ""}
+											onChange={(e) =>
+												setEditData((p) => ({
+													...p,
+													province: e.target.value,
+												}))
+											}
+										>
+											<option value="">Wybierz województwo</option>
+											{POLISH_PROVINCES.map((prov) => (
+												<option key={prov} value={prov}>
+													{prov}
+												</option>
+											))}
+										</select>
+									) : (
+										<strong>{displayUser.province || "Brak danych"}</strong>
+									)}
+								</label>
+
+								<label className={styles.field}>
+									<span>Telefon</span>
+									{isEditing ? (
+										<input
+											type="tel"
+											value={editData.phone ?? ""}
+											onChange={(e) =>
+												setEditData((p) => ({ ...p, phone: e.target.value }))
+											}
+											placeholder="np. 123 456 789"
+										/>
+									) : (
+										<strong>{displayUser.phone || "Brak numeru"}</strong>
+									)}
+								</label>
+							</div>
+						</div>
+
+						<div className={styles.card}>
+							<h3 className={styles.cardTitle}>
+								<BookOpen size={18} /> Rozwój i umiejętności
+							</h3>
+
+							<div className={styles.field}>
+								<span>Obszary rozwoju</span>
+								<div className={styles.chips}>
+									{(
+										Object.entries(DEVELOPMENT_AREA_LABELS) as Array<
+											[DevelopmentArea, string]
+										>
+									).map(([area, label]) => {
+										const active = (
+											editData.developmentAreas ?? user.developmentAreas
+										).includes(area);
+										return (
+											<button
+												key={area}
+												type="button"
+												disabled={!isEditing}
+												onClick={() => toggleDevelopmentArea(area)}
+												className={`${styles.areaChip} ${
+													active ? styles.areaChipActive : ""
+												}`}
+											>
+												{DEVELOPMENT_AREA_ICONS[area]}
+												{label}
+											</button>
+										);
+									})}
 								</div>
 							</div>
 
-							<div className={styles.section}>
-								<h3 className={styles.section__title}>
-									<Umbrella size={20} />
-									Dostępność
-								</h3>
-								{displayUser.leave?.isOnLeave ? (
-									<div className={styles.section__leaveWarning}>
-										<AlertCircle size={20} />
-										<span>
-											Nieobecny do: {formatDate(displayUser.leave.endDate!)}
-										</span>
-									</div>
-								) : (
-									<div className={styles.section__leaveActive}>
-										<CheckCircle size={20} />
-										<span>Aktywny</span>
-									</div>
-								)}
-								<div className={styles.section__leaveHistory}>
-									<h4 className={styles.section__subtitle}>Historia urlopów</h4>
-									<div className={styles.section__leaveList}>
-										{displayUser.leave?.history.map((leave) => (
-											<div key={leave.id} className={styles.section__leaveItem}>
-												<span>
-													{formatDate(leave.startDate)} -{" "}
-													{formatDate(leave.endDate)}
-												</span>
-												<span
-													className={`${styles.section__leaveStatus} ${
-														leave.status === "approved"
-															? styles.leaveApproved
-															: leave.status === "pending"
-																? styles.leavePending
-																: styles.leaveRejected
-													}`}
+							<div className={styles.field}>
+								<span>Umiejętności</span>
+								<div className={styles.chips}>
+									{(editData.skills ?? user.skills).map((skill) => (
+										<span key={skill} className={styles.skillChip}>
+											{skill}
+											{isEditing && (
+												<button
+													type="button"
+													onClick={() => handleRemoveSkill(skill)}
+													aria-label={`Usuń ${skill}`}
 												>
-													{leave.status === "approved"
-														? "Zatwierdzony"
-														: leave.status === "pending"
-															? "Oczekuje"
-															: "Odrzucony"}
-												</span>
-											</div>
-										))}
-									</div>
+													<X size={12} />
+												</button>
+											)}
+										</span>
+									))}
 									<button
-										className={styles.section__leaveBtn}
-										onClick={() => safeNavigate("/leave", navigate)}
+										type="button"
+										className={styles.secondaryBtn}
+										onClick={() => {
+											setNewSkillName("");
+											setIsSkillModalOpen(true);
+										}}
 									>
-										<Plus size={16} />
-										Zgłoś urlop
+										<Plus size={14} /> Dodaj umiejętność
 									</button>
 								</div>
 							</div>
-						</>
-					)}
 
-					{selectedTab === "activity" && (
-						<>
-							<div className={styles.section}>
-								<h3 className={styles.section__title}>
-									<TrendingUp size={20} />
-									Ukończone zadania
-									{loadingTasks && (
-										<span
-											className={styles.loadingSpinner}
-											style={{ width: 20, height: 20, marginLeft: 8 }}
-										/>
-									)}
-									{!loadingTasks && completedTasks.length > 0 && (
-										<span
-											style={{
-												fontSize: "14px",
-												fontWeight: "normal",
-												color: "#6b7280",
-												marginLeft: "8px",
-											}}
-										>
-											({completedTasks.length})
-										</span>
-									)}
-								</h3>
-
-								{!loadingTasks && completedTasks.length > 0 && (
-									<div className={styles.statsRow}>
-										<div className={styles.statBox}>
-											<span className={styles.statValue}>
-												{completedTasks.length}
-											</span>
-											<span className={styles.statLabel}>Ukończone</span>
-										</div>
-										<div className={styles.statBox}>
-											<span className={styles.statValue}>
-												{
-													completedTasks.filter(
-														(t: any) => t.rating && t.rating > 0,
-													).length
-												}
-											</span>
-											<span className={styles.statLabel}>Ocenione</span>
-										</div>
-										<div className={styles.statBox}>
-											<span className={styles.statValue}>
-												{completedTasks.length > 0
-													? (
-															completedTasks.reduce(
-																(sum: number, t: any) => sum + (t.rating || 0),
-																0,
-															) / completedTasks.length
-														).toFixed(1)
-													: "—"}
-											</span>
-											<span className={styles.statLabel}>Średnia ocena</span>
-										</div>
-										<div className={styles.statBox}>
-											<span
-												className={styles.statValue}
-												style={{ color: "#10b981" }}
-											>
-												{completedTasks.filter((t: any) => t.isEarly).length}
-											</span>
-											<span className={styles.statLabel}>Przed czasem</span>
-										</div>
-										<div className={styles.statBox}>
-											<span
-												className={styles.statValue}
-												style={{ color: "#f59e0b" }}
-											>
-												{completedTasks.filter((t: any) => t.isOnTime).length}
-											</span>
-											<span className={styles.statLabel}>Na czas</span>
-										</div>
-										<div className={styles.statBox}>
-											<span
-												className={styles.statValue}
-												style={{ color: "#ef4444" }}
-											>
-												{completedTasks.filter((t: any) => t.isLate).length}
-											</span>
-											<span className={styles.statLabel}>Po terminie</span>
-										</div>
-									</div>
-								)}
-
-								{loadingTasks ? (
-									<div className={styles.emptyState}>Ładowanie zadań...</div>
-								) : completedTasks.length === 0 ? (
-									<div className={styles.emptyState}>
-										Brak ukończonych zadań
-									</div>
+							<label className={styles.field}>
+								<span>Dostępność</span>
+								{isEditing ? (
+									<input
+										value={editData.availability ?? ""}
+										onChange={(e) =>
+											setEditData((p) => ({
+												...p,
+												availability: e.target.value,
+											}))
+										}
+									/>
 								) : (
-									<div className={styles.tasksList}>
-										{completedTasks
-											.slice(0, 20)
-											.map((task: any, index: number) => {
-												const getTimelineLabel = () => {
-													if (task.isEarly)
-														return { label: "Przed czasem", color: "#10b981" };
-													if (task.isOnTime)
-														return { label: "Na czas", color: "#f59e0b" };
-													if (task.isLate)
-														return { label: "Po terminie", color: "#ef4444" };
-													return { label: "Brak terminu", color: "#6b7280" };
-												};
-												const timeline = getTimelineLabel();
-
-												const getPriorityLabel = (priority: string) => {
-													const map: Record<
-														string,
-														{ label: string; color: string }
-													> = {
-														urgent: { label: "Krytyczny", color: "#ef4444" },
-														high: { label: "Wysoki", color: "#f59e0b" },
-														medium: { label: "Średni", color: "#3b82f6" },
-														low: { label: "Niski", color: "#6b7280" },
-													};
-													return map[priority] || map.medium;
-												};
-												const priority = getPriorityLabel(task.priority);
-
-												return (
-													<div
-														key={task.id || index}
-														className={`${styles.taskCard} ${task.isLate ? styles.taskCardLate : styles.taskCardDone}`}
-													>
-														<div className={styles.taskCardHeader}>
-															<div className={styles.taskCardInfo}>
-																<span className={styles.taskCardTitle}>
-																	{task.title || "Bez tytułu"}
-																</span>
-																<div className={styles.taskCardTags}>
-																	{task.projectName && (
-																		<span className={styles.taskCardTag}>
-																			{task.projectName}
-																		</span>
-																	)}
-																	{task.pillar && (
-																		<span className={styles.taskCardTag}>
-																			{task.pillar}
-																		</span>
-																	)}
-																	<span
-																		className={styles.taskCardTag}
-																		style={{ color: priority.color }}
-																	>
-																		{priority.label}
-																	</span>
-																</div>
-															</div>
-															<div className={styles.taskCardRating}>
-																{task.rating && task.rating > 0 && (
-																	<span className={styles.ratingStars}>
-																		{"⭐".repeat(Math.min(task.rating, 5))}
-																	</span>
-																)}
-															</div>
-														</div>
-
-														<div className={styles.taskCardDetails}>
-															<span>
-																Utworzono:{" "}
-																{new Date(task.createdAt).toLocaleDateString(
-																	"pl-PL",
-																)}
-															</span>
-															{task.dueDate && (
-																<span>
-																	Termin:{" "}
-																	{new Date(task.dueDate).toLocaleDateString(
-																		"pl-PL",
-																	)}
-																</span>
-															)}
-															<span>
-																Ukończono:{" "}
-																{new Date(task.completedAt).toLocaleDateString(
-																	"pl-PL",
-																)}
-															</span>
-															<span>Czas: {task.daysToComplete} dni</span>
-															<span
-																style={{
-																	color: timeline.color,
-																	fontWeight: 500,
-																}}
-															>
-																{timeline.label}
-																{task.daysDiff !== 0 &&
-																	task.dueDate &&
-																	(task.isEarly
-																		? ` (${Math.abs(task.daysDiff)} dni wcześniej)`
-																		: task.isLate
-																			? ` (${Math.abs(task.daysDiff)} dni później)`
-																			: "")}
-															</span>
-														</div>
-													</div>
-												);
-											})}
-										{completedTasks.length > 20 && (
-											<div className={styles.tasksMore}>
-												+ {completedTasks.length - 20} więcej zadań
-											</div>
-										)}
-									</div>
+									<strong>{displayUser.availability || "Brak danych"}</strong>
 								)}
-							</div>
-						</>
-					)}
-
-					{selectedTab === "contributions" && user?.status !== "trial" && (
-						<>
-							<div className={styles.section}>
-								<h3 className={styles.section__title}>
-									<CreditCard size={20} />
-									Podsumowanie składek
-									{loadingContributions && (
-										<span
-											className={styles.loadingSpinner}
-											style={{ width: 20, height: 20, marginLeft: 8 }}
-										/>
-									)}
-								</h3>
-
-								<div className={styles.contributionsGrid}>
-									<div className={styles.contributionItem}>
-										<span className={styles.contributionLabel}>
-											Bieżący miesiąc
-										</span>
-										<span className={styles.contributionValue}>
-											{loadingContributions ? (
-												"Ładowanie..."
-											) : contributionStats?.currentMonth?.status === "paid" ? (
-												<span className={styles.contributionPaid}>
-													<CheckCircle size={14} />
-													Opłacona (
-													{Number(
-														contributionStats.currentMonth.amount || 0,
-													).toFixed(2)}{" "}
-													zł)
-												</span>
-											) : contributionStats?.currentMonth?.status ===
-											  "pending" ? (
-												<span className={styles.contributionPending}>
-													<AlertCircle size={14} />
-													Nieopłacona (
-													{Number(
-														contributionStats.currentMonth.amount || 0,
-													).toFixed(2)}{" "}
-													zł)
-												</span>
-											) : (
-												"Brak danych"
-											)}
-										</span>
-									</div>
-
-									<div className={styles.contributionItem}>
-										<span className={styles.contributionLabel}>Zaległości</span>
-										<span className={styles.contributionValue}>
-											{loadingContributions ? (
-												"Ładowanie..."
-											) : contributionStats?.summary?.overdueMonths > 0 ? (
-												<span className={styles.contributionOverdue}>
-													<AlertCircle size={14} />
-													{contributionStats.summary.overdueMonths} mies.
-												</span>
-											) : (
-												"Brak zaległości"
-											)}
-										</span>
-									</div>
-
-									<div className={styles.contributionItem}>
-										<span className={styles.contributionLabel}>
-											Łącznie opłacone
-										</span>
-										<span className={styles.contributionValue}>
-											{loadingContributions
-												? "Ładowanie..."
-												: `${Number(contributionStats?.summary?.totalPaid || 0).toFixed(2)} zł`}
-										</span>
-									</div>
-								</div>
-
-								<div className={styles.historySection}>
-									<h4 className={styles.historyTitle}>
-										Historia składek
-										{contributionHistory.length > 0 && (
-											<span className={styles.historyRange}>
-												(
-												{Math.min(
-													...contributionHistory.map((i: any) => i.year),
-												)}{" "}
-												-{" "}
-												{Math.max(
-													...contributionHistory.map((i: any) => i.year),
-												)}
-												)
-											</span>
-										)}
-									</h4>
-
-									{loadingHistory ? (
-										<div className={styles.historyEmpty}>
-											Ładowanie historii...
-										</div>
-									) : contributionHistory.length === 0 ? (
-										<div className={styles.historyEmpty}>
-											Brak historii składek
-										</div>
-									) : (
-										<div className={styles.historyList}>
-											{contributionHistory.map((item: any, index: number) => {
-												const isPaid =
-													item.status === "PAID" ||
-													item.status?.toLowerCase() === "paid";
-												return (
-													<div
-														key={index}
-														className={`${styles.historyItem} ${isPaid ? styles.historyItemPaid : styles.historyItemPending}`}
-													>
-														<span className={styles.historyMonth}>
-															{getMonthName(item.month)} {item.year}
-														</span>
-														<span className={styles.historyStatus}>
-															{isPaid ? "Opłacona" : "Nieopłacona"}
-														</span>
-														<span className={styles.historyAmount}>
-															{Number(item.amount || 0).toFixed(2)} zł
-														</span>
-													</div>
-												);
-											})}
-										</div>
-									)}
-								</div>
-							</div>
-						</>
-					)}
-
-					{selectedTab === "contributions" && user?.status === "trial" && (
-						<div className={styles.section}>
-							<div className={styles.trialInfo}>
-								<AlertCircle size={32} color="#F5A623" />
-								<h3>Jesteś na okresie próbnym</h3>
-								<p>
-									Informacje o składkach są dostępne dopiero po zakończeniu
-									okresu próbnego. Skontaktuj się z Zarządem w razie pytań.
-								</p>
-							</div>
+							</label>
 						</div>
-					)}
 
-					{selectedTab === "private" && (
-						<>
-							{canViewPrivate && displayUser.contacts && (
-								<div className={styles.section}>
-									<h3 className={styles.section__title}>
-										<Shield size={20} />
-										Kontakty i zasoby
-									</h3>
-									<div className={styles.privateNote}>
-										<AlertCircle size={16} />
-										<span>
-											Te dane są prywatne i widoczne tylko dla Ciebie oraz osób
-											posiadających odpowiednie uprawnienia.
-										</span>
-									</div>
-									<div className={styles.contactsGrid}>
-										{displayUser.contacts.salaContacts.length > 0 && (
-											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>
-													Kontakty do sal
-												</span>
-												<ul className={styles.contactList}>
-													{displayUser.contacts.salaContacts.map((contact) => (
-														<li key={contact}>{contact}</li>
-													))}
-												</ul>
-											</div>
-										)}
-										{displayUser.contacts.mpContacts.length > 0 && (
-											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>
-													Kontakty do posłów
-												</span>
-												<ul className={styles.contactList}>
-													{displayUser.contacts.mpContacts.map((contact) => (
-														<li key={contact}>{contact}</li>
-													))}
-												</ul>
-											</div>
-										)}
-										{displayUser.contacts.institutionContacts.length > 0 && (
-											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>
-													Kontakty do instytucji
-												</span>
-												<ul className={styles.contactList}>
-													{displayUser.contacts.institutionContacts.map(
-														(contact) => (
-															<li key={contact}>{contact}</li>
-														),
-													)}
-												</ul>
-											</div>
-										)}
-										{displayUser.contacts.otherContacts.length > 0 && (
-											<div className={styles.contactGroup}>
-												<span className={styles.contactLabel}>
-													Inne kontakty
-												</span>
-												<ul className={styles.contactList}>
-													{displayUser.contacts.otherContacts.map((contact) => (
-														<li key={contact}>{contact}</li>
-													))}
-												</ul>
-											</div>
-										)}
-									</div>
+						<div className={styles.card}>
+							<div className={styles.cardHeaderRow}>
+								<h3 className={styles.cardTitle}>
+									<Umbrella size={18} /> Urlopy i nieobecności
+								</h3>
+								<button
+									type="button"
+									className={styles.secondaryBtn}
+									onClick={() => safeNavigate("/leave", navigate)}
+								>
+									<Plus size={14} /> Zgłoś urlop
+								</button>
+							</div>
+
+							{displayUser.leave?.isOnLeave ? (
+								<div className={styles.leaveWarn}>
+									<AlertCircle size={17} />
+									<span>
+										Nieobecny do: {formatDate(displayUser.leave.endDate)}
+									</span>
+								</div>
+							) : (
+								<div className={styles.leaveOk}>
+									<CheckCircle size={17} />
+									<span>Aktywny</span>
 								</div>
 							)}
-						</>
-					)}
+
+							{!!displayUser.leave?.history?.length && (
+								<div className={styles.historyList}>
+									{displayUser.leave.history.map((item) => (
+										<div key={item.id} className={styles.historyRow}>
+											<span>
+												{formatDate(item.startDate)} –{" "}
+												{formatDate(item.endDate)}
+											</span>
+											<span className={styles.pillMuted}>
+												{item.status === "approved"
+													? "Zatwierdzony"
+													: item.status === "pending"
+														? "Oczekuje"
+														: "Odrzucony"}
+											</span>
+										</div>
+									))}
+								</div>
+							)}
+						</div>
+					</div>
+				)}
+
+				{selectedTab === "activity" && (
+					<div className={styles.card}>
+						<h3 className={styles.cardTitle}>
+							<TrendingUp size={18} /> Ukończone zadania (
+							{completedTasks.length})
+						</h3>
+
+						{completedTasks.length > 0 && (
+							<div className={styles.miniStats}>
+								<span>Ocenione: {taskStats.ratedCount}</span>
+								<span>Średnia: {taskStats.avgRating}</span>
+								<span>Przed czasem: {taskStats.early}</span>
+								<span>Na czas: {taskStats.onTime}</span>
+								<span>Po terminie: {taskStats.late}</span>
+							</div>
+						)}
+
+						{loadingTasks ? (
+							<p className={styles.muted}>Ładowanie zadań...</p>
+						) : completedTasks.length === 0 ? (
+							<p className={styles.muted}>Brak ukończonych zadań.</p>
+						) : (
+							<div className={styles.historyList}>
+								{completedTasks.slice(0, 20).map((task, idx) => {
+									const timeline = task.isEarly
+										? { label: "Przed czasem", cls: styles.statusFull }
+										: task.isOnTime
+											? { label: "Na czas", cls: styles.statusTrial }
+											: task.isLate
+												? { label: "Po terminie", cls: styles.statusDanger }
+												: { label: "Brak terminu", cls: styles.pillMuted };
+
+									return (
+										<div key={task.id ?? idx} className={styles.taskRow}>
+											<div>
+												<strong>{task.title}</strong>
+												<div className={styles.mutedSmall}>
+													{task.completedAt
+														? `Ukończono: ${formatDate(task.completedAt)}`
+														: ""}
+													{typeof task.rating === "number" && task.rating > 0
+														? ` · Ocena: ${task.rating}/5`
+														: ""}
+												</div>
+											</div>
+											<span className={`${styles.statusBadge} ${timeline.cls}`}>
+												{timeline.label}
+											</span>
+										</div>
+									);
+								})}
+							</div>
+						)}
+					</div>
+				)}
+
+				{selectedTab === "contributions" && (
+					<div className={styles.card}>
+						<h3 className={styles.cardTitle}>
+							<CreditCard size={18} /> Historia składek
+						</h3>
+
+						{loadingContributions ? (
+							<p className={styles.muted}>Ładowanie składek...</p>
+						) : contributionHistory.length === 0 ? (
+							<p className={styles.muted}>Brak wpisów o składkach.</p>
+						) : (
+							<div className={styles.historyList}>
+								{contributionHistory.map((item) => (
+									<div
+										key={`${item.year}-${item.month}`}
+										className={styles.historyRow}
+									>
+										<span>
+											{MONTHS_PL[item.month - 1] ?? item.month} {item.year} ·{" "}
+											<strong>{item.amount} zł</strong>
+										</span>
+										<span
+											className={`${styles.statusBadge} ${
+												item.status === "PAID"
+													? styles.statusFull
+													: styles.statusTrial
+											}`}
+										>
+											{item.status === "PAID" ? "Opłacona" : "Oczekuje"}
+										</span>
+									</div>
+								))}
+							</div>
+						)}
+					</div>
+				)}
+
+				{selectedTab === "private" && (
+					<div className={styles.card}>
+						<h3 className={styles.cardTitle}>
+							<Shield size={18} /> Informacje prywatne
+						</h3>
+						<div className={styles.grid2}>
+							<div className={styles.field}>
+								<span>Adres e-mail</span>
+								<strong>{displayUser.email || "—"}</strong>
+							</div>
+							<div className={styles.field}>
+								<span>Telefon</span>
+								<strong>{displayUser.phone || "Brak numeru"}</strong>
+							</div>
+							<div className={styles.field}>
+								<span>Mentor</span>
+								<strong>{displayUser.mentor || "Brak przypisania"}</strong>
+							</div>
+							<div className={styles.field}>
+								<span>Zaległości składkowe</span>
+								<strong>{displayUser.contributionInfo?.arrears ?? 0} zł</strong>
+							</div>
+						</div>
+					</div>
+				)}
+			</section>
+
+			{isSkillModalOpen && (
+				<div
+					className={styles.overlay}
+					onClick={() => setIsSkillModalOpen(false)}
+				>
+					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+						<div className={styles.modalHeader}>
+							<h3>Dodaj umiejętność</h3>
+							<button
+								type="button"
+								className={styles.iconBtn}
+								onClick={() => setIsSkillModalOpen(false)}
+							>
+								<X size={18} />
+							</button>
+						</div>
+						<div className={styles.modalBody}>
+							<input
+								value={newSkillName}
+								onChange={(e) => setNewSkillName(e.target.value)}
+								placeholder="np. TypeScript, Figma, Zarządzanie projektami"
+								autoFocus
+								onKeyDown={(e) => {
+									if (e.key === "Enter") handleAddSkill();
+									if (e.key === "Escape") setIsSkillModalOpen(false);
+								}}
+							/>
+						</div>
+						<div className={styles.modalFooter}>
+							<button
+								type="button"
+								className={styles.secondaryBtn}
+								onClick={() => setIsSkillModalOpen(false)}
+							>
+								Anuluj
+							</button>
+							<button
+								type="button"
+								className={styles.primaryBtn}
+								onClick={handleAddSkill}
+								disabled={isAddingSkill || !newSkillName.trim()}
+							>
+								{isAddingSkill ? "Dodawanie..." : "Dodaj"}
+							</button>
+						</div>
+					</div>
 				</div>
-			</div>
+			)}
 		</div>
 	);
 }

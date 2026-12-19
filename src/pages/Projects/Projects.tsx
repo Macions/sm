@@ -36,7 +36,7 @@ import {
 import styles from "./Projects.module.css";
 
 type IdeaStatus = "pending" | "approved" | "rejected" | "in_progress";
-type ProjectStatus = "planning" | "in_progress" | "promotion";
+type ProjectStatus = "planning" | "in_progress" | "promotion" | "completed";
 
 const ROLE_LABELS: Record<string, string> = {
 	admin: "Administrator",
@@ -195,24 +195,28 @@ const STATUS_LABELS: Record<ProjectStatus, string> = {
 	planning: "Faza planowania",
 	in_progress: "Faza pracy",
 	promotion: "Faza promocji",
+	completed: "Zakończony",
 };
 
 const STATUS_COLORS: Record<ProjectStatus, string> = {
 	planning: styles.statusPlanning,
 	in_progress: styles.statusInProgress,
 	promotion: styles.statusPromotion,
+	completed: styles.statusCompleted,
 };
 
 const STATUS_ICONS: Record<ProjectStatus, React.ReactNode> = {
 	planning: <Clock size={14} />,
 	in_progress: <Pencil size={14} />,
 	promotion: <CheckCircle size={14} />,
+	completed: <CheckCircle size={14} />,
 };
 
 interface ProjectCardProps {
 	project: Project;
 	onEdit: (project: Project) => void;
 	onDelete: (id: string) => void;
+	onMarkCompleted?: (project: Project) => void;
 	canEdit: boolean;
 	users: User[];
 	tasks?: Task[];
@@ -222,6 +226,7 @@ function ProjectCard({
 	project,
 	onEdit,
 	onDelete,
+	onMarkCompleted,
 	canEdit,
 	users,
 	tasks = [],
@@ -442,6 +447,16 @@ function ProjectCard({
 					>
 						<Edit size={16} />
 					</button>
+					{project.status !== "completed" && onMarkCompleted && (
+						<button
+							className={styles.projectCard__actionBtn}
+							onClick={() => onMarkCompleted(project)}
+							title="Oznacz jako zakończony"
+						>
+							<CheckCircle size={16} />
+						</button>
+					)}
+
 					<button
 						className={`${styles.projectCard__actionBtn} ${styles.projectCard__actionBtnDanger}`}
 						onClick={() => onDelete(toSafeString(project.id))}
@@ -657,6 +672,7 @@ function ProjectModal({
 								<option value="planning">Faza planowania</option>
 								<option value="in_progress">Faza pracy</option>
 								<option value="promotion">Faza promocji</option>
+								<option value="completed">Zakończony</option>
 							</select>
 						</div>
 					</div>
@@ -1534,6 +1550,100 @@ export default function Projects() {
 			});
 		}
 	}, [refreshAllData]);
+	const handleSaveProject = useCallback(
+		async (projectToSave: Project) => {
+			const token = localStorage.getItem("accessToken");
+			if (!token) {
+				toast.error("Brak autoryzacji");
+				return;
+			}
+
+			const isExisting = projects.some(
+				(p) => toSafeString(p.id) === toSafeString(projectToSave.id),
+			);
+
+			const payload = {
+				name: toSafeString(projectToSave.name),
+				description: toSafeString(projectToSave.description),
+				pillar: projectToSave.pillar,
+				status: projectToSave.status,
+				estimated_end: projectToSave.estimated_end
+					? toSafeString(projectToSave.estimated_end).slice(0, 10)
+					: null,
+				coordinator_id: projectToSave.coordinator_id
+					? Number(projectToSave.coordinator_id)
+					: null,
+				team: projectToSave.team,
+			};
+
+			try {
+				const res = await fetch(
+					isExisting
+						? `/api/projects/${toSafeString(projectToSave.id)}`
+						: "/api/projects",
+					{
+						method: isExisting ? "PUT" : "POST",
+						headers: {
+							Authorization: `Bearer ${token}`,
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify(payload),
+					},
+				);
+
+				if (!res.ok) {
+					const errText = await res.text().catch(() => "");
+					throw new Error(errText || `HTTP ${res.status}`);
+				}
+
+				const saved = await res.json().catch(() => null);
+				const normalized: Project = saved?.id
+					? {
+							...projectToSave,
+							id: toSafeString(saved.id),
+							pillar: mapPillar(saved.pillar ?? projectToSave.pillar),
+							status: (saved.status as ProjectStatus) || projectToSave.status,
+							updated_at:
+								toSafeString(saved.updated_at) || projectToSave.updated_at,
+						}
+					: projectToSave;
+
+				setProjects((prev) =>
+					isExisting
+						? prev.map((p) =>
+								toSafeString(p.id) === toSafeString(normalized.id)
+									? normalized
+									: p,
+							)
+						: [normalized, ...prev],
+				);
+
+				toast.success(
+					normalized.status === "completed"
+						? "Projekt oznaczono jako zakończony"
+						: isExisting
+							? "Zapisano zmiany w projekcie"
+							: "Dodano nowy projekt",
+				);
+			} catch (err) {
+				logger.error("Błąd zapisu projektu:", err);
+				toast.error("Nie udało się zapisać projektu");
+			}
+		},
+		[projects],
+	);
+
+	const handleMarkCompleted = useCallback(
+		(project: Project) => {
+			const now = new Date().toISOString().split("T")[0];
+			void handleSaveProject({
+				...project,
+				status: "completed",
+				updated_at: now,
+			});
+		},
+		[handleSaveProject],
+	);
 
 	useEffect(() => {
 		if (currentUser?.role) {
@@ -2234,89 +2344,6 @@ export default function Projects() {
 		}
 	};
 
-	const handleSaveProject = async (project: Project) => {
-		const teamList = Array.isArray(project.team)
-			? project.team.map((m) => toSafeString(m))
-			: [];
-		logger.debug(" Team przed wysyłką:", teamList);
-		logger.debug(" Team jako string:", teamList.join(", "));
-		try {
-			const token = localStorage.getItem("accessToken");
-			const projectIdStr = toSafeString(project.id);
-			const isEdit = projects.some((p) => toSafeString(p.id) === projectIdStr);
-			const url = isEdit ? `/api/projects/${projectIdStr}` : "/api/projects";
-			const method = isEdit ? "PUT" : "POST";
-
-			const payload = {
-				name: toSafeString(project.name),
-				description: toSafeString(project.description),
-				pillar:
-					PILLAR_LABELS_FALLBACK[project.pillar] ||
-					toSafeString(project.pillar),
-				status: project.status,
-				coordinator_id: parseInt(toSafeString(project.coordinator_id), 10),
-				team: teamList.join(", "),
-				estimated_end: toSafeString(project.estimated_end),
-			};
-
-			logger.debug(" Team przed wysyłką:", teamList);
-			logger.debug(" Team jako string:", teamList.join(", "));
-			logger.debug(" Liczba członków:", teamList.length);
-			logger.debug(" Cały payload:", payload);
-
-			logger.debug(" Wysyłane dane:", payload);
-
-			const response = await fetch(url, {
-				method,
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(payload),
-			});
-
-			if (!response.ok) {
-				throw new Error(`HTTP error! status: ${response.status}`);
-			}
-
-			const savedProject = await response.json();
-
-			const mappedProject: Project = {
-				id: toSafeString(savedProject.id),
-				name: toSafeString(savedProject.name),
-				description: toSafeString(savedProject.description),
-				pillar: mapPillar(savedProject.pillar),
-				status: savedProject.status as ProjectStatus,
-				estimated_end: toSafeString(savedProject.estimated_end),
-				coordinator_id: toSafeString(savedProject.coordinator_id),
-				team:
-					typeof savedProject.team === "string"
-						? savedProject.team
-								.split(",")
-								.map((t: string) => t.trim())
-								.filter(Boolean)
-						: Array.isArray(savedProject.team)
-							? savedProject.team.map((t: unknown) => toSafeString(t))
-							: [],
-				created_at: toSafeString(savedProject.created_at),
-				updated_at: toSafeString(savedProject.updated_at),
-			};
-
-			if (isEdit) {
-				setProjects(
-					projects.map((p) =>
-						toSafeString(p.id) === mappedProject.id ? mappedProject : p,
-					),
-				);
-			} else {
-				setProjects([mappedProject, ...projects]);
-			}
-		} catch (error) {
-			logger.error("Błąd zapisywania projektu:", error);
-			alert("Nie udało się zapisać projektu. Spróbuj ponownie.");
-		}
-	};
-
 	const clearFilters = () => {
 		setSearchTerm("");
 		setSelectedPillar("all");
@@ -2493,11 +2520,10 @@ export default function Projects() {
 						}
 					>
 						<option value="all">Wszystkie statusy</option>
-						{Object.entries(STATUS_LABELS).map(([key, label]) => (
-							<option key={key} value={key}>
-								{label}
-							</option>
-						))}
+						<option value="planning">Faza planowania</option>
+						<option value="in_progress">Faza pracy</option>
+						<option value="promotion">Faza promocji</option>
+						<option value="completed">Zakończony</option>
 					</select>
 
 					{(selectedPillar !== "all" ||
@@ -2549,6 +2575,7 @@ export default function Projects() {
 								project={project}
 								onEdit={handleEditProject}
 								onDelete={handleDeleteProject}
+								onMarkCompleted={handleMarkCompleted}
 								canEdit={canManageProject(project)}
 								users={users}
 								tasks={tasks}
