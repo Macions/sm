@@ -30,6 +30,7 @@ import {
 	ArrowDown,
 	AlertCircle,
 	Bell,
+	UserPlus,
 } from "lucide-react";
 import { FiInfo } from "react-icons/fi";
 import styles from "./Tasks.module.css";
@@ -51,6 +52,13 @@ type GroupByMode =
 type SortByMode = "priority" | "dueDate" | "title" | "status" | "assignee";
 type SortDir = "asc" | "desc";
 type QuickView = "all" | "mine" | "assigned_by_me" | "overdue" | "week";
+
+interface TeamOption {
+	id?: string;
+	name: string;
+	coordinatorId?: string;
+	coordinatorName?: string;
+}
 
 interface TaskAssignee {
 	id: string;
@@ -171,6 +179,7 @@ interface TaskRowProps {
 	onStatusChange: (task: Task, status: TaskStatus, userId?: string) => void;
 	onFeedback?: (task: Task) => void;
 	onRemindCoordinator?: (task: Task) => void;
+	onClaimTask?: (task: Task) => void;
 }
 
 interface TaskDetailModalProps {
@@ -180,6 +189,7 @@ interface TaskDetailModalProps {
 	onClose: () => void;
 	onEdit?: () => void;
 	onRemindCoordinator?: (task: Task) => void;
+	onClaimTask?: (task: Task) => void;
 }
 
 interface FeedbackModalProps {
@@ -195,7 +205,7 @@ interface TaskModalProps {
 	currentUser: CurrentUser;
 	members: { id: string; name: string }[];
 	projects: { id: string; name: string }[];
-	teams?: string[];
+	teams?: TeamOption[];
 	pillars?: string[];
 	onClose: () => void;
 	onSave: (task: Task) => void;
@@ -257,6 +267,9 @@ const hasElevatedRole = (user: CurrentUser): boolean =>
 const canManageTask = (user: CurrentUser, task: Task): boolean => {
 	if (hasElevatedRole(user)) return true;
 	if (String(user.id) === String(task.createdBy)) return true;
+	if (task.coordinatorId && String(user.id) === String(task.coordinatorId)) {
+		return true;
+	}
 
 	if (user.isLeader === true) {
 		if (user.pillarName && task.pillar && user.pillarName === task.pillar) {
@@ -280,6 +293,7 @@ const canViewTask = (task: Task, user: CurrentUser): boolean => {
 
 	if (hasElevatedRole(user)) return true;
 	if (taskCreatedBy && userId === taskCreatedBy) return true;
+	if (task.coordinatorId && userId === String(task.coordinatorId)) return true;
 
 	const assignedTo = String(task.assignedTo || "");
 	const assignedUsers = (task.assignedUsers || []).map((id) => String(id));
@@ -289,6 +303,15 @@ const canViewTask = (task: Task, user: CurrentUser): boolean => {
 
 	if (task.assignees?.some((a) => String(a.userId) === userId)) {
 		return true;
+	}
+
+	if (task.assignedType === "team" && task.assignedGroup) {
+		if (user.teamName && task.assignedGroup === user.teamName) {
+			return true;
+		}
+		if (user.teamId && task.assignedGroup === String(user.teamId)) {
+			return true;
+		}
 	}
 
 	if (user.isLeader === true && task.pillar && user.pillarName) {
@@ -304,8 +327,61 @@ const canViewTask = (task: Task, user: CurrentUser): boolean => {
 	return false;
 };
 
+const getTeamClaimInfo = (task: Task) => {
+	const isTeamTask = task.assignedType === "team";
+	if (!isTeamTask) {
+		return {
+			claimedById: undefined as string | undefined,
+			claimedByName: undefined as string | undefined,
+			claimedStageStatus: task.status,
+		};
+	}
+
+	const assignee = task.assignees?.[0];
+	if (
+		assignee &&
+		String(assignee.userId) !== String(task.coordinatorId || "")
+	) {
+		return {
+			claimedById: String(assignee.userId),
+			claimedByName:
+				assignee.userName || task.assignedToName || "Członek zespołu",
+			claimedStageStatus: assignee.status || task.status,
+		};
+	}
+
+	const coordinatorId = task.coordinatorId ? String(task.coordinatorId) : "";
+	const creatorId = task.createdBy ? String(task.createdBy) : "";
+	const assignedToId = task.assignedTo ? String(task.assignedTo) : "";
+
+	if (
+		assignedToId &&
+		assignedToId !== coordinatorId &&
+		assignedToId !== creatorId
+	) {
+		return {
+			claimedById: assignedToId,
+			claimedByName: task.assignedToName || "Członek zespołu",
+			claimedStageStatus: assignee?.status || task.status,
+		};
+	}
+
+	return {
+		claimedById: undefined as string | undefined,
+		claimedByName: undefined as string | undefined,
+		claimedStageStatus: task.status,
+	};
+};
+
 const isTaskAssignedToUser = (task: Task, userId: string): boolean => {
 	const id = String(userId);
+	if (task.assignedType === "team") {
+		const claim = getTeamClaimInfo(task);
+		if (claim.claimedById) {
+			return claim.claimedById === id;
+		}
+		return Boolean(task.coordinatorId && String(task.coordinatorId) === id);
+	}
 	return (
 		String(task.assignedTo) === id ||
 		Boolean(task.assignedUsers?.map(String).includes(id)) ||
@@ -325,14 +401,14 @@ const getUserAssigneeStatus = (
 	return task.assignees?.find((a) => String(a.userId) === id)?.status;
 };
 
-/**
- * Jeśli zadanie ma przypisanych wielu użytkowników i zalogowana osoba
- * wykonała swój udział ("done"), traktujemy je jako wykonane ("done"),
- * aby nie pokazywało się jako "do zrobienia".
- */
 const getEffectiveTaskStatus = (task: Task, userId?: string): TaskStatus => {
 	if (task.status === "done") return "done";
-	const isMultiUser = Boolean(task.assignedUsers && task.assignedUsers.length > 1);
+	if (task.assignedType === "team") {
+		return getTeamClaimInfo(task).claimedStageStatus;
+	}
+	const isMultiUser = Boolean(
+		task.assignedUsers && task.assignedUsers.length > 1,
+	);
 	if (isMultiUser) {
 		const myStatus = getUserAssigneeStatus(task, userId);
 		if (myStatus === "done") {
@@ -508,7 +584,9 @@ const buildGroups = (
 		items.forEach((t) => {
 			const raw =
 				mode === "assignee"
-					? t.assignedToName
+					? t.assignedType === "team"
+						? getTeamClaimInfo(t).claimedByName || t.assignedToName
+						: t.assignedToName
 					: mode === "project"
 						? t.projectName || ""
 						: mode === "pillar"
@@ -539,12 +617,10 @@ const buildGroups = (
 
 	const mine = items.filter((t) => isTaskAssignedToUser(t, userId));
 	const created = items.filter(
-		(t) =>
-			isTaskCreatedByUser(t, userId) && !isTaskAssignedToUser(t, userId),
+		(t) => isTaskCreatedByUser(t, userId) && !isTaskAssignedToUser(t, userId),
 	);
 	const others = items.filter(
-		(t) =>
-			!isTaskAssignedToUser(t, userId) && !isTaskCreatedByUser(t, userId),
+		(t) => !isTaskAssignedToUser(t, userId) && !isTaskCreatedByUser(t, userId),
 	);
 
 	return [
@@ -902,6 +978,7 @@ function TaskDetailModal({
 	onClose,
 	onEdit,
 	onRemindCoordinator,
+	onClaimTask,
 }: TaskDetailModalProps) {
 	const [showAllAssigneesDetail, setShowAllAssigneesDetail] = useState(false);
 
@@ -910,6 +987,21 @@ function TaskDetailModal({
 	const isArchived = Boolean(task.completedAt);
 	const archivedTask = task as ArchivedTask;
 	const displayStatus = getEffectiveTaskStatus(task, currentUser.id);
+	const isTeamTask = task.assignedType === "team";
+	const claimInfo = getTeamClaimInfo(task);
+	const isClaimedByMe = Boolean(
+		claimInfo.claimedById && claimInfo.claimedById === String(currentUser.id),
+	);
+	const isClaimedByOther = Boolean(
+		claimInfo.claimedById && claimInfo.claimedById !== String(currentUser.id),
+	);
+
+	const canClaim =
+		!isArchived &&
+		displayStatus !== "done" &&
+		isTeamTask &&
+		!claimInfo.claimedById &&
+		Boolean(onClaimTask);
 
 	const formatDate = (date: string) =>
 		new Date(date).toLocaleDateString("pl-PL", {
@@ -971,8 +1063,11 @@ function TaskDetailModal({
 	};
 
 	const canInspectAllAssignees =
+		isTeamTask ||
 		hasElevatedRole(currentUser) ||
-		String(currentUser.id) === String(task.createdBy);
+		String(currentUser.id) === String(task.createdBy) ||
+		(task.coordinatorId &&
+			String(currentUser.id) === String(task.coordinatorId));
 
 	const canRemind =
 		!isArchived &&
@@ -1006,7 +1101,9 @@ function TaskDetailModal({
 					<div className={styles.detail__metaRow}>
 						<div>
 							<span className={styles.detail__label}>Status: </span>
-							<span className={styles.badge}>{STATUS_LABELS[displayStatus]}</span>
+							<span className={styles.badge}>
+								{STATUS_LABELS[displayStatus]}
+							</span>
 						</div>
 						<div>
 							<span className={styles.detail__label}>Priorytet: </span>
@@ -1014,6 +1111,12 @@ function TaskDetailModal({
 								{PRIORITY_LABELS[task.priority]}
 							</span>
 						</div>
+						{isTeamTask && task.assignedGroup && (
+							<div>
+								<span className={styles.detail__label}>Zespół: </span>
+								<span className={styles.badge}>{task.assignedGroup}</span>
+							</div>
+						)}
 						{task.pillar && (
 							<div>
 								<span className={styles.detail__label}>Filar: </span>
@@ -1021,6 +1124,31 @@ function TaskDetailModal({
 							</div>
 						)}
 					</div>
+
+					{isTeamTask && (
+						<div className={styles.box}>
+							{claimInfo.claimedById ? (
+								<>
+									<strong>Zadanie przejęte:</strong>{" "}
+									{isClaimedByMe
+										? "przejąłeś to zadanie"
+										: claimInfo.claimedByName}{" "}
+									(etap: {STATUS_LABELS[claimInfo.claimedStageStatus]}).{" "}
+									{isClaimedByOther &&
+										"Pozostali członkowie zespołu nie mogą go wykonywać."}
+								</>
+							) : (
+								<>
+									<strong>Zadanie zespołowe:</strong> domyślnie obsługuje je
+									koordynator (
+									{task.coordinatorName ||
+										task.assignedToName ||
+										"nieprzypisany"}
+									). Członkowie zespołu mogą zgłosić swój udział.
+								</>
+							)}
+						</div>
+					)}
 
 					{isArchived && (
 						<div className={styles.box}>
@@ -1055,15 +1183,16 @@ function TaskDetailModal({
 
 					<div className={styles.detail__grid}>
 						<div>
-							<span className={styles.detail__label}>Wykonawca</span>
+							<span className={styles.detail__label}>
+								{isTeamTask && claimInfo.claimedByName
+									? "Przejmujący"
+									: "Koordynator / Wykonawca"}
+							</span>
 							<div className={styles.detail__val}>
 								<User size={14} />
-								{task.assignedUsers &&
-								task.assignedUsers.length > 0 &&
-								task.assignees &&
-								task.assignees.length > 0
-									? task.assignees[0].userName
-									: task.assignedToName}
+								{claimInfo.claimedByName ||
+									task.coordinatorName ||
+									task.assignedToName}
 							</div>
 						</div>
 						<div>
@@ -1150,6 +1279,10 @@ function TaskDetailModal({
 															<span>
 																{a.userName}
 																{a.userId === currentUser.id ? " (Ty)" : ""}
+																{task.coordinatorId &&
+																String(a.userId) === String(task.coordinatorId)
+																	? " · koordynator"
+																	: ""}
 															</span>
 															<span className={styles.badge}>
 																{STATUS_LABELS[a.status]}
@@ -1161,14 +1294,16 @@ function TaskDetailModal({
 										</div>
 									) : (
 										<span>
-											Ty
+											{isTaskAssignedToUser(task, currentUser.id)
+												? "Ty"
+												: "Koordynator"}
 											{task.assignedUsers.length > 1
 												? ` (+${task.assignedUsers.length - 1} innych)`
 												: ""}
 										</span>
 									)
 								) : (
-									<span>{task.assignedToName}</span>
+									<span>{claimInfo.claimedByName || task.assignedToName}</span>
 								)}
 							</div>
 						</div>
@@ -1260,6 +1395,16 @@ function TaskDetailModal({
 					>
 						Zamknij
 					</button>
+					{canClaim && onClaimTask && (
+						<button
+							type="button"
+							className={styles.btnPrimary}
+							onClick={() => onClaimTask(task)}
+						>
+							<UserPlus size={14} />
+							Zgłoś się
+						</button>
+					)}
 					{canRemind && onRemindCoordinator && (
 						<button
 							type="button"
@@ -1296,6 +1441,7 @@ const TaskRow = memo(function TaskRow({
 	onStatusChange,
 	onFeedback,
 	onRemindCoordinator,
+	onClaimTask,
 }: TaskRowProps) {
 	const [showAllAssignees, setShowAllAssignees] = useState(false);
 
@@ -1303,24 +1449,50 @@ const TaskRow = memo(function TaskRow({
 	const isAssignedToMe = isTaskAssignedToUser(task, currentUser.id);
 	const isArchived = Boolean(task.completedAt);
 	const overdue = isTaskOverdue(task, currentUser.id);
+	const isTeamTask = task.assignedType === "team";
+	const claimInfo = getTeamClaimInfo(task);
 
 	const isMultiUser = Boolean(
 		task.assignedUsers && task.assignedUsers.length > 1,
 	);
 
-	const currentUserStatus: TaskStatus = isMultiUser
-		? getUserAssigneeStatus(task, currentUser.id) || task.status
-		: task.status;
+	const currentUserStatus: TaskStatus = isTeamTask
+		? claimInfo.claimedStageStatus
+		: isMultiUser
+			? getUserAssigneeStatus(task, currentUser.id) || task.status
+			: task.status;
 
-	const displayStatus: TaskStatus = getEffectiveTaskStatus(task, currentUser.id);
+	const displayStatus: TaskStatus = getEffectiveTaskStatus(
+		task,
+		currentUser.id,
+	);
 
-	const canChangeStatus = isMultiUser
-		? Boolean(task.assignedUsers?.map(String).includes(String(currentUser.id)))
-		: isAssignedToMe;
+	const canChangeStatus = isTeamTask
+		? claimInfo.claimedById
+			? claimInfo.claimedById === String(currentUser.id)
+			: hasElevatedRole(currentUser) ||
+				String(currentUser.id) === String(task.createdBy) ||
+				(task.coordinatorId &&
+					String(currentUser.id) === String(task.coordinatorId))
+		: isMultiUser
+			? Boolean(
+					task.assignedUsers?.map(String).includes(String(currentUser.id)),
+				)
+			: isAssignedToMe;
+
+	const canClaim =
+		!isArchived &&
+		displayStatus !== "done" &&
+		isTeamTask &&
+		!claimInfo.claimedById &&
+		Boolean(onClaimTask);
 
 	const canSeeAllAssignees =
+		isTeamTask ||
 		hasElevatedRole(currentUser) ||
-		String(currentUser.id) === String(task.createdBy);
+		String(currentUser.id) === String(task.createdBy) ||
+		(task.coordinatorId &&
+			String(currentUser.id) === String(task.coordinatorId));
 
 	const canRemind =
 		!isArchived &&
@@ -1332,7 +1504,21 @@ const TaskRow = memo(function TaskRow({
 			task.projectId,
 		);
 
+	const coordinatorLabel = task.coordinatorName || task.assignedToName;
+
 	const getAssignedLabel = () => {
+		if (isTeamTask) {
+			if (claimInfo.claimedByName) {
+				return claimInfo.claimedById === String(currentUser.id)
+					? `Przejęte przez Ciebie (${STATUS_LABELS[claimInfo.claimedStageStatus]})`
+					: `Przejął: ${claimInfo.claimedByName}`;
+			}
+			const base = `Koordynator: ${coordinatorLabel}`;
+			if (isAssignedToMe) {
+				return `${base} (Ty też)`;
+			}
+			return base;
+		}
 		if (isMultiUser && task.assignees && task.assignees.length > 0) {
 			if (canSeeAllAssignees) {
 				return `${task.assignees.length} przypisanych`;
@@ -1362,8 +1548,8 @@ const TaskRow = memo(function TaskRow({
 				: "Nieznany";
 
 	const canToggleAssignees =
-		isMultiUser &&
 		Boolean(task.assignees && task.assignees.length > 0) &&
+		(isMultiUser || isTeamTask) &&
 		canSeeAllAssignees;
 
 	return (
@@ -1382,6 +1568,18 @@ const TaskRow = memo(function TaskRow({
 					{task.title}
 				</button>
 				<div className={styles.rowSub}>
+					{isTeamTask && (
+						<span className={`${styles.tag} ${styles.tagTeam}`}>
+							<Users size={11} />
+							Zespół{task.assignedGroup ? `: ${task.assignedGroup}` : ""}
+						</span>
+					)}
+					{isTeamTask && claimInfo.claimedByName && (
+						<span className={styles.tag}>
+							Przejął: {claimInfo.claimedByName} ·{" "}
+							{STATUS_LABELS[claimInfo.claimedStageStatus]}
+						</span>
+					)}
 					{task.projectId && task.projectName && (
 						<span className={styles.subItem}>
 							<FolderKanban size={12} />
@@ -1433,7 +1631,9 @@ const TaskRow = memo(function TaskRow({
 			<div className={styles.rowMeta}>
 				<div className={styles.cell}>
 					<span className={`${styles.dot} ${styles[`st_${displayStatus}`]}`} />
-					<span className={styles.cellLabel}>{STATUS_LABELS[displayStatus]}</span>
+					<span className={styles.cellLabel}>
+						{STATUS_LABELS[displayStatus]}
+					</span>
 				</div>
 
 				<div className={styles.cell}>
@@ -1456,10 +1656,12 @@ const TaskRow = memo(function TaskRow({
 
 				<div className={styles.cell}>
 					<span
-						className={`${styles.avatar} ${isMultiUser ? styles.avatarGroup : ""}`}
+						className={`${styles.avatar} ${
+							isMultiUser || isTeamTask ? styles.avatarGroup : ""
+						}`}
 						aria-hidden="true"
 					>
-						{isMultiUser ? (
+						{isMultiUser || isTeamTask ? (
 							<Users size={12} />
 						) : (
 							getInitials(task.assignedToName)
@@ -1502,6 +1704,17 @@ const TaskRow = memo(function TaskRow({
 			</div>
 
 			<div className={styles.cellActions}>
+				{canClaim && onClaimTask && (
+					<button
+						type="button"
+						className={styles.btnSmall}
+						onClick={() => onClaimTask(task)}
+					>
+						<UserPlus size={12} />
+						Zgłoś się
+					</button>
+				)}
+
 				{!isArchived && canChangeStatus && (
 					<>
 						{currentUserStatus === "todo" && (
@@ -1602,6 +1815,10 @@ const TaskRow = memo(function TaskRow({
 								{assignee.userName}
 								{String(assignee.userId) === String(currentUser.id)
 									? " (Ty)"
+									: ""}
+								{task.coordinatorId &&
+								String(assignee.userId) === String(task.coordinatorId)
+									? " · koordynator"
 									: ""}{" "}
 								— {STATUS_LABELS[assignee.status]}
 							</span>
@@ -1648,6 +1865,8 @@ function TaskModal({
 		feedbackType: "text",
 		assignedType: "user",
 		assignedGroup: "",
+		coordinatorId: "",
+		coordinatorName: "",
 		isRecurring: false,
 		recurrencePattern: "weekly",
 		recurrenceEndDate: "",
@@ -1727,6 +1946,8 @@ function TaskModal({
 				feedbackType: task.feedbackType || "text",
 				assignedType: task.assignedType || "user",
 				assignedGroup: task.assignedGroup || "",
+				coordinatorId: task.coordinatorId || "",
+				coordinatorName: task.coordinatorName || "",
 				isRecurring: task.isRecurring || false,
 				recurrencePattern: task.recurrencePattern || "weekly",
 				recurrenceEndDate: task.recurrenceEndDate || "",
@@ -1765,6 +1986,8 @@ function TaskModal({
 				feedbackType: "text",
 				assignedType: "user",
 				assignedGroup: "",
+				coordinatorId: "",
+				coordinatorName: "",
 				isRecurring: false,
 				recurrencePattern: "weekly",
 				recurrenceEndDate: "",
@@ -1799,6 +2022,39 @@ function TaskModal({
 		return Object.keys(nextErrors).length === 0;
 	};
 
+	const handleTeamChange = (teamName: string) => {
+		const matchedTeam = teams.find((t) => t.name === teamName);
+		const coordinatorId = matchedTeam?.coordinatorId || "";
+		const coordinatorMember = coordinatorId
+			? members.find((m) => String(m.id) === String(coordinatorId))
+			: undefined;
+		const coordinatorName =
+			matchedTeam?.coordinatorName || coordinatorMember?.name || "";
+
+		setFormData((prev) => ({
+			...prev,
+			assignedGroup: teamName,
+			coordinatorId,
+			coordinatorName,
+		}));
+
+		if (coordinatorId) {
+			setSelectedUsers((prev) =>
+				prev.length === 0
+					? [
+							{
+								id: String(coordinatorId),
+								name: coordinatorName || "Koordynator",
+							},
+						]
+					: prev,
+			);
+		}
+		if (errors.assignedGroup) {
+			setErrors((prev) => ({ ...prev, assignedGroup: "" }));
+		}
+	};
+
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
 		if (!validateForm()) return;
@@ -1811,16 +2067,46 @@ function TaskModal({
 				| "role"
 				| "project") || "user";
 
+		const matchedTeam =
+			assignedType === "team"
+				? teams.find((t) => t.name === formData.assignedGroup)
+				: undefined;
+
+		const coordinatorId =
+			formData.coordinatorId || matchedTeam?.coordinatorId || "";
+		const coordinatorName =
+			formData.coordinatorName ||
+			matchedTeam?.coordinatorName ||
+			(coordinatorId
+				? members.find((m) => String(m.id) === String(coordinatorId))?.name
+				: "") ||
+			"";
+
+		const effectiveUsers =
+			assignedType === "team" && selectedUsers.length === 0 && coordinatorId
+				? [
+						{
+							id: String(coordinatorId),
+							name: coordinatorName || "Koordynator",
+						},
+					]
+				: selectedUsers;
+
 		const saveData: Task = {
 			id: task?.id || `task-${Date.now()}`,
 			title: formData.title!.trim(),
 			description: (formData.description || "").trim(),
 			status: (formData.status as TaskStatus) || "todo",
 			priority: (formData.priority as TaskPriority) || "medium",
-			assignedTo: selectedUsers.length > 0 ? selectedUsers[0].id : "",
+			assignedTo:
+				coordinatorId ||
+				(effectiveUsers.length > 0 ? effectiveUsers[0].id : ""),
 			assignedToName:
-				selectedUsers.length > 0 ? selectedUsers[0].name : "Nieznany",
-			assignedUsers: selectedUsers.map((u) => u.id),
+				coordinatorName ||
+				(effectiveUsers.length > 0 ? effectiveUsers[0].name : "Nieznany"),
+			assignedUsers: effectiveUsers.map((u) => u.id),
+			coordinatorId: coordinatorId || undefined,
+			coordinatorName: coordinatorName || undefined,
 			createdBy: task?.createdBy || currentUser.id,
 			createdByName: task?.createdByName || currentUser.name,
 			dueDate: formData.dueDate!,
@@ -2062,6 +2348,8 @@ function TaskModal({
 											...formData,
 											assignedType: nextType,
 											assignedGroup: "",
+											coordinatorId: "",
+											coordinatorName: "",
 										});
 										setSelectedUsers([]);
 									}}
@@ -2219,6 +2507,10 @@ function TaskModal({
 									}`}
 									value={formData.assignedGroup || ""}
 									onChange={(e) => {
+										if (formData.assignedType === "team") {
+											handleTeamChange(e.target.value);
+											return;
+										}
 										setFormData({ ...formData, assignedGroup: e.target.value });
 										if (errors.assignedGroup) {
 											setErrors({ ...errors, assignedGroup: "" });
@@ -2228,8 +2520,8 @@ function TaskModal({
 									<option value="">Wybierz…</option>
 									{formData.assignedType === "team" &&
 										teams.map((t) => (
-											<option key={t} value={t}>
-												{t}
+											<option key={t.name} value={t.name}>
+												{t.name}
 											</option>
 										))}
 									{formData.assignedType === "pillar" &&
@@ -2256,6 +2548,14 @@ function TaskModal({
 											</option>
 										))}
 								</select>
+								{formData.assignedType === "team" && formData.assignedGroup && (
+									<span className={styles.muted}>
+										Domyślny koordynator:{" "}
+										{formData.coordinatorName ||
+											"brak w danych /api/teams (uzupełni backend)"}
+										. Zespół zobaczy zadanie i będzie mógł się zgłosić.
+									</span>
+								)}
 								{errors.assignedGroup && (
 									<span className={styles.err}>{errors.assignedGroup}</span>
 								)}
@@ -2400,7 +2700,7 @@ export default function Tasks() {
 	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 	const [limits, setLimits] = useState<Record<string, number>>({});
 
-	const [teams, setTeams] = useState<string[]>([]);
+	const [teams, setTeams] = useState<TeamOption[]>([]);
 	const [pillars, setPillars] = useState<string[]>([]);
 	const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
 	const [archivedTasks, setArchivedTasks] = useState<ArchivedTask[]>([]);
@@ -2502,11 +2802,29 @@ export default function Tasks() {
 				if (res.ok) {
 					const data = await res.json();
 					const list = Array.isArray(data) ? data : [];
-					setTeams(list.map((t: any) => t.name).filter(Boolean));
+					const parsedTeams: TeamOption[] = list
+						.filter((t: any) => Boolean(t?.name))
+						.map((t: any) => ({
+							id: t.id ? String(t.id) : undefined,
+							name: String(t.name),
+							coordinatorId:
+								(t.coordinator_id ?? t.coordinatorId)
+									? String(t.coordinator_id ?? t.coordinatorId)
+									: undefined,
+							coordinatorName:
+								t.coordinator_name ||
+								t.coordinatorName ||
+								(t.coordinator
+									? `${t.coordinator.first_name || ""} ${
+											t.coordinator.last_name || ""
+										}`.trim()
+									: undefined),
+						}));
+					setTeams(parsedTeams);
 					setPillars(
-						list
-							.filter((team: any) => team.name?.includes("Filar"))
-							.map((team: any) => team.name),
+						parsedTeams
+							.filter((team) => team.name.includes("Filar"))
+							.map((team) => team.name),
 					);
 				}
 			} catch (error) {
@@ -2636,6 +2954,8 @@ export default function Tasks() {
 							task.created_by_name || task.createdByName || "Nieznany",
 						tags: Array.isArray(task.tags) ? task.tags : [],
 						assignees,
+						assignedType: task.assigned_type || task.assignedType || "user",
+						assignedGroup: task.assigned_group || task.assignedGroup || "",
 						coordinatorId: task.coordinator_id
 							? String(task.coordinator_id)
 							: task.coordinatorId,
@@ -2766,6 +3086,35 @@ export default function Tasks() {
 		setFeedbackTask(task);
 		setIsFeedbackOpen(true);
 	}, []);
+
+	const handleClaimTask = useCallback(
+		async (task: Task) => {
+			if (!currentUser.id) return;
+			try {
+				const token = localStorage.getItem("accessToken");
+				const res = await fetch(`/api/tasks/${task.id}/claim`, {
+					method: "POST",
+					headers: { Authorization: `Bearer ${token}` },
+				});
+				if (!res.ok) {
+					const err = await res.json().catch(() => ({}));
+					throw new Error(
+						err.error || "Nie udało się zgłosić do zadania zespołowego",
+					);
+				}
+				toast.success("Zgłoszono Twój udział w zadaniu");
+				await fetchData();
+			} catch (error) {
+				logger.error("Błąd zgłaszania do zadania:", error);
+				toast.error(
+					error instanceof Error
+						? error.message
+						: "Nie udało się zgłosić do zadania",
+				);
+			}
+		},
+		[currentUser.id, fetchData],
+	);
 
 	const handleRemindCoordinator = useCallback(async (task: Task) => {
 		try {
@@ -2938,6 +3287,20 @@ export default function Tasks() {
 					? currentUser.pillarName
 					: task.pillar || null;
 
+			const effectiveAssignedUsers =
+				task.assignedUsers && task.assignedUsers.length > 0
+					? task.assignedUsers
+					: task.coordinatorId
+						? [String(task.coordinatorId)]
+						: task.assignedType === "team" && currentUser.id
+							? [String(currentUser.id)]
+							: [];
+
+			const effectiveAssignedTo =
+				task.assignedTo ||
+				task.coordinatorId ||
+				(effectiveAssignedUsers.length > 0 ? effectiveAssignedUsers[0] : "");
+
 			if (
 				task.isRecurring &&
 				task.recurrencePattern &&
@@ -2951,10 +3314,14 @@ export default function Tasks() {
 					},
 					body: JSON.stringify({
 						...task,
+						assignedTo: effectiveAssignedTo,
+						assigned_to: effectiveAssignedTo,
 						pillar: pillarValue,
-						assignedUsers: task.assignedUsers || [],
+						assignedUsers: effectiveAssignedUsers,
 						assignedType: task.assignedType || "user",
 						assignedGroup: task.assignedGroup || null,
+						coordinatorId: task.coordinatorId || null,
+						coordinatorName: task.coordinatorName || null,
 					}),
 				});
 
@@ -2977,8 +3344,9 @@ export default function Tasks() {
 				description: task.description,
 				status: task.status,
 				priority: task.priority,
-				assignedTo: task.assignedTo,
-				assignedUsers: task.assignedUsers || [],
+				assignedTo: effectiveAssignedTo,
+				assigned_to: effectiveAssignedTo,
+				assignedUsers: effectiveAssignedUsers,
 				projectId: task.projectId || null,
 				dueDate: task.dueDate,
 				tags: task.tags || [],
@@ -2986,6 +3354,8 @@ export default function Tasks() {
 				feedbackType: task.feedbackType || "text",
 				assignedType: task.assignedType || "user",
 				assignedGroup: task.assignedGroup || null,
+				coordinatorId: task.coordinatorId || null,
+				coordinatorName: task.coordinatorName || null,
 				isRecurring: task.isRecurring || false,
 				recurrencePattern: task.recurrencePattern || "weekly",
 				recurrenceEndDate: task.recurrenceEndDate || null,
@@ -3016,20 +3386,31 @@ export default function Tasks() {
 			} else {
 				const errorText = await response.text();
 				logger.error("Błąd response:", response.status, errorText);
-				throw new Error(`Błąd zapisu: ${response.status}`);
+				let errorMessage = `Błąd zapisu: ${response.status}`;
+				try {
+					const parsed = JSON.parse(errorText);
+					if (parsed?.error) errorMessage = parsed.error;
+				} catch {
+					if (errorText) errorMessage = errorText;
+				}
+				throw new Error(errorMessage);
 			}
 		} catch (error) {
 			logger.error("Błąd zapisywania zadania:", error);
-			toast.error("Nie udało się zapisać zadania");
+			toast.error(
+				error instanceof Error
+					? error.message
+					: "Nie udało się zapisać zadania",
+			);
 		}
 	};
 
 	const handleStatusChange = useCallback(
 		async (task: Task, newStatus: TaskStatus, userId?: string) => {
 			const targetUserId = userId || currentUser.id;
-			const isMultiUser = Boolean(
-				task.assignedUsers && task.assignedUsers.length > 1,
-			);
+			const isMultiUser =
+				task.assignedType !== "team" &&
+				Boolean(task.assignedUsers && task.assignedUsers.length > 1);
 
 			if (isMultiUser) {
 				try {
@@ -3098,13 +3479,7 @@ export default function Tasks() {
 				if (response.ok) {
 					const data = await response.json();
 					const updatedStatus = (data.status as TaskStatus) || newStatus;
-					setTasks((prev) =>
-						prev
-							.map((t) =>
-								t.id === task.id ? { ...t, status: updatedStatus } : t,
-							)
-							.filter((t) => canViewTask(t, currentUser)),
-					);
+					await fetchData();
 
 					if (updatedStatus === "done") {
 						toast.success("Zadanie zakończone");
@@ -3112,6 +3487,9 @@ export default function Tasks() {
 					} else {
 						toast.success(`Status: ${STATUS_LABELS[updatedStatus]}`);
 					}
+				} else {
+					const err = await response.json().catch(() => ({}));
+					toast.error(err.error || "Nie udało się zmienić statusu");
 				}
 			} catch (error) {
 				logger.error("Błąd zmiany statusu:", error);
@@ -3171,6 +3549,7 @@ export default function Tasks() {
 			}
 
 			const effectiveStatus = getEffectiveTaskStatus(task, currentUser.id);
+			const claimName = getTeamClaimInfo(task).claimedByName || "";
 			const matchesSearch =
 				!q ||
 				task.title.toLowerCase().includes(q) ||
@@ -3178,6 +3557,9 @@ export default function Tasks() {
 				(task.projectName || "").toLowerCase().includes(q) ||
 				(task.pillar || "").toLowerCase().includes(q) ||
 				(task.assignedToName || "").toLowerCase().includes(q) ||
+				claimName.toLowerCase().includes(q) ||
+				(task.coordinatorName || "").toLowerCase().includes(q) ||
+				(task.assignedGroup || "").toLowerCase().includes(q) ||
 				task.tags.some((tag) => tag.toLowerCase().includes(q));
 			const matchesStatus =
 				filterStatus === "all" || effectiveStatus === filterStatus;
@@ -3648,6 +4030,7 @@ export default function Tasks() {
 													onStatusChange={handleStatusChange}
 													onFeedback={handleOpenFeedback}
 													onRemindCoordinator={handleRemindCoordinator}
+													onClaimTask={handleClaimTask}
 												/>
 											))}
 											{hidden > 0 && (
@@ -3698,6 +4081,7 @@ export default function Tasks() {
 						: undefined
 				}
 				onRemindCoordinator={handleRemindCoordinator}
+				onClaimTask={handleClaimTask}
 			/>
 
 			<TaskModal

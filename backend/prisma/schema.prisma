@@ -105,6 +105,9 @@ model User {
   followUpResponses                     FollowUpQuestionResponse[]     @relation("FollowUpQuestionResponses")
   contributionExemptionRequests         ContributionExemptionRequest[] @relation("UserContributionExemptionRequests")
   contributionExemptionRequestsReviewed ContributionExemptionRequest[] @relation("ReviewerContributionExemptionRequests")
+  onboardingSurveyAnswers               OnboardingSurveyAnswer[]       @relation("OnboardingSurveyAnswers")
+  onboardingUserStates                  OnboardingUserState[]          @relation("OnboardingUserStates")
+  attendancePillarMembers               AttendancePillarMember[]
 
   @@index([role_id], map: "idx_users_role_id")
   @@index([status], map: "idx_users_status")
@@ -127,19 +130,24 @@ model SocialMediaCreator {
 }
 
 model Project {
-  id             Int       @id @default(autoincrement())
-  name           String    @db.VarChar(255)
-  description    String?   @db.Text
-  pillar         String?   @db.VarChar(100)
-  coordinator_id Int?
-  team           String?   @db.Text
-  status         String?   @default("planning") @db.VarChar(50)
-  estimated_end  DateTime? @db.Date
-  created_at     DateTime  @default(now()) @db.Timestamp(0)
-  updated_at     DateTime  @default(now()) @updatedAt @db.Timestamp(0)
-  is_active      Int?      @default(1) @db.TinyInt
-  users          User?     @relation(fields: [coordinator_id], references: [id], onUpdate: Restrict, map: "projects_ibfk_1")
-  tasks          Task[]
+  id                     Int       @id @default(autoincrement())
+  name                   String    @db.VarChar(255)
+  description            String?   @db.Text
+  pillar                 String?   @db.VarChar(100)
+  coordinator_id         Int?
+  team                   String?   @db.Text
+  status                 String?   @default("planning") @db.VarChar(50)
+  estimated_end          DateTime? @db.Date
+  phase_deadlines        Json?
+  functional_roles       Json?
+  created_by_name        String?   @db.VarChar(150)
+  created_at_label       String?   @db.VarChar(150)
+  last_delay_notified_at DateTime? @db.DateTime(0)
+  created_at             DateTime  @default(now()) @db.Timestamp(0)
+  updated_at             DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+  is_active              Int?      @default(1) @db.TinyInt
+  users                  User?     @relation(fields: [coordinator_id], references: [id], onUpdate: Restrict, map: "projects_ibfk_1")
+  tasks                  Task[]
 
   @@index([coordinator_id], map: "coordinator_id")
   @@index([status], map: "idx_projects_status")
@@ -1201,7 +1209,6 @@ model GrantRecruitment {
 // ============================================
 // MODUŁ FREKWENCJI — integracja z SM_Frekwencja
 // ============================================
-
 model AttendancePillar {
   id             Int      @id @default(autoincrement())
   name           String   @db.VarChar(255)
@@ -1209,11 +1216,28 @@ model AttendancePillar {
   sourcePillarId Int?     @unique @map("source_pillar_id")
   createdAt      DateTime @default(now()) @map("created_at")
 
-  team     Team?               @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  team     Team?                    @relation(fields: [teamId], references: [id], onDelete: SetNull)
   meetings AttendanceMeeting[]
+  members  AttendancePillarMember[]
 
   @@index([teamId])
   @@map("attendance_pillars")
+}
+
+// ⬅️ NOWY MODEL
+model AttendancePillarMember {
+  id        Int      @id @default(autoincrement())
+  pillarId  Int      @map("pillar_id")
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  pillar AttendancePillar @relation(fields: [pillarId], references: [id], onDelete: Cascade)
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pillarId, userId])
+  @@index([pillarId])
+  @@index([userId])
+  @@map("attendance_pillar_members")
 }
 
 model AttendanceMeeting {
@@ -1409,4 +1433,96 @@ model ContributionExemptionRequest {
   @@index([status, created_at], map: "idx_exemption_status_created")
   @@index([reviewed_by], map: "idx_exemption_reviewed_by")
   @@map("contribution_exemption_requests")
+}
+
+enum OnboardingSurveyQuestionType {
+  TEXT
+  TEXTAREA
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  NUMBER
+  BOOLEAN
+  DATE
+  SCALE
+}
+
+model OnboardingSurvey {
+  id               Int      @id @default(autoincrement())
+  slug             String   @unique @db.VarChar(100)
+  title            String   @db.VarChar(255)
+  description      String?  @db.Text
+  is_active        Boolean  @default(false)
+  starts_at        DateTime @db.DateTime(0)
+  ends_at          DateTime @db.DateTime(0)
+  allow_skip       Boolean  @default(true)
+  max_skips        Int? // null = brak limitu, np. 3 = max 3 pominięcia
+  skip_snooze_mins Int      @default(20) // na ile minut blokuje po pominięciu
+  target_roles     String?  @db.LongText // opcjonalny JSON tablicy ról/grup
+  created_at       DateTime @default(now()) @db.Timestamp(0)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamp(0)
+
+  questions  OnboardingSurveyQuestion[]
+  userStates OnboardingUserState[]
+  answers    OnboardingSurveyAnswer[]
+
+  @@index([is_active, starts_at, ends_at], map: "idx_onboarding_survey_window")
+  @@map("onboarding_surveys")
+}
+
+model OnboardingSurveyQuestion {
+  id          Int                          @id @default(autoincrement())
+  survey_id   Int
+  prompt      String                       @db.Text
+  help_text   String?                      @db.VarChar(500)
+  type        OnboardingSurveyQuestionType @default(TEXT)
+  options     String?                      @db.LongText // JSON dla SINGLE_CHOICE / MULTIPLE_CHOICE / SCALE
+  is_required Boolean                      @default(true)
+  is_active   Boolean                      @default(true)
+  sort_order  Int                          @default(0)
+  created_at  DateTime                     @default(now()) @db.Timestamp(0)
+  updated_at  DateTime                     @default(now()) @updatedAt @db.Timestamp(0)
+
+  survey  OnboardingSurvey         @relation(fields: [survey_id], references: [id], onDelete: Cascade)
+  answers OnboardingSurveyAnswer[]
+
+  @@index([survey_id, is_active, sort_order], map: "idx_onboarding_survey_question_order")
+  @@map("onboarding_survey_questions")
+}
+
+model OnboardingSurveyAnswer {
+  id           Int      @id @default(autoincrement())
+  survey_id    Int
+  question_id  Int
+  user_id      Int
+  value_text   String?  @db.LongText // tekst, JSON z tablicą opcji, liczba/data jako string
+  submitted_at DateTime @default(now()) @db.DateTime(0)
+  updated_at   DateTime @default(now()) @updatedAt @db.DateTime(0)
+
+  survey   OnboardingSurvey         @relation(fields: [survey_id], references: [id], onDelete: Cascade)
+  question OnboardingSurveyQuestion @relation(fields: [question_id], references: [id], onDelete: Cascade)
+  user     User                     @relation("OnboardingSurveyAnswers", fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([survey_id, question_id, user_id], map: "unique_survey_question_user")
+  @@index([user_id, survey_id], map: "idx_survey_answer_user_survey")
+  @@map("onboarding_survey_answers")
+}
+
+model OnboardingUserState {
+  id              Int       @id @default(autoincrement())
+  survey_id       Int
+  user_id         Int
+  skip_count      Int       @default(0)
+  last_skipped_at DateTime? @db.DateTime(0)
+  snoozed_until   DateTime? @db.DateTime(0)
+  completed_at    DateTime? @db.DateTime(0)
+  created_at      DateTime  @default(now()) @db.Timestamp(0)
+  updated_at      DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+
+  survey OnboardingSurvey @relation(fields: [survey_id], references: [id], onDelete: Cascade)
+  user   User             @relation("OnboardingUserStates", fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([survey_id, user_id], map: "unique_onboarding_user_state")
+  @@index([survey_id, completed_at], map: "idx_onboarding_state_completed")
+  @@index([user_id, snoozed_until], map: "idx_onboarding_state_snooze")
+  @@map("onboarding_user_states")
 }

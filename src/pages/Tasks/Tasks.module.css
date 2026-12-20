@@ -1213,7 +1213,6 @@
 	gap: 8px;
 }
 
-
 @media (max-width: 1100px) {
 	.page {
 		--cols: minmax(0, 1fr) 118px 98px 154px 136px 96px 164px;
@@ -1415,4 +1414,29 @@
 	font-size: 14px;
 	font-weight: 650;
 	letter-spacing: -0.01em;
+}
+/* Szersza kolumna akcji na przycisk „Zgłoś się” + akcje wiersza */
+.page {
+	--cols: minmax(0, 1fr) 128px 110px 196px 150px 104px 236px;
+}
+
+@media (max-width: 1100px) {
+	.page {
+		--cols: minmax(0, 1fr) 118px 98px 172px 132px 96px 212px;
+	}
+}
+
+/* Opcjonalnie: wyróżnienie etykiety zespołu w podtytule wiersza */
+.tagTeam {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-weight: 550;
+}
+
+/* Żeby akcje nie zawijały się na dwie linie na desktopie */
+.cellActions {
+	flex-wrap: nowrap;
 }

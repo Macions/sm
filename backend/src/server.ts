@@ -1426,7 +1426,468 @@ app.delete(
 		return res.json({ success: true });
 	},
 );
+async function canAccessFollowupTeam(
+	req: any,
+	teamId: number,
+): Promise<boolean> {
+	if (isFollowupAdmin(req.user?.role)) return true;
+	const userId = Number(req.user?.id);
+	if (!userId || Number.isNaN(userId) || !teamId || Number.isNaN(teamId)) {
+		return false;
+	}
+	const membership = await prisma.teamMember.findFirst({
+		where: { team_id: teamId, user_id: userId },
+		select: { is_leader: true },
+	});
+	const isCoordinatorRole =
+		String(req.user?.role || "").toLowerCase() === "coordinator";
+	return Boolean(membership?.is_leader || isCoordinatorRole);
+}
 
+async function getTeamMemberIds(
+	teamId: number,
+): Promise<{ teamName: string | null; memberIds: Set<number> }> {
+	const [team, members] = await Promise.all([
+		prisma.team.findUnique({ where: { id: teamId }, select: { name: true } }),
+		prisma.teamMember.findMany({
+			where: { team_id: teamId },
+			select: { user_id: true },
+		}),
+	]);
+	return {
+		teamName: team?.name ?? null,
+		memberIds: new Set(members.map((m) => Number(m.user_id))),
+	};
+}
+
+// 1. Koordynator / Admin: lista pytań dla zespołu
+app.get(
+	"/api/followup-questions/coordinator",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const teamId = Number(req.query.teamId);
+			if (!teamId || Number.isNaN(teamId)) {
+				return res.status(400).json({ error: "Brak lub nieprawidłowe teamId" });
+			}
+			if (!(await canAccessFollowupTeam(req, teamId))) {
+				return res
+					.status(403)
+					.json({ error: "Brak uprawnień do tego zespołu" });
+			}
+
+			const { teamName, memberIds } = await getTeamMemberIds(teamId);
+			const [questions, users] = await Promise.all([
+				prisma.followUpQuestion.findMany({
+					orderBy: [{ created_at: "desc" }, { id: "desc" }],
+					include: {
+						responses: {
+							select: {
+								user_id: true,
+								status: true,
+								answered_at: true,
+								snoozed_until: true,
+							},
+						},
+					},
+				}),
+				prisma.user.findMany({
+					where: { is_active: true, id: { in: Array.from(memberIds) } },
+					select: { id: true, team: true },
+				}),
+			]);
+
+			const now = new Date();
+			const teamQuestions = questions.filter((q) => {
+				if (q.audience_type === "TEAM") {
+					return Boolean(teamName && String(q.audience_value) === teamName);
+				}
+				if (q.audience_type === "USER") {
+					return memberIds.has(Number(q.audience_value));
+				}
+				return false;
+			});
+
+			const formatted = teamQuestions.map((q) => {
+				const audienceUsers =
+					q.audience_type === "USER"
+						? users.filter((u) => String(u.id) === String(q.audience_value))
+						: users;
+				const audienceIds = new Set(audienceUsers.map((u) => u.id));
+				const relevant = q.responses.filter((r) => audienceIds.has(r.user_id));
+
+				const answeredCount = relevant.filter(
+					(r) => r.status === "ANSWERED" || Boolean(r.answered_at),
+				).length;
+				const snoozedCount = relevant.filter(
+					(r) =>
+						r.status !== "ANSWERED" &&
+						!r.answered_at &&
+						r.snoozed_until &&
+						new Date(r.snoozed_until) > now,
+				).length;
+				const audienceTotal = audienceUsers.length;
+
+				return {
+					id: q.id,
+					team_id: teamId,
+					title: q.title,
+					body: q.body,
+					answer_type: q.answer_type,
+					options: parseFollowupOptions(q.options_json),
+					audience_type: q.audience_type === "USER" ? "USER" : "ALL",
+					audience_value:
+						q.audience_type === "USER" ? q.audience_value : String(teamId),
+					batch_key: q.batch_key,
+					batch_order: q.batch_order,
+					is_required: q.is_required,
+					is_active: q.is_active,
+					snooze_minutes: q.snooze_minutes,
+					expires_at: q.expires_at,
+					stats: {
+						answeredCount,
+						snoozedCount,
+						pendingCount: Math.max(
+							0,
+							audienceTotal - answeredCount - snoozedCount,
+						),
+						audienceTotal,
+					},
+				};
+			});
+
+			return res.json({ questions: formatted });
+		} catch (error) {
+			logger.error("[FOLLOWUP COORD] Błąd listy pytań:", error);
+			return res.status(500).json({ error: "Błąd pobierania pytań zespołu" });
+		}
+	},
+);
+
+// 2. Koordynator / Admin: utworzenie pytania (ALL w zespole lub USER z zespołu)
+app.post(
+	"/api/followup-questions/coordinator",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const teamId = Number(req.body?.teamId ?? req.body?.team_id);
+			if (!teamId || Number.isNaN(teamId)) {
+				return res.status(400).json({ error: "Brak lub nieprawidłowe teamId" });
+			}
+			if (!(await canAccessFollowupTeam(req, teamId))) {
+				return res
+					.status(403)
+					.json({ error: "Brak uprawnień do tego zespołu" });
+			}
+
+			const {
+				title,
+				body,
+				answer_type,
+				options,
+				audience_type,
+				audience_value,
+				batch_key,
+				batch_order,
+				is_required,
+				is_active,
+				snooze_minutes,
+				expires_at,
+			} = req.body;
+			if (!title || !body) {
+				return res.status(400).json({ error: "Tytuł i treść są wymagane" });
+			}
+
+			const { teamName, memberIds } = await getTeamMemberIds(teamId);
+			let dbAudienceType: "TEAM" | "USER" = "TEAM";
+			let dbAudienceValue: string | null = teamName;
+
+			if (audience_type === "USER") {
+				const targetUserId = Number(audience_value);
+				if (!targetUserId || !memberIds.has(targetUserId)) {
+					return res
+						.status(400)
+						.json({ error: "Wybrany użytkownik nie należy do zespołu" });
+				}
+				dbAudienceType = "USER";
+				dbAudienceValue = String(targetUserId);
+			} else if (!teamName) {
+				return res.status(400).json({ error: "Nie znaleziono nazwy zespołu" });
+			}
+
+			const created = await prisma.followUpQuestion.create({
+				data: {
+					created_by_id: Number(req.user.id),
+					title: String(title).trim(),
+					body: String(body).trim(),
+					answer_type: answer_type || "TEXT",
+					options_json:
+						Array.isArray(options) && options.length > 0
+							? JSON.stringify(options.map(String))
+							: null,
+					audience_type: dbAudienceType,
+					audience_value: dbAudienceValue,
+					batch_key: batch_key ? String(batch_key).trim() : null,
+					batch_order: Number(batch_order ?? 0),
+					is_required: is_required ?? true,
+					is_active: is_active ?? true,
+					snooze_minutes: Number(snooze_minutes ?? 20),
+					expires_at: expires_at ? new Date(expires_at) : null,
+				},
+			});
+
+			return res.status(201).json({ question: created });
+		} catch (error) {
+			logger.error("[FOLLOWUP COORD] Błąd tworzenia pytania:", error);
+			return res.status(500).json({ error: "Błąd tworzenia pytania" });
+		}
+	},
+);
+
+// 3. Koordynator / Admin: edycja pytania
+app.patch(
+	"/api/followup-questions/coordinator/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const id = Number(req.params.id);
+			const teamId = Number(
+				req.body?.teamId ?? req.body?.team_id ?? req.query.teamId,
+			);
+			if (!id || Number.isNaN(id) || !teamId || Number.isNaN(teamId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID lub teamId" });
+			}
+			if (!(await canAccessFollowupTeam(req, teamId))) {
+				return res
+					.status(403)
+					.json({ error: "Brak uprawnień do tego zespołu" });
+			}
+
+			const { teamName, memberIds } = await getTeamMemberIds(teamId);
+			const data: any = {};
+			if (req.body.title !== undefined)
+				data.title = String(req.body.title).trim();
+			if (req.body.body !== undefined) data.body = String(req.body.body).trim();
+			if (req.body.answer_type !== undefined)
+				data.answer_type = req.body.answer_type;
+			if (req.body.options !== undefined) {
+				data.options_json =
+					Array.isArray(req.body.options) && req.body.options.length > 0
+						? JSON.stringify(req.body.options.map(String))
+						: null;
+			}
+			if (req.body.audience_type !== undefined) {
+				if (req.body.audience_type === "USER") {
+					const targetUserId = Number(req.body.audience_value);
+					if (!targetUserId || !memberIds.has(targetUserId)) {
+						return res
+							.status(400)
+							.json({ error: "Wybrany użytkownik nie należy do zespołu" });
+					}
+					data.audience_type = "USER";
+					data.audience_value = String(targetUserId);
+				} else if (teamName) {
+					data.audience_type = "TEAM";
+					data.audience_value = teamName;
+				}
+			}
+			if (req.body.batch_key !== undefined)
+				data.batch_key = req.body.batch_key
+					? String(req.body.batch_key).trim()
+					: null;
+			if (req.body.batch_order !== undefined)
+				data.batch_order = Number(req.body.batch_order) || 0;
+			if (req.body.is_required !== undefined)
+				data.is_required = Boolean(req.body.is_required);
+			if (req.body.is_active !== undefined)
+				data.is_active = Boolean(req.body.is_active);
+			if (req.body.snooze_minutes !== undefined)
+				data.snooze_minutes = Number(req.body.snooze_minutes) || 20;
+			if (req.body.expires_at !== undefined)
+				data.expires_at = req.body.expires_at
+					? new Date(req.body.expires_at)
+					: null;
+
+			const updated = await prisma.followUpQuestion.update({
+				where: { id },
+				data,
+			});
+			return res.json({ question: updated });
+		} catch (error) {
+			logger.error("[FOLLOWUP COORD] Błąd edycji pytania:", error);
+			return res.status(500).json({ error: "Błąd aktualizacji pytania" });
+		}
+	},
+);
+
+// 4. Koordynator / Admin: usunięcie pytania
+app.delete(
+	"/api/followup-questions/coordinator/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const id = Number(req.params.id);
+			const teamId = Number(req.query.teamId);
+			if (!id || Number.isNaN(id) || !teamId || Number.isNaN(teamId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID lub teamId" });
+			}
+			if (!(await canAccessFollowupTeam(req, teamId))) {
+				return res
+					.status(403)
+					.json({ error: "Brak uprawnień do tego zespołu" });
+			}
+
+			await prisma.followUpQuestionResponse.deleteMany({
+				where: { question_id: id },
+			});
+			await prisma.followUpQuestion.delete({ where: { id } });
+			return res.json({ success: true });
+		} catch (error) {
+			logger.error("[FOLLOWUP COORD] Błąd usuwania pytania:", error);
+			return res.status(500).json({ error: "Błąd usuwania pytania" });
+		}
+	},
+);
+
+// 5. Koordynator / Admin: odpowiedzi i statusy w zespole
+app.get(
+	"/api/followup-questions/coordinator/:id/responses",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const id = Number(req.params.id);
+			const teamId = Number(req.query.teamId);
+			if (!id || Number.isNaN(id) || !teamId || Number.isNaN(teamId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID lub teamId" });
+			}
+			if (!(await canAccessFollowupTeam(req, teamId))) {
+				return res
+					.status(403)
+					.json({ error: "Brak uprawnień do tego zespołu" });
+			}
+
+			const page = Math.max(1, Number(req.query.page || 1));
+			const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+			const statusFilter = String(req.query.status || "ALL").toUpperCase();
+			const search = String(req.query.search || "")
+				.trim()
+				.toLowerCase();
+
+			const question = await prisma.followUpQuestion.findUnique({
+				where: { id },
+			});
+			if (!question)
+				return res.status(404).json({ error: "Nie znaleziono pytania" });
+
+			const { memberIds } = await getTeamMemberIds(teamId);
+			const [users, responses] = await Promise.all([
+				prisma.user.findMany({
+					where: { is_active: true, id: { in: Array.from(memberIds) } },
+					select: { id: true, first_name: true, last_name: true, email: true },
+				}),
+				prisma.followUpQuestionResponse.findMany({
+					where: { question_id: id },
+				}),
+			]);
+
+			const audienceUsers =
+				question.audience_type === "USER"
+					? users.filter(
+							(u) => String(u.id) === String(question.audience_value),
+						)
+					: users;
+			const responseMap = new Map(responses.map((r) => [r.user_id, r]));
+			const now = new Date();
+
+			const merged = audienceUsers.map((u) => {
+				const r = responseMap.get(u.id);
+				const isAnswered = Boolean(
+					r && (r.status === "ANSWERED" || r.answered_at),
+				);
+				const isSnoozed = Boolean(
+					!isAnswered &&
+					r &&
+					r.snoozed_until &&
+					new Date(r.snoozed_until) > now,
+				);
+				const status: "ANSWERED" | "SNOOZED" | "PENDING" = isAnswered
+					? "ANSWERED"
+					: isSnoozed
+						? "SNOOZED"
+						: "PENDING";
+				return {
+					id: r?.id ?? u.id,
+					userId: u.id,
+					fullName:
+						`${u.first_name || ""} ${u.last_name || ""}`.trim() || u.email,
+					email: u.email,
+					status,
+					answerText: r?.answer_text ?? null,
+					skipCount: r?.skip_count ?? 0,
+				};
+			});
+
+			const summary = {
+				audienceTotal: merged.length,
+				answeredCount: merged.filter((x) => x.status === "ANSWERED").length,
+				snoozedCount: merged.filter((x) => x.status === "SNOOZED").length,
+				pendingCount: merged.filter((x) => x.status === "PENDING").length,
+			};
+
+			const filtered = merged.filter((row) => {
+				if (statusFilter !== "ALL" && row.status !== statusFilter) return false;
+				if (!search) return true;
+				return `${row.fullName} ${row.email}`.toLowerCase().includes(search);
+			});
+
+			const total = filtered.length;
+			const totalPages = Math.max(1, Math.ceil(total / limit));
+			const start = (page - 1) * limit;
+
+			return res.json({
+				summary,
+				items: filtered.slice(start, start + limit),
+				total,
+				page,
+				totalPages,
+			});
+		} catch (error) {
+			logger.error("[FOLLOWUP COORD] Błąd odpowiedzi:", error);
+			return res.status(500).json({ error: "Błąd pobierania odpowiedzi" });
+		}
+	},
+);
+
+// 6. Koordynator / Admin: reset snooze dla członka zespołu
+app.post(
+	"/api/followup-questions/coordinator/:id/responses/:userId/reset-snooze",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const questionId = Number(req.params.id);
+			const userId = Number(req.params.userId);
+			const teamId = Number(req.body?.teamId ?? req.query.teamId);
+			if (
+				!teamId ||
+				Number.isNaN(teamId) ||
+				!(await canAccessFollowupTeam(req, teamId))
+			) {
+				return res
+					.status(403)
+					.json({ error: "Brak uprawnień do tego zespołu" });
+			}
+
+			await prisma.followUpQuestionResponse.updateMany({
+				where: { question_id: questionId, user_id: userId, answered_at: null },
+				data: { status: "SNOOZED", snoozed_until: null },
+			});
+			return res.json({ success: true });
+		} catch (error) {
+			logger.error("[FOLLOWUP COORD] Błąd resetowania snooze:", error);
+			return res.status(500).json({ error: "Błąd resetowania odłożenia" });
+		}
+	},
+);
 // 6. Panel graficzny / admin: dodawanie pytania z opcjami
 app.post(
 	"/api/onboarding/admin/questions",
@@ -6656,7 +7117,283 @@ app.post("/api/social/materials", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się dodać materiału" });
 	}
 });
+// 1. Pobierz aktywną ankietę ewaluacyjną dla zalogowanego usera
+app.get(
+	"/api/onboarding/survey/active",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const userId = Number(req.user?.id);
+			if (!userId || Number.isNaN(userId)) {
+				return res.status(401).json({ error: "Brak autoryzacji" });
+			}
 
+			const now = new Date();
+
+			const survey = await prisma.onboardingSurvey.findFirst({
+				where: {
+					is_active: true,
+					starts_at: { lte: now },
+					ends_at: { gte: now },
+				},
+				orderBy: [{ starts_at: "desc" }, { id: "desc" }],
+				include: {
+					questions: {
+						where: { is_active: true },
+						orderBy: [{ sort_order: "asc" }, { id: "asc" }],
+					},
+				},
+			});
+
+			if (!survey) {
+				return res.json({ survey: null, reason: "NOT_ACTIVE", answers: [] });
+			}
+
+			const userState = await prisma.onboardingUserState.findUnique({
+				where: {
+					survey_id_user_id: {
+						survey_id: survey.id,
+						user_id: userId,
+					},
+				},
+			});
+
+			if (userState?.completed_at) {
+				return res.json({
+					survey: null,
+					reason: "COMPLETED",
+					userState,
+					answers: [],
+				});
+			}
+
+			if (userState?.snoozed_until && new Date(userState.snoozed_until) > now) {
+				return res.json({
+					survey: null,
+					reason: "SNOOZED",
+					snoozed_until: userState.snoozed_until,
+					userState,
+					answers: [],
+				});
+			}
+
+			const answers = await prisma.onboardingSurveyAnswer.findMany({
+				where: {
+					survey_id: survey.id,
+					user_id: userId,
+				},
+				select: {
+					question_id: true,
+					value_text: true,
+				},
+			});
+
+			return res.json({
+				survey: {
+					...survey,
+					userState,
+				},
+				answers,
+			});
+		} catch (error) {
+			logger.error("[ONBOARDING SURVEY] Błąd pobierania ankiety:", error);
+			return res
+				.status(500)
+				.json({ error: "Błąd pobierania ankiety ewaluacyjnej" });
+		}
+	},
+);
+
+// 2. Pomiń ankietę na skip_snooze_mins minut i zapisz licznik w bazie
+app.post(
+	"/api/onboarding/survey/:id/skip",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const userId = Number(req.user?.id);
+			const surveyId = Number(req.params.id);
+			if (!userId || Number.isNaN(userId)) {
+				return res.status(401).json({ error: "Brak autoryzacji" });
+			}
+			if (!surveyId || Number.isNaN(surveyId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID ankiety" });
+			}
+
+			const survey = await prisma.onboardingSurvey.findUnique({
+				where: { id: surveyId },
+			});
+			if (!survey) {
+				return res.status(404).json({ error: "Nie znaleziono ankiety" });
+			}
+			if (!survey.allow_skip) {
+				return res
+					.status(403)
+					.json({ error: "Pominięcie tej ankiety jest wyłączone" });
+			}
+
+			const existingState = await prisma.onboardingUserState.findUnique({
+				where: {
+					survey_id_user_id: {
+						survey_id: surveyId,
+						user_id: userId,
+					},
+				},
+			});
+
+			const currentSkips = existingState?.skip_count ?? 0;
+			if (survey.max_skips !== null && currentSkips >= survey.max_skips) {
+				return res
+					.status(400)
+					.json({ error: "Wykorzystano limit pominięć ankiety" });
+			}
+
+			const now = new Date();
+			const snoozeMins =
+				survey.skip_snooze_mins > 0 ? survey.skip_snooze_mins : 20;
+			const snoozedUntil = new Date(now.getTime() + snoozeMins * 60 * 1000);
+
+			const updatedState = await prisma.onboardingUserState.upsert({
+				where: {
+					survey_id_user_id: {
+						survey_id: surveyId,
+						user_id: userId,
+					},
+				},
+				create: {
+					survey_id: surveyId,
+					user_id: userId,
+					skip_count: 1,
+					last_skipped_at: now,
+					snoozed_until: snoozedUntil,
+				},
+				update: {
+					skip_count: { increment: 1 },
+					last_skipped_at: now,
+					snoozed_until: snoozedUntil,
+				},
+			});
+
+			return res.json({
+				success: true,
+				userState: updatedState,
+			});
+		} catch (error) {
+			logger.error("[ONBOARDING SURVEY] Błąd pominięcia ankiety:", error);
+			return res
+				.status(500)
+				.json({ error: "Nie udało się zapisać pominięcia" });
+		}
+	},
+);
+
+// 3. Zapisz odpowiedzi i oznacz ankietę jako wypełnioną
+app.post(
+	"/api/onboarding/survey/:id/submit",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const userId = Number(req.user?.id);
+			const surveyId = Number(req.params.id);
+			if (!userId || Number.isNaN(userId)) {
+				return res.status(401).json({ error: "Brak autoryzacji" });
+			}
+			if (!surveyId || Number.isNaN(surveyId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID ankiety" });
+			}
+
+			const survey = await prisma.onboardingSurvey.findUnique({
+				where: { id: surveyId },
+				include: {
+					questions: {
+						where: { is_active: true },
+					},
+				},
+			});
+			if (!survey) {
+				return res.status(404).json({ error: "Nie znaleziono ankiety" });
+			}
+
+			const incomingAnswers: Array<{
+				question_id: number;
+				value_text: string | null;
+			}> = Array.isArray(req.body?.answers) ? req.body.answers : [];
+
+			const answerMap = new Map<number, string | null>();
+			for (const item of incomingAnswers) {
+				const qId = Number(item?.question_id);
+				if (!Number.isNaN(qId)) {
+					answerMap.set(
+						qId,
+						item.value_text === undefined ? null : item.value_text,
+					);
+				}
+			}
+
+			for (const q of survey.questions) {
+				if (!q.is_required) continue;
+				const raw = answerMap.get(q.id);
+				if (!raw || raw.trim() === "" || raw === "[]") {
+					return res.status(400).json({
+						error: `Uzupełnij wymagane pytanie: ${q.prompt}`,
+					});
+				}
+			}
+
+			const now = new Date();
+			const validQuestionIds = new Set(survey.questions.map((q) => q.id));
+			const entriesToSave = Array.from(answerMap.entries()).filter(([qId]) =>
+				validQuestionIds.has(qId),
+			);
+
+			await prisma.$transaction([
+				...entriesToSave.map(([questionId, valueText]) =>
+					prisma.onboardingSurveyAnswer.upsert({
+						where: {
+							survey_id_question_id_user_id: {
+								survey_id: surveyId,
+								question_id: questionId,
+								user_id: userId,
+							},
+						},
+						create: {
+							survey_id: surveyId,
+							question_id: questionId,
+							user_id: userId,
+							value_text: valueText,
+							submitted_at: now,
+						},
+						update: {
+							value_text: valueText,
+						},
+					}),
+				),
+				prisma.onboardingUserState.upsert({
+					where: {
+						survey_id_user_id: {
+							survey_id: surveyId,
+							user_id: userId,
+						},
+					},
+					create: {
+						survey_id: surveyId,
+						user_id: userId,
+						completed_at: now,
+						snoozed_until: null,
+					},
+					update: {
+						completed_at: now,
+						snoozed_until: null,
+					},
+				}),
+			]);
+
+			return res.json({ success: true });
+		} catch (error) {
+			logger.error("[ONBOARDING SURVEY] Błąd zapisu odpowiedzi:", error);
+			return res.status(500).json({ error: "Nie udało się zapisać ankiety" });
+		}
+	},
+);
 app.put("/api/social/materials/:id", authMiddleware, async (req: any, res) => {
 	try {
 		const { id } = req.params;
@@ -6724,7 +7461,250 @@ app.delete(
 		}
 	},
 );
+const parseSurveyOptions = (raw: unknown): Record<string, unknown> => {
+	if (!raw) return {};
+	if (typeof raw === "object" && !Array.isArray(raw)) {
+		return raw as Record<string, unknown>;
+	}
+	if (typeof raw === "string") {
+		try {
+			const parsed = JSON.parse(raw);
+			if (Array.isArray(parsed)) return { choices: parsed.map(String) };
+			return parsed && typeof parsed === "object" ? parsed : {};
+		} catch {
+			return {};
+		}
+	}
+	return {};
+};
 
+// 1. Admin: lista ankiet ewaluacyjnych z pytaniami
+app.get(
+	"/api/onboarding/admin/surveys",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isFollowupAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const surveys = await (prisma as any).onboardingSurvey.findMany({
+				orderBy: [{ is_active: "desc" }, { id: "desc" }],
+				include: {
+					questions: {
+						orderBy: [{ sort_order: "asc" }, { id: "asc" }],
+					},
+				},
+			});
+
+			const formatted = (surveys || []).map((s: any) => ({
+				...s,
+				questions: (s.questions || []).map((q: any) => ({
+					...q,
+					options: parseSurveyOptions(q.options ?? q.options_json),
+				})),
+			}));
+
+			return res.json({ surveys: formatted });
+		} catch (error) {
+			logger.error("[SURVEY ADMIN] Błąd pobierania ankiet:", error);
+			return res.status(500).json({ error: "Błąd pobierania ankiet" });
+		}
+	},
+);
+
+// 2. Admin: zmiana statusu i ustawień ankiety
+app.patch(
+	"/api/onboarding/admin/surveys/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isFollowupAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const id = Number(req.params.id);
+			if (!id || Number.isNaN(id)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID ankiety" });
+			}
+
+			const {
+				title,
+				description,
+				is_active,
+				allow_skip,
+				max_skips,
+				skip_snooze_mins,
+				starts_at,
+				ends_at,
+			} = req.body;
+
+			const data: Record<string, unknown> = {};
+			if (title !== undefined) data.title = String(title).trim();
+			if (description !== undefined) {
+				data.description = description ? String(description).trim() : null;
+			}
+			if (is_active !== undefined) data.is_active = Boolean(is_active);
+			if (allow_skip !== undefined) data.allow_skip = Boolean(allow_skip);
+			if (max_skips !== undefined) {
+				data.max_skips = max_skips === null ? null : Number(max_skips);
+			}
+			if (skip_snooze_mins !== undefined) {
+				data.skip_snooze_mins = Math.max(1, Number(skip_snooze_mins) || 20);
+			}
+			if (starts_at !== undefined) data.starts_at = new Date(starts_at);
+			if (ends_at !== undefined) data.ends_at = new Date(ends_at);
+
+			const survey = await (prisma as any).onboardingSurvey.update({
+				where: { id },
+				data,
+			});
+
+			return res.json({ survey });
+		} catch (error) {
+			logger.error("[SURVEY ADMIN] Błąd aktualizacji ankiety:", error);
+			return res.status(500).json({ error: "Błąd aktualizacji ankiety" });
+		}
+	},
+);
+
+// 3. Admin: dodanie pytania do ankiety
+app.post(
+	"/api/onboarding/admin/surveys/:id/questions",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isFollowupAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const surveyId = Number(req.params.id);
+			if (!surveyId || Number.isNaN(surveyId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID ankiety" });
+			}
+
+			const {
+				prompt,
+				help_text,
+				type,
+				is_required,
+				is_active,
+				sort_order,
+				options,
+			} = req.body;
+
+			if (!prompt || !String(prompt).trim()) {
+				return res.status(400).json({ error: "Treść pytania jest wymagana" });
+			}
+
+			const question = await (prisma as any).onboardingSurveyQuestion.create({
+				data: {
+					survey_id: surveyId,
+					prompt: String(prompt).trim(),
+					help_text: help_text ? String(help_text).trim() : null,
+					type: type || "TEXT",
+					is_required: is_required ?? true,
+					is_active: is_active ?? true,
+					sort_order: Number(sort_order ?? 0),
+					options: options ? JSON.stringify(options) : null,
+				},
+			});
+
+			return res.status(201).json({
+				question: {
+					...question,
+					options: parseSurveyOptions(question.options),
+				},
+			});
+		} catch (error) {
+			logger.error("[SURVEY ADMIN] Błąd dodawania pytania:", error);
+			return res.status(500).json({ error: "Błąd dodawania pytania" });
+		}
+	},
+);
+
+// 4. Admin: włączanie/wyłączanie, kolejność, wymagalność i edycja pytania
+app.patch(
+	"/api/onboarding/admin/surveys/questions/:questionId",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isFollowupAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const questionId = Number(req.params.questionId);
+			if (!questionId || Number.isNaN(questionId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID pytania" });
+			}
+
+			const {
+				prompt,
+				help_text,
+				type,
+				is_required,
+				is_active,
+				sort_order,
+				options,
+			} = req.body;
+
+			const data: Record<string, unknown> = {};
+			if (prompt !== undefined) data.prompt = String(prompt).trim();
+			if (help_text !== undefined) {
+				data.help_text = help_text ? String(help_text).trim() : null;
+			}
+			if (type !== undefined) data.type = type;
+			if (is_required !== undefined) data.is_required = Boolean(is_required);
+			if (is_active !== undefined) data.is_active = Boolean(is_active);
+			if (sort_order !== undefined) data.sort_order = Number(sort_order) || 0;
+			if (options !== undefined) {
+				data.options = options ? JSON.stringify(options) : null;
+			}
+
+			const question = await (prisma as any).onboardingSurveyQuestion.update({
+				where: { id: questionId },
+				data,
+			});
+
+			return res.json({
+				question: {
+					...question,
+					options: parseSurveyOptions(question.options),
+				},
+			});
+		} catch (error) {
+			logger.error("[SURVEY ADMIN] Błąd aktualizacji pytania:", error);
+			return res.status(500).json({ error: "Błąd aktualizacji pytania" });
+		}
+	},
+);
+
+// 5. Admin: usunięcie pytania z ankiety
+app.delete(
+	"/api/onboarding/admin/surveys/questions/:questionId",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isFollowupAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const questionId = Number(req.params.questionId);
+			if (!questionId || Number.isNaN(questionId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID pytania" });
+			}
+
+			await (prisma as any).onboardingSurveyQuestion.delete({
+				where: { id: questionId },
+			});
+
+			return res.json({ success: true });
+		} catch (error) {
+			logger.error("[SURVEY ADMIN] Błąd usuwania pytania:", error);
+			return res.status(500).json({ error: "Błąd usuwania pytania" });
+		}
+	},
+);
 app.post("/api/social/tasks", authMiddleware, async (req: any, res) => {
 	try {
 		const { name, description, responsible_id, deadline, status } = req.body;
@@ -7775,12 +8755,29 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 			requiresFeedback,
 			feedbackType,
 			pillar,
+			assignedType,
+			assigned_type,
+			assignedGroup,
+			assigned_group,
 		} = req.body;
 
 		if (!title || !assignedTo || !dueDate) {
 			return res
 				.status(400)
 				.json({ error: "Wszystkie wymagane pola muszą być wypełnione" });
+		}
+
+		const resolvedAssignedType =
+			String(assignedType || assigned_type || "user").trim() || "user";
+		const rawAssignedGroup = assignedGroup ?? assigned_group ?? null;
+		const resolvedAssignedGroup =
+			typeof rawAssignedGroup === "string"
+				? rawAssignedGroup.trim() || null
+				: null;
+
+		const parsedAssignedTo = parseInt(String(assignedTo), 10);
+		if (Number.isNaN(parsedAssignedTo)) {
+			return res.status(400).json({ error: "Nieprawidłowy wykonawca" });
 		}
 
 		// 1. Utwórz zadanie
@@ -7790,15 +8787,17 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 				description,
 				status: status || "todo",
 				priority: priority || "medium",
-				assigned_to: parseInt(assignedTo),
+				assigned_to: parsedAssignedTo,
 				assigned_users: assignedUsers ? JSON.stringify(assignedUsers) : null,
-				created_by: parseInt(userId),
-				project_id: projectId ? parseInt(projectId) : null,
+				created_by: parseInt(String(userId), 10),
+				project_id: projectId ? parseInt(String(projectId), 10) : null,
 				due_date: new Date(dueDate),
 				tags: tags ? JSON.stringify(tags) : null,
 				requires_feedback: requiresFeedback || false,
 				feedback_type: feedbackType || "text",
 				pillar: pillar || null,
+				assigned_type: resolvedAssignedType,
+				assigned_group: resolvedAssignedGroup,
 			},
 		});
 
@@ -7811,16 +8810,17 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 			await prisma.taskAssignee.createMany({
 				data: allUserIds.map((uid) => ({
 					task_id: task.id,
-					user_id: parseInt(String(uid)),
+					user_id: parseInt(String(uid), 10),
 					status: "todo",
 				})),
 			});
 		}
+
 		// 2. Wyślij maile do wszystkich przypisanych (w tle)
 		try {
 			const uniqueUserIds: number[] = Array.from(
-				new Set(allUserIds.map((id) => parseInt(String(id)))),
-			);
+				new Set(allUserIds.map((id) => parseInt(String(id), 10))),
+			).filter((id) => !Number.isNaN(id));
 			const recipients = await prisma.user.findMany({
 				where: { id: { in: uniqueUserIds } },
 				select: { id: true, first_name: true, email: true },
@@ -7849,6 +8849,7 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 		} catch (mailError) {
 			logger.error("[TASKS] Błąd przygotowania maila:", mailError);
 		}
+
 		// 3. Odpowiedz od razu
 		res.status(201).json({
 			id: task.id.toString(),
@@ -7866,13 +8867,100 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 			tags: task.tags ? JSON.parse(task.tags) : [],
 			requiresFeedback: task.requires_feedback || false,
 			feedbackType: task.feedback_type || "text",
+			assignedType: task.assigned_type || "user",
+			assignedGroup: task.assigned_group || null,
+			pillar: task.pillar || null,
 		});
 	} catch (error) {
 		logger.error(" Błąd tworzenia zadania:", error);
 		res.status(500).json({ error: "Nie udało się utworzyć zadania" });
 	}
 });
+app.post("/api/tasks/:id/claim", authMiddleware, async (req: any, res) => {
+	try {
+		const taskId = parseInt(req.params.id, 10);
+		const userId = parseInt(String(req.user?.id), 10);
 
+		if (Number.isNaN(taskId) || Number.isNaN(userId)) {
+			return res.status(400).json({ error: "Nieprawidłowe dane" });
+		}
+
+		const task = await prisma.task.findUnique({ where: { id: taskId } });
+		if (!task) {
+			return res.status(404).json({ error: "Nie znaleziono zadania" });
+		}
+
+		if (task.assigned_type !== "team") {
+			return res.status(400).json({ error: "To nie jest zadanie zespołowe" });
+		}
+
+		if (task.status === "done") {
+			return res.status(400).json({ error: "Zadanie jest już zakończone" });
+		}
+
+		const currentAssignee = await prisma.taskAssignee.findFirst({
+			where: { task_id: taskId },
+			orderBy: { id: "asc" },
+		});
+
+		// Jeśli ktoś z zespołu już przejął zadanie (i nie jest to ten sam użytkownik)
+		if (currentAssignee && currentAssignee.user_id !== userId) {
+			const owner = await prisma.user.findUnique({
+				where: { id: currentAssignee.user_id },
+				select: { first_name: true, last_name: true },
+			});
+			const ownerName = owner
+				? `${owner.first_name || ""} ${owner.last_name || ""}`.trim()
+				: "inny członek zespołu";
+			return res.status(409).json({
+				error: `Zadanie przejął już ${ownerName} (etap: ${currentAssignee.status})`,
+			});
+		}
+
+		const user = await prisma.user.findUnique({
+			where: { id: userId },
+			select: { id: true, first_name: true, last_name: true },
+		});
+		const userName = user
+			? `${user.first_name || ""} ${user.last_name || ""}`.trim() ||
+				"Użytkownik"
+			: "Użytkownik";
+
+		await prisma.task.update({
+			where: { id: taskId },
+			data: {
+				assigned_to: userId,
+				assigned_users: JSON.stringify([String(userId)]),
+				updated_at: new Date(),
+			},
+		});
+
+		if (!currentAssignee) {
+			await prisma.taskAssignee.create({
+				data: {
+					task_id: taskId,
+					user_id: userId,
+					status:
+						(task.status as "todo" | "in_progress" | "review" | "done") ||
+						"todo",
+				},
+			});
+		}
+
+		res.json({
+			ok: true,
+			claimedBy: String(userId),
+			claimedByName: userName,
+			assignedTo: String(userId),
+			assignedUsers: [String(userId)],
+		});
+	} catch (error) {
+		console.error("[TASKS] Błąd zgłaszania do zadania:", error);
+		res
+			.status(500)
+			.json({ error: "Nie udało się zgłosić do zadania zespołowego" });
+	}
+});
 app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 	try {
 		const { id } = req.params;
@@ -7891,9 +8979,13 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 			requiresFeedback,
 			feedbackType,
 			pillar,
+			assignedType,
+			assigned_type,
+			assignedGroup,
+			assigned_group,
 		} = req.body;
 
-		const taskId = parseInt(id);
+		const taskId = parseInt(id, 10);
 		if (isNaN(taskId)) {
 			return res.status(400).json({ error: "Nieprawidłowe ID zadania" });
 		}
@@ -7906,15 +8998,27 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 			return res.status(404).json({ error: "Nie znaleziono zadania" });
 		}
 
-		const isInAssignedUsers = existingTask.assigned_users
-			? JSON.parse(existingTask.assigned_users).includes(parseInt(userId))
-			: false;
+		const parseIdArray = (raw: unknown): number[] => {
+			if (!raw) return [];
+			try {
+				const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+				return Array.isArray(parsed)
+					? parsed.map((v) => Number(v)).filter((n) => !Number.isNaN(n))
+					: [];
+			} catch {
+				return [];
+			}
+		};
+
+		const parsedUserId = Number(userId);
+		const oldUsers = parseIdArray(existingTask.assigned_users);
+		const isInAssignedUsers = oldUsers.includes(parsedUserId);
 
 		const canEdit =
 			userRole === "admin" ||
 			userRole === "board" ||
 			userRole === "coordinator" ||
-			existingTask.assigned_to === parseInt(userId) ||
+			existingTask.assigned_to === parsedUserId ||
 			isInAssignedUsers;
 
 		if (!canEdit) {
@@ -7923,15 +9027,29 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 				.json({ error: "Brak uprawnień do edycji tego zadania" });
 		}
 
+		const resolvedAssignedType =
+			assignedType !== undefined
+				? assignedType
+				: assigned_type !== undefined
+					? assigned_type
+					: existingTask.assigned_type;
+
+		const resolvedAssignedGroup =
+			assignedGroup !== undefined
+				? assignedGroup
+				: assigned_group !== undefined
+					? assigned_group
+					: existingTask.assigned_group;
+
 		const task = await prisma.task.update({
 			where: { id: taskId },
 			data: {
 				title: title || existingTask.title,
-				description: description || existingTask.description,
+				description: description ?? existingTask.description,
 				status: status || existingTask.status,
 				priority: priority || existingTask.priority,
 				assigned_to: assignedTo
-					? parseInt(assignedTo)
+					? parseInt(assignedTo, 10)
 					: existingTask.assigned_to,
 				assigned_users:
 					assignedUsers !== undefined
@@ -7940,7 +9058,7 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 				project_id:
 					projectId !== undefined
 						? projectId
-							? parseInt(projectId)
+							? parseInt(projectId, 10)
 							: null
 						: existingTask.project_id,
 				due_date: dueDate ? new Date(dueDate) : existingTask.due_date,
@@ -7951,13 +9069,16 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 						: existingTask.requires_feedback,
 				feedback_type: feedbackType || existingTask.feedback_type,
 				pillar: pillar !== undefined ? pillar : existingTask.pillar,
+				assigned_type: resolvedAssignedType,
+				assigned_group: resolvedAssignedGroup,
 				updated_at: new Date(),
 			},
 		});
 
-		const newUsers = assignedUsers || [];
-		const oldUsers = existingTask.assigned_users
-			? JSON.parse(existingTask.assigned_users)
+		const newUsers = Array.isArray(assignedUsers)
+			? assignedUsers
+					.map((u: string | number) => Number(u))
+					.filter((n) => !Number.isNaN(n))
 			: [];
 
 		if (newUsers.length > 1) {
@@ -7965,9 +9086,9 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 				where: { task_id: taskId },
 			});
 			await prisma.taskAssignee.createMany({
-				data: newUsers.map((uid: string) => ({
+				data: newUsers.map((uid: number) => ({
 					task_id: taskId,
-					user_id: parseInt(uid),
+					user_id: uid,
 					status: "todo",
 				})),
 			});
@@ -7984,7 +9105,7 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 			status: task.status,
 			priority: task.priority,
 			assignedTo: task.assigned_to.toString(),
-			assignedUsers: task.assigned_users ? JSON.parse(task.assigned_users) : [],
+			assignedUsers: parseIdArray(task.assigned_users).map(String),
 			createdBy: task.created_by.toString(),
 			projectId: task.project_id?.toString() || null,
 			dueDate: task.due_date.toISOString(),
@@ -7993,6 +9114,8 @@ app.put("/api/tasks/:id", authMiddleware, async (req: any, res) => {
 			tags: task.tags ? JSON.parse(task.tags) : [],
 			requiresFeedback: task.requires_feedback || false,
 			feedbackType: task.feedback_type || "text",
+			assignedType: task.assigned_type || "user",
+			assignedGroup: task.assigned_group || null,
 		});
 	} catch (error) {
 		console.error(" [BACKEND] Błąd aktualizacji zadania:", error);
@@ -11038,7 +12161,11 @@ app.get("/api/search/data", authMiddleware, async (req: any, res) => {
 		});
 	} catch (error) {
 		logger.error(" Błąd pobierania danych do wyszukiwania:", error);
-		res.status(500).json({ error: "Nie udało się pobrać danych" });
+		res.status(500).json({
+			error: "Nie udało się pobrać danych",
+			code: (error as any)?.code ?? null,
+			details: (error as any)?.sqlMessage || (error as any)?.message || null,
+		});
 	}
 });
 
@@ -11193,8 +12320,8 @@ app.get("/api/admin/meetings-stats", authMiddleware, async (req: any, res) => {
 		}
 
 		const connection = await mysql.createConnection({
-			host: process.env.FREKWENCJA_DB_HOST || "127.0.0.1",
-			user: process.env.FREKWENCJA_DB_USER,
+			host: process.env.FREKWENCJA_DB_HOST || "57.128.253.89",
+			user: process.env.FREKWENCJA_DB_USER || "czarnecki",
 			password: process.env.FREKWENCJA_DB_PASSWORD,
 			database: process.env.FREKWENCJA_DB_NAME || "SM_Frekwencja",
 			port: parseInt(process.env.FREKWENCJA_DB_PORT || "3306"),
@@ -12307,7 +13434,183 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się pobrać frekwencji zespołu" });
 	}
 });
+cron.schedule(
+	"45 8 * * *",
+	async () => {
+		try {
+			const now = new Date();
+			const projects = await prisma.project.findMany({
+				where: {
+					is_active: 1,
+					status: { not: "completed" },
+				},
+				include: {
+					users: { select: { email: true, first_name: true, last_name: true } },
+				},
+			});
 
+			const recipients = await prisma.user.findMany({
+				where: {
+					is_active: true,
+					email: { not: null },
+					OR: [
+						{
+							roles: {
+								name: { in: ["admin", "board", "zarząd", "coordinator"] },
+							},
+						},
+					],
+				},
+				select: { email: true },
+			});
+
+			const boardAndCoordEmails = new Set<string>(
+				recipients.map((u) => u.email!).filter(Boolean),
+			);
+
+			for (const p of projects) {
+				const deadlines =
+					(p.phase_deadlines as Record<string, string> | null) || {};
+				const overduePhases = Object.entries(deadlines).filter(
+					([, dateStr]) => {
+						if (!dateStr) return false;
+						const d = new Date(`${dateStr}T23:59:59`);
+						return !Number.isNaN(d.getTime()) && d < now;
+					},
+				);
+
+				if (overduePhases.length === 0) continue;
+
+				const to = new Set<string>(boardAndCoordEmails);
+				if (p.users?.email) {
+					to.add(p.users.email);
+				}
+				if (to.size === 0) continue;
+
+				const listHtml = overduePhases
+					.map(
+						([phase, date]) =>
+							`<li><strong>${phase}</strong>: termin do ${date}</li>`,
+					)
+					.join("");
+
+				for (const email of to) {
+					await enqueueMail({
+						to: email,
+						subject: `Opóźnienie fazy w projekcie: ${p.name}`,
+						html: `<p>Wykryto opóźnienie w projekcie <strong>${p.name}</strong>:</p><ul>${listHtml}</ul>`,
+					});
+				}
+			}
+		} catch (error) {
+			logger.error("[CRON] Błąd sprawdzania opóźnień faz projektu:", error);
+		}
+	},
+	{ timezone: "Europe/Warsaw" },
+);
+
+app.get(
+	"/api/dashboard/monthly-attendance-alerts",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const userId = Number(req.user?.id);
+			if (!userId || Number.isNaN(userId) || userId === 63) {
+				return res.json({
+					hasAlert: false,
+					threshold: 2,
+					window: 3,
+					absencesCount: 0,
+					meetingsChecked: 0,
+					missedDates: [],
+				});
+			}
+
+			const rows: any[] = await prisma.$queryRawUnsafe(
+				`
+				WITH recent_monthly_meetings AS (
+					SELECT id, meeting_date
+					FROM attendance_meetings
+					WHERE LOWER(title) LIKE '%miesi%'
+					  AND attendance_checked = 1
+					ORDER BY meeting_date DESC, id DESC
+					LIMIT 3
+				),
+				meeting_count AS (
+					SELECT COUNT(*) AS total_meetings FROM recent_monthly_meetings
+				),
+				user_absences AS (
+					SELECT
+						u.id AS user_id,
+						SUM(
+							CASE
+								WHEN ar.id IS NULL THEN 1
+								WHEN LOWER(COALESCE(ar.status, '')) IN ('absent', 'nieobecny', 'no', '0') THEN 1
+								ELSE 0
+							END
+						) AS absences_count,
+						GROUP_CONCAT(
+							CASE
+								WHEN ar.id IS NULL
+								  OR LOWER(COALESCE(ar.status, '')) IN ('absent', 'nieobecny', 'no', '0')
+								THEN DATE_FORMAT(m.meeting_date, '%Y-%m-%d')
+							END
+							ORDER BY m.meeting_date DESC
+							SEPARATOR ','
+						) AS missed_dates
+					FROM users u
+					CROSS JOIN recent_monthly_meetings m
+					LEFT JOIN attendance_records ar
+						ON ar.meeting_id = m.id
+					   AND ar.user_id = u.id
+					WHERE u.id = ?
+					  AND COALESCE(u.is_active, 1) = 1
+					GROUP BY u.id
+				)
+				SELECT
+					CAST(ua.absences_count AS SIGNED) AS absences_count,
+					CAST(mc.total_meetings AS SIGNED) AS meetings_checked,
+					ua.missed_dates
+				FROM user_absences ua
+				CROSS JOIN meeting_count mc
+				`,
+				userId,
+			);
+
+			const row = rows?.[0];
+			const absencesCount = Number(row?.absences_count || 0);
+			const meetingsChecked = Number(row?.meetings_checked || 0);
+			const missedDates = row?.missed_dates
+				? String(row.missed_dates).split(",").filter(Boolean)
+				: [];
+
+			return res.json({
+				hasAlert: absencesCount >= 2,
+				threshold: 2,
+				window: 3,
+				absencesCount,
+				meetingsChecked,
+				missedDates,
+			});
+		} catch (error) {
+			logger.error("[DASHBOARD] Błąd alertów frekwencji miesięcznej:", error);
+			return res
+				.status(500)
+				.json({ error: "Nie udało się pobrać alertów frekwencji" });
+		}
+	},
+);
+app.post(
+	"/api/projects/check-phase-delays",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!isFollowupAdmin(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+		// Możesz tu wywołać tę samą funkcję pomocniczą co w cronie
+		return res.json({ ok: true });
+	},
+);
 app.get(
 	"/api/admin/members-with-card",
 	authMiddleware,
@@ -12331,7 +13634,11 @@ app.get(
 			res.json({ total });
 		} catch (error) {
 			logger.error("Błąd pobierania stałych członków:", error);
-			res.status(500).json({ error: "Nie udało się pobrać danych" });
+			res.status(500).json({
+				error: "Nie udało się pobrać danych",
+				code: (error as any)?.code ?? null,
+				details: (error as any)?.sqlMessage || (error as any)?.message || null,
+			});
 		} finally {
 			if (connection) await connection.end();
 		}
@@ -12379,7 +13686,11 @@ app.get("/api/admin/stable-members", authMiddleware, async (req: any, res) => {
 		res.json({ members, total: members.length });
 	} catch (error) {
 		logger.error("Błąd pobierania stałych członków:", error);
-		res.status(500).json({ error: "Nie udało się pobrać danych" });
+		res.status(500).json({
+			error: "Nie udało się pobrać danych",
+			code: (error as any)?.code ?? null,
+			details: (error as any)?.sqlMessage || (error as any)?.message || null,
+		});
 	} finally {
 		if (connection) await connection.end();
 	}
@@ -14537,7 +15848,11 @@ app.get("/api/admin/unassigned-and-projects-overview", async (_req, res) => {
 		});
 	} catch (error) {
 		logger.error("Błąd pobierania danych do podglądu admina:", error);
-		res.status(500).json({ error: "Nie udało się pobrać danych" });
+		res.status(500).json({
+			error: "Nie udało się pobrać danych",
+			code: (error as any)?.code ?? null,
+			details: (error as any)?.sqlMessage || (error as any)?.message || null,
+		});
 	}
 });
 app.get(
@@ -15192,6 +16507,7 @@ app.get("/api/attendance/pillars", authMiddleware, async (req: any, res) => {
 });
 
 /* 3. Szczegóły spotkania + lista obecności */
+/* 3. Szczegóły spotkania + lista obecności */
 app.get(
 	"/api/attendance/meetings/:id",
 	authMiddleware,
@@ -15238,6 +16554,50 @@ app.get(
 				return res.status(403).json({ error: "Brak uprawnień do tego filaru" });
 			}
 
+			let records = meeting.records.map((r) => ({
+				id: r.id,
+				member_id: r.userId,
+				first_name: r.user.first_name,
+				last_name: r.user.last_name,
+				email: r.user.email || "",
+				status: r.status.toLowerCase() as "present" | "absent" | "excused",
+				is_late: r.isLate,
+				note: r.note || "",
+			}));
+
+			if (records.length === 0 && meeting.pillarId) {
+				const pillarMembers = await (prisma as any).attendancePillarMember
+					.findMany({
+						where: { pillarId: meeting.pillarId },
+						include: {
+							user: {
+								select: {
+									id: true,
+									first_name: true,
+									last_name: true,
+									email: true,
+								},
+							},
+						},
+						orderBy: [
+							{ user: { last_name: "asc" } },
+							{ user: { first_name: "asc" } },
+						],
+					})
+					.catch(() => []);
+
+				records = pillarMembers.map((m: any) => ({
+					id: 0,
+					member_id: m.user.id,
+					first_name: m.user.first_name ?? "",
+					last_name: m.user.last_name ?? "",
+					email: m.user.email ?? "",
+					status: "absent" as const,
+					is_late: false,
+					note: "",
+				}));
+			}
+
 			res.json({
 				meeting: {
 					id: meeting.id,
@@ -15249,20 +16609,298 @@ app.get(
 					attendance_checked: meeting.attendanceChecked,
 					description: null,
 				},
-				records: meeting.records.map((r) => ({
-					id: r.id,
-					member_id: r.userId,
-					first_name: r.user.first_name,
-					last_name: r.user.last_name,
-					email: r.user.email || "",
-					status: r.status.toLowerCase() as "present" | "absent" | "excused",
-					is_late: r.isLate,
-					note: r.note || "",
-				})),
+				records,
 			});
 		} catch (error) {
 			logger.error("[ATTENDANCE] Błąd meeting details:", error);
 			res.status(500).json({ error: "Nie udało się pobrać szczegółów" });
+		}
+	},
+);
+// Helper uprawnień (dopasuj do swojego checkAttendanceAccess / ról)
+const canManageAttendancePillars = (req: any) =>
+	["admin", "board", "zarząd", "Prezes", "Wiceprezes"].includes(
+		String(req.user?.role || ""),
+	);
+
+// 1. Utworzenie nowego filaru / zespołu frekwencji
+app.post("/api/attendance/pillars", authMiddleware, async (req: any, res) => {
+	if (!canManageAttendancePillars(req)) {
+		return res.status(403).json({ error: "Brak uprawnień" });
+	}
+	try {
+		const name = String(req.body?.name || "").trim();
+		const teamId =
+			req.body?.teamId !== undefined &&
+			req.body?.teamId !== null &&
+			req.body?.teamId !== ""
+				? Number(req.body.teamId)
+				: null;
+
+		if (!name) {
+			return res.status(400).json({ error: "Nazwa filaru jest wymagana" });
+		}
+
+		const created = await prisma.attendancePillar.create({
+			data: {
+				name,
+				teamId: teamId && !Number.isNaN(teamId) ? teamId : null,
+			},
+		});
+
+		return res.status(201).json({
+			pillar: {
+				pillar_id: created.id,
+				name: created.name,
+				pillar_label: pillarLabel(created.name),
+				team_id: created.teamId,
+				attendance_percentage: 0,
+				meetings_count: 0,
+			},
+		});
+	} catch (error) {
+		logger.error("[ATTENDANCE] Błąd tworzenia filaru:", error);
+		return res.status(500).json({ error: "Nie udało się utworzyć filaru" });
+	}
+});
+
+// 2. Lista użytkowników możliwych do przypisania + aktualnie przypisanych do filaru
+app.get(
+	"/api/attendance/pillars/:id/members",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const pillarId = Number(req.params.id);
+			if (!pillarId || Number.isNaN(pillarId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID filaru" });
+			}
+
+			const pillar = await prisma.attendancePillar.findUnique({
+				where: { id: pillarId },
+				select: { id: true, name: true, teamId: true },
+			});
+			if (!pillar) {
+				return res.status(404).json({ error: "Nie znaleziono filaru" });
+			}
+
+			// Dopasuj nazwę modelu do schema.prisma (np. attendancePillarMember)
+			const pillarMembers = await (prisma as any).attendancePillarMember
+				.findMany({
+					where: { pillarId },
+					select: { userId: true },
+				})
+				.catch(() => []);
+
+			const memberIds = pillarMembers.map((m: any) => Number(m.userId));
+
+			const users = await prisma.user.findMany({
+				where: { is_active: true },
+				select: {
+					id: true,
+					first_name: true,
+					last_name: true,
+					email: true,
+					functional_role: true,
+				},
+				orderBy: [{ last_name: "asc" }, { first_name: "asc" }],
+			});
+
+			return res.json({ memberIds, users });
+		} catch (error) {
+			logger.error("[ATTENDANCE] Błąd pobierania członków filaru:", error);
+			return res
+				.status(500)
+				.json({ error: "Nie udało się pobrać członków filaru" });
+		}
+	},
+);
+
+// 3. Zapis / podmiana przypisanych osób do filaru
+app.put(
+	"/api/attendance/pillars/:id/members",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!canManageAttendancePillars(req)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+		try {
+			const pillarId = Number(req.params.id);
+			if (!pillarId || Number.isNaN(pillarId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID filaru" });
+			}
+
+			const userIds: number[] = Array.from(
+				new Set(
+					(Array.isArray(req.body?.userIds) ? req.body.userIds : [])
+						.map(Number)
+						.filter((n: number) => Number.isInteger(n) && n > 0),
+				),
+			);
+
+			await prisma.$transaction(async (tx) => {
+				const model = (tx as any).attendancePillarMember;
+				await model.deleteMany({ where: { pillarId } });
+				if (userIds.length > 0) {
+					await model.createMany({
+						data: userIds.map((userId) => ({ pillarId, userId })),
+						skipDuplicates: true,
+					});
+				}
+			});
+
+			return res.json({ ok: true, memberIds: userIds });
+		} catch (error) {
+			logger.error("[ATTENDANCE] Błąd zapisu członków filaru:", error);
+			return res
+				.status(500)
+				.json({ error: "Nie udało się zapisać członków filaru" });
+		}
+	},
+);
+
+// 1. Utworzenie nowego filaru / zespołu
+app.post("/api/attendance/pillars", authMiddleware, async (req: any, res) => {
+	if (!canManageAttendancePillars(req)) {
+		return res.status(403).json({ error: "Brak uprawnień" });
+	}
+	try {
+		const name = String(req.body?.name || "").trim();
+		const rawTeamId = req.body?.teamId;
+		const parsedTeamId =
+			rawTeamId !== undefined &&
+			rawTeamId !== null &&
+			String(rawTeamId).trim() !== ""
+				? Number(rawTeamId)
+				: null;
+
+		if (!name) {
+			return res.status(400).json({ error: "Nazwa filaru jest wymagana" });
+		}
+
+		const created = await prisma.attendancePillar.create({
+			data: {
+				name,
+				teamId:
+					parsedTeamId !== null &&
+					Number.isInteger(parsedTeamId) &&
+					parsedTeamId > 0
+						? parsedTeamId
+						: null,
+			},
+		});
+
+		return res.status(201).json({
+			pillar: {
+				pillar_id: created.id,
+				name: created.name,
+				pillar_label: pillarLabel(created.name),
+				team_id: created.teamId,
+				attendance_percentage: 0,
+				meetings_count: 0,
+			},
+		});
+	} catch (error) {
+		logger.error("[ATTENDANCE] Błąd tworzenia filaru:", error);
+		return res.status(500).json({ error: "Nie udało się utworzyć filaru" });
+	}
+});
+
+// 2. Pobranie przypisanych członków filaru + listy aktywnych użytkowników
+app.get(
+	"/api/attendance/pillars/:id/members",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const pillarId = Number(req.params.id);
+			if (!Number.isInteger(pillarId) || pillarId <= 0) {
+				return res.status(400).json({ error: "Nieprawidłowe ID filaru" });
+			}
+
+			const pillar = await prisma.attendancePillar.findUnique({
+				where: { id: pillarId },
+				select: { id: true, name: true, teamId: true },
+			});
+			if (!pillar) {
+				return res.status(404).json({ error: "Nie znaleziono filaru" });
+			}
+
+			const [pillarMembers, users] = await Promise.all([
+				prisma.attendancePillarMember.findMany({
+					where: { pillarId },
+					select: { userId: true },
+				}),
+				prisma.user.findMany({
+					where: { is_active: true },
+					select: {
+						id: true,
+						first_name: true,
+						last_name: true,
+						email: true,
+						functional_role: true,
+					},
+					orderBy: [{ last_name: "asc" }, { first_name: "asc" }],
+				}),
+			]);
+
+			return res.json({
+				memberIds: pillarMembers.map((m) => m.userId),
+				users,
+			});
+		} catch (error) {
+			logger.error("[ATTENDANCE] Błąd pobierania członków filaru:", error);
+			return res
+				.status(500)
+				.json({ error: "Nie udało się pobrać członków filaru" });
+		}
+	},
+);
+
+// 3. Zapis / podmiana przypisanych osób do filaru
+app.put(
+	"/api/attendance/pillars/:id/members",
+	authMiddleware,
+	async (req: any, res) => {
+		if (!canManageAttendancePillars(req)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+		try {
+			const pillarId = Number(req.params.id);
+			if (!Number.isInteger(pillarId) || pillarId <= 0) {
+				return res.status(400).json({ error: "Nieprawidłowe ID filaru" });
+			}
+
+			const pillar = await prisma.attendancePillar.findUnique({
+				where: { id: pillarId },
+				select: { id: true },
+			});
+			if (!pillar) {
+				return res.status(404).json({ error: "Nie znaleziono filaru" });
+			}
+
+			const userIds: number[] = Array.from(
+				new Set(
+					(Array.isArray(req.body?.userIds) ? req.body.userIds : [])
+						.map(Number)
+						.filter((n: number) => Number.isInteger(n) && n > 0),
+				),
+			);
+
+			await prisma.$transaction(async (tx) => {
+				await tx.attendancePillarMember.deleteMany({ where: { pillarId } });
+				if (userIds.length > 0) {
+					await tx.attendancePillarMember.createMany({
+						data: userIds.map((userId) => ({ pillarId, userId })),
+						skipDuplicates: true,
+					});
+				}
+			});
+
+			return res.json({ ok: true, memberIds: userIds });
+		} catch (error) {
+			logger.error("[ATTENDANCE] Błąd zapisu członków filaru:", error);
+			return res
+				.status(500)
+				.json({ error: "Nie udało się zapisać członków filaru" });
 		}
 	},
 );
@@ -15380,15 +17018,6 @@ app.put(
 			if (!Array.isArray(records))
 				return res.status(400).json({ error: "Brak tablicy records" });
 
-			// ✅ Logowanie PO deklaracji records
-			logger.info(`[ATTENDANCE-DEBUG] === START ===`);
-			logger.info(`[ATTENDANCE-DEBUG] meetingId=${meetingId}`);
-			logger.info(
-				`[ATTENDANCE-DEBUG] records w body=${JSON.stringify(
-					records.map((r: any) => ({ id: r.id, status: r.status })),
-				)}`,
-			);
-
 			const statusMap: Record<string, "PRESENT" | "ABSENT" | "EXCUSED"> = {
 				present: "PRESENT",
 				absent: "ABSENT",
@@ -15398,49 +17027,77 @@ app.put(
 				EXCUSED: "EXCUSED",
 			};
 
-			// ⬇️⬇️⬇️ 1. Pobierz STARE statusy PRZED update ⬇️⬇️⬇️
-			const recordIds = records
-				.filter((r: any) => r.id)
-				.map((r: any) => parseInt(r.id));
-
-			const oldRecords = await prisma.attendanceRecord.findMany({
-				where: { id: { in: recordIds } },
-				select: {
-					id: true,
-					userId: true,
-					status: true,
-				},
-			});
-			logger.info(`[ATTENDANCE-DEBUG] recordIds=${JSON.stringify(recordIds)}`);
-			logger.info(
-				`[ATTENDANCE-DEBUG] oldRecords=${JSON.stringify(oldRecords)}`,
-			);
-			const oldStatusMap = new Map<number, "PRESENT" | "ABSENT" | "EXCUSED">();
-			oldRecords.forEach((r) => {
-				oldStatusMap.set(r.id, r.status);
+			// 1. Pobierz istniejące rekordy spotkania (po ID lub po userId)
+			const existingRecords = await prisma.attendanceRecord.findMany({
+				where: { meetingId },
+				select: { id: true, userId: true, status: true },
 			});
 
-			// ⬇️⬇️⬇️ 2. UPDATE w transakcji ⬇️⬇️⬇️
-			await prisma.$transaction([
-				...records
-					.filter((r: any) => r.id)
-					.map((r: any) =>
-						prisma.attendanceRecord.update({
-							where: { id: parseInt(r.id) },
+			const oldById = new Map<number, (typeof existingRecords)[number]>();
+			const oldByUserId = new Map<number, (typeof existingRecords)[number]>();
+			for (const r of existingRecords) {
+				oldById.set(r.id, r);
+				oldByUserId.set(r.userId, r);
+			}
+
+			// 2. UPDATE lub CREATE dla każdego rekordu (w tym z fallbacku id === 0)
+			const savedUserIds: Array<{
+				recordId: number;
+				userId: number;
+				newStatus: "PRESENT" | "ABSENT" | "EXCUSED";
+			}> = [];
+
+			await prisma.$transaction(async (tx) => {
+				for (const r of records) {
+					const recId = Number(r.id || 0);
+					const userId = Number(r.member_id ?? r.user_id ?? 0);
+					const nextStatus = statusMap[r.status] || "ABSENT";
+					const isLate = !!r.is_late;
+					const note = r.note || null;
+
+					const existing =
+						(recId > 0 ? oldById.get(recId) : undefined) ??
+						(userId > 0 ? oldByUserId.get(userId) : undefined);
+
+					if (existing) {
+						await tx.attendanceRecord.update({
+							where: { id: existing.id },
 							data: {
-								status: statusMap[r.status] || "ABSENT",
-								isLate: !!r.is_late,
-								note: r.note || null,
+								status: nextStatus,
+								isLate,
+								note,
 							},
-						}),
-					),
-				prisma.attendanceMeeting.update({
+						});
+						savedUserIds.push({
+							recordId: existing.id,
+							userId: existing.userId,
+							newStatus: nextStatus,
+						});
+					} else if (userId > 0) {
+						const created = await tx.attendanceRecord.create({
+							data: {
+								meetingId,
+								userId,
+								status: nextStatus,
+								isLate,
+								note,
+							},
+						});
+						savedUserIds.push({
+							recordId: created.id,
+							userId: created.userId,
+							newStatus: nextStatus,
+						});
+					}
+				}
+
+				await tx.attendanceMeeting.update({
 					where: { id: meetingId },
 					data: { attendanceChecked: true },
-				}),
-			]);
+				});
+			});
 
-			// ⬇️⬇️⬇️ 3. Powiadomienia TYLKO dla zmienionych na ABSENT ⬇️⬇️⬇️
+			// 3. Powiadomienia TYLKO dla zmienionych na ABSENT
 			const meetingDateStr = meeting.meetingDate.toISOString().split("T")[0];
 
 			const notifications: Array<{
@@ -15454,22 +17111,16 @@ app.put(
 				created_at: Date;
 			}> = [];
 
-			for (const rec of records) {
-				if (!rec.id) continue;
+			for (const item of savedUserIds) {
+				const prev = oldById.get(item.recordId) ?? oldByUserId.get(item.userId);
+				const oldStatus = prev?.status;
 
-				const recordId = parseInt(rec.id);
-				const oldStatus = oldStatusMap.get(recordId);
-				const newStatus = statusMap[rec.status] || "ABSENT";
-
-				if (oldStatus !== newStatus && newStatus === "ABSENT") {
-					const record = oldRecords.find((r) => r.id === recordId);
-					if (!record) continue;
-
+				if (oldStatus !== item.newStatus && item.newStatus === "ABSENT") {
 					// ⬇️⬇️⬇️ TYMCZASOWA BLOKADA — tylko do user 1 ⬇️⬇️⬇️
-					if (record.userId !== 1) continue;
+					if (item.userId !== 1) continue;
 
 					notifications.push({
-						user_id: record.userId,
+						user_id: item.userId,
 						title: "Nieobecność na spotkaniu",
 						message: `Zostałeś oznaczony jako nieobecny na spotkaniu "${meeting.title}" (${meetingDateStr})${meeting.subteam?.name ? ` – ${meeting.subteam.name}` : ""} w filarze ${meeting.pillar.name}.`,
 						type: "warning",
@@ -15481,7 +17132,7 @@ app.put(
 				}
 			}
 
-			// ⬇️⬇️⬇️ 4. Wstaw wszystkie powiadomienia ⬇️⬇️⬇️
+			// 4. Wstaw wszystkie powiadomienia
 			if (notifications.length > 0) {
 				try {
 					await prisma.notification.createMany({
@@ -15497,7 +17148,7 @@ app.put(
 
 			res.json({
 				success: true,
-				updated: records.length,
+				updated: savedUserIds.length,
 				notifications_sent: notifications.length,
 			});
 		} catch (error) {

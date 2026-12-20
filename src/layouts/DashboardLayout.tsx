@@ -4,9 +4,17 @@ import { safeNavigate } from "@/utils/safeNavigation";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "../components/layout/Sidebar/Sidebar";
 import Header from "../components/layout/Header/Header";
+import OnboardingSurveyEvaluation from "../pages/Onboarding/OnboardingSurveyEvaluation";
+import {
+	WhatsNewModal,
+	WhatsNewTabButton,
+} from "../components/common/WhatsNewModal";
 import { useAttendanceAccess } from "@/hooks/useAttendanceAccess";
 import { useAuth } from "@/hooks/useAuth";
 import styles from "./DashboardLayout.module.css";
+
+const CURRENT_APP_VERSION = "v2.12.2";
+const WHATS_NEW_STORAGE_KEY = "whats_new_seen_version";
 
 export default function DashboardLayout() {
 	const location = useLocation();
@@ -22,6 +30,9 @@ export default function DashboardLayout() {
 	const [globalSearchQuery, setGlobalSearchQuery] = useState("");
 	const [isSearching, setIsSearching] = useState(false);
 	const [searchResults, setSearchResults] = useState([]);
+	const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
+	const [hasUnreadNews, setHasUnreadNews] = useState(false);
+	const [hasActiveSurvey, setHasActiveSurvey] = useState(false);
 
 	useEffect(() => {
 		const checkSocialMediaAccess = async () => {
@@ -78,6 +89,50 @@ export default function DashboardLayout() {
 
 		checkSocialMediaAccess();
 	}, []);
+
+	useEffect(() => {
+		if (loading || !userData) return;
+
+		let cancelled = false;
+
+		const checkEvaluationSurvey = async () => {
+			try {
+				const token = localStorage.getItem("accessToken");
+				if (!token) return;
+
+				const res = await fetch("/api/onboarding/survey/active", {
+					headers: { Authorization: `Bearer ${token}` },
+				});
+				if (cancelled || res.status === 204 || !res.ok) return;
+
+				const data = await res.json();
+				if (!cancelled) {
+					setHasActiveSurvey(Boolean(data?.survey));
+				}
+			} catch (error) {
+				logger.error("Błąd sprawdzania ankiety ewaluacyjnej:", error);
+			}
+		};
+
+		checkEvaluationSurvey();
+
+		return () => {
+			cancelled = true;
+		};
+	}, [loading, userData]);
+
+	useEffect(() => {
+		if (loading || !userData || hasActiveSurvey) return;
+		try {
+			const seenVersion = localStorage.getItem(WHATS_NEW_STORAGE_KEY);
+			if (seenVersion !== CURRENT_APP_VERSION) {
+				setHasUnreadNews(true);
+				setIsWhatsNewOpen(true);
+			}
+		} catch {
+			// ignorujemy błędy localStorage
+		}
+	}, [loading, userData, hasActiveSurvey]);
 
 	useEffect(() => {
 		const path = location.pathname.replace("/", "") || "dashboard";
@@ -205,6 +260,31 @@ export default function DashboardLayout() {
 					</main>
 				</div>
 			</div>
+
+			{hasActiveSurvey ? (
+				<OnboardingSurveyEvaluation
+					fullScreenOverlay
+					onComplete={() => setHasActiveSurvey(false)}
+					onSkip={() => setHasActiveSurvey(false)}
+				/>
+			) : (
+				<>
+					<WhatsNewTabButton
+						onClick={() => setIsWhatsNewOpen(true)}
+						versionLabel={CURRENT_APP_VERSION}
+						hasUnread={hasUnreadNews}
+					/>
+
+					<WhatsNewModal
+						isOpen={isWhatsNewOpen}
+						onClose={() => {
+							setIsWhatsNewOpen(false);
+							setHasUnreadNews(false);
+						}}
+						storageKey={WHATS_NEW_STORAGE_KEY}
+					/>
+				</>
+			)}
 		</div>
 	);
 }

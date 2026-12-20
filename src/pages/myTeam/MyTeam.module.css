@@ -1275,3 +1275,253 @@
 		gap: 8px;
 	}
 }
+/* Pytania dodatkowe — sekcja i modale */
+.followupGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+	gap: 12px;
+}
+
+.followupCard {
+	border: 1.5px solid var(--border);
+	border-radius: 14px;
+	padding: 16px;
+	background: var(--bg);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.followupCard--inactive {
+	opacity: 0.78;
+}
+
+.followupBadges {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.followupFooter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--border);
+}
+
+.followupModal {
+	width: min(760px, 100%);
+}
+
+.followupField {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.followupField label {
+	font-size: 12.5px;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+.followupControl,
+.followupTextarea {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 10px 12px;
+	border-radius: 10px;
+	border: 1.5px solid var(--border);
+	background: var(--surface);
+	color: var(--accent-dark);
+	font-size: 14px;
+	font-family: inherit;
+	outline: none;
+}
+
+.followupControl:focus,
+.followupTextarea:focus {
+	border-color: var(--accent);
+}
+
+.followupTextarea {
+	resize: vertical;
+	min-height: 84px;
+}
+
+.followupGrid2 {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.followupChecks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+}
+
+.followupCheck {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13.5px;
+	font-weight: 600;
+	color: var(--accent-dark);
+	cursor: pointer;
+}
+
+.followupFilters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.followupFilters .searchBox {
+	flex: 1;
+	min-width: 220px;
+}
+
+.followupKpiGrid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.followupResponseCard {
+	padding: 12px 14px;
+	border-radius: 12px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.followupAnswerBox {
+	padding: 9px 12px;
+	border-radius: 10px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	font-size: 13px;
+	color: var(--accent-dark);
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.followupPagination {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	font-size: 13px;
+	color: var(--muted);
+}
+
+.modalFooter {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 10px;
+	padding: 14px 22px;
+	border-top: 1px solid var(--border);
+	background: var(--surface);
+}
+
+@media (max-width: 768px) {
+	.followupGrid2,
+	.followupKpiGrid {
+		grid-template-columns: 1fr;
+	}
+
+	.modalFooter {
+		padding: 12px 14px;
+	}
+}
+/* Stylizacja formularza w modalu „Nowe pytanie dodatkowe” */
+.modal .modalBody .modalBlock label,
+.modal .modalBody .modalStat label {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 12.5px;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+.modal .modalBody .modalBlock input:not([type="checkbox"]),
+.modal .modalBody .modalBlock textarea,
+.modal .modalBody .modalBlock select,
+.modal .modalBody .modalStat input:not([type="checkbox"]),
+.modal .modalBody .modalStat select {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 10px 12px;
+	border-radius: 10px;
+	border: 1.5px solid var(--border);
+	background: var(--surface);
+	color: var(--accent-dark);
+	font-size: 14px;
+	font-family: inherit;
+	outline: none;
+	transition:
+		border-color 0.16s ease,
+		box-shadow 0.16s ease;
+}
+
+.modal .modalBody .modalBlock input:not([type="checkbox"]):focus,
+.modal .modalBody .modalBlock textarea:focus,
+.modal .modalBody .modalBlock select:focus,
+.modal .modalBody .modalStat input:not([type="checkbox"]):focus,
+.modal .modalBody .modalStat select:focus {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px rgb(92 58 232 / 14%);
+}
+
+.modal .modalBody .modalBlock textarea {
+	resize: vertical;
+	min-height: 86px;
+}
+
+.modal .modalBody .modalStats {
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	align-items: end;
+}
+
+.modal .modalBody > .rowActions {
+	flex-wrap: wrap;
+	gap: 16px;
+	padding: 4px 0;
+}
+
+.modal .modalBody > .rowActions label {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	font-size: 13.5px;
+	font-weight: 600;
+	color: var(--accent-dark);
+	cursor: pointer;
+}
+
+.modal .modalBody input[type="checkbox"] {
+	width: 17px;
+	height: 17px;
+	margin: 0;
+	accent-color: var(--accent);
+	cursor: pointer;
+}
+
+.modal > .rowActions {
+	justify-content: flex-end;
+	gap: 10px;
+	padding: 14px 22px;
+	border-top: 1px solid var(--border);
+	background: var(--surface);
+}

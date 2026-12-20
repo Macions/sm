@@ -1536,3 +1536,117 @@
 	background-repeat: no-repeat;
 	background-position: right 10px center;
 }
+/* Metadane autora i ostrzeżenie o opóźnieniu fazy */
+.projectCard__metaLine {
+	font-size: 12px;
+	color: var(--gray-500, #6b7280);
+	margin-top: 2px;
+}
+
+.projectCard__section {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--gray-100, #f3f4f6);
+	font-size: 13px;
+}
+
+.projectCard__sectionTitle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+	color: var(--gray-800, #1f2937);
+}
+
+.projectCard__list {
+	margin: 6px 0 0 18px;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	color: var(--gray-700, #374151);
+}
+
+.projectCard__overdueItem {
+	color: #b91c1c;
+	font-weight: 600;
+}
+
+.projectCard__delayAlert {
+	margin-top: 6px;
+	font-size: 12px;
+	color: #b91c1c;
+}
+
+.projectCard__rolesEmpty {
+	margin: 4px 0 0;
+	font-size: 12px;
+	color: #b45309;
+}
+
+.projectCard__roleBtn {
+	margin-top: 8px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	font-size: 12px;
+	font-weight: 500;
+	background: var(--gray-50, #f9fafb);
+	color: var(--gray-800, #1f2937);
+	border: 1px solid var(--gray-300, #d1d5db);
+	border-radius: 7px;
+	cursor: pointer;
+}
+
+.projectCard__roleBtn:hover {
+	background: var(--gray-100, #f3f4f6);
+}
+
+/* Modal: fazy i stałe funkcje */
+.modal__hint {
+	display: block;
+	font-size: 12px;
+	color: var(--gray-500, #6b7280);
+	margin-bottom: 4px;
+}
+
+.modal__rolesList {
+	display: grid;
+	gap: 8px;
+}
+
+.modal__roleCard {
+	border: 1px solid var(--gray-200, #e5e7eb);
+	border-radius: 8px;
+	padding: 10px 12px;
+	background: var(--gray-50, #f9fafb);
+}
+
+.modal__roleTop {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.modal__roleSelect {
+	max-width: 250px;
+}
+
+.modal__roleHint {
+	font-size: 12px;
+	color: var(--gray-600, #4b5563);
+	margin-top: 6px;
+}
+
+.modal__checkboxRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 10px;
+	font-size: 13px;
+	color: var(--gray-700, #374151);
+	cursor: pointer;
+}

@@ -26,6 +26,14 @@ import {
 	Layers,
 	AlertTriangle,
 	BellRing,
+	MessageSquarePlus,
+	Plus,
+	Edit,
+	Trash2,
+	Save,
+	Power,
+	Eye,
+	RotateCcw,
 } from "lucide-react";
 
 interface Coordinator {
@@ -213,7 +221,64 @@ interface RemindAttendanceResponse {
 	}>;
 }
 
-type SectionTab = "overview" | "members" | "projects" | "attendance";
+type FollowupAnswerType = "TEXT" | "NUMBER" | "SINGLE_CHOICE" | "MULTI_CHOICE";
+
+type FollowupAudienceType = "ALL" | "USER" | "TEAM";
+
+interface FollowupQuestionStats {
+	answeredCount: number;
+	snoozedCount: number;
+	pendingCount?: number;
+	audienceTotal: number;
+}
+
+interface FollowupQuestionItem {
+	id: number;
+	team_id?: number | null;
+	title: string;
+	body: string;
+	answer_type: FollowupAnswerType;
+	options?: string[] | null;
+	audience_type: FollowupAudienceType;
+	audience_value?: string | null;
+	batch_key?: string | null;
+	batch_order?: number | null;
+	is_required: boolean;
+	is_active: boolean;
+	snooze_minutes?: number | null;
+	expires_at?: string | null;
+	stats?: FollowupQuestionStats | null;
+}
+
+interface FollowupResponseItem {
+	id: number;
+	userId: number;
+	fullName: string;
+	email: string;
+	status: "ANSWERED" | "SNOOZED" | "PENDING";
+	skipCount: number;
+	answerText?: string | null;
+}
+
+interface FollowupResponsesPayload {
+	summary: {
+		audienceTotal: number;
+		answeredCount: number;
+		snoozedCount: number;
+		pendingCount: number;
+	};
+	items: FollowupResponseItem[];
+	page: number;
+	totalPages: number;
+	total: number;
+}
+
+type SectionTab =
+	| "overview"
+	| "members"
+	| "projects"
+	| "attendance"
+	| "followups";
 
 const SECTION_TABS: Array<{
 	id: SectionTab;
@@ -224,6 +289,11 @@ const SECTION_TABS: Array<{
 	{ id: "members", label: "Członkowie", icon: <Users size={15} /> },
 	{ id: "projects", label: "Projekty", icon: <FolderKanban size={15} /> },
 	{ id: "attendance", label: "Frekwencja", icon: <CalendarCheck size={15} /> },
+	{
+		id: "followups",
+		label: "Pytania dodatkowe",
+		icon: <MessageSquarePlus size={15} />,
+	},
 ];
 
 const API_BASE = "/api";
@@ -260,22 +330,32 @@ async function apiFetch<T>(url: string): Promise<T> {
 	return (await res.json()) as T;
 }
 
-async function apiPost<T>(url: string, body: unknown): Promise<T> {
+async function apiRequest<T>(
+	url: string,
+	method: "POST" | "PATCH" | "DELETE",
+	body?: unknown,
+): Promise<T> {
 	const token = getToken();
 	const res = await fetch(url, {
-		method: "POST",
+		method,
 		headers: {
 			"Content-Type": "application/json",
 			...(token ? { Authorization: `Bearer ${token}` } : {}),
 		},
 		credentials: "include",
-		body: JSON.stringify(body),
+		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
 	});
 	if (!res.ok) {
-		const text = await res.text().catch(() => "");
-		throw new Error(`HTTP ${res.status} ${res.statusText} - ${text}`);
+		const data = await res.json().catch(() => null);
+		const msg =
+			data?.error || data?.message || `HTTP ${res.status} ${res.statusText}`;
+		throw new Error(msg);
 	}
-	return (await res.json()) as T;
+	return (await res.json().catch(() => ({}))) as T;
+}
+
+async function apiPost<T>(url: string, body: unknown): Promise<T> {
+	return apiRequest<T>(url, "POST", body);
 }
 
 function initials(first?: string, last?: string): string {
@@ -428,6 +508,54 @@ export default function MyTeam() {
 	const [hasAttendance, setHasAttendance] = useState(false);
 	const [remindingUserIds, setRemindingUserIds] = useState<number[]>([]);
 
+	// Pytania dodatkowe — dla koordynatora i administratora w obrębie wybranego zespołu
+	const [followupQuestions, setFollowupQuestions] = useState<
+		FollowupQuestionItem[]
+	>([]);
+	const [followupLoading, setFollowupLoading] = useState(false);
+	const [followupEditorOpen, setFollowupEditorOpen] = useState(false);
+	const [editingFollowup, setEditingFollowup] =
+		useState<FollowupQuestionItem | null>(null);
+	const [savingFollowup, setSavingFollowup] = useState(false);
+	const [followupForm, setFollowupForm] = useState<{
+		title: string;
+		body: string;
+		answer_type: FollowupAnswerType;
+		optionsText: string;
+		audience_type: "ALL" | "USER";
+		audience_value: string;
+		batch_key: string;
+		batch_order: number;
+		is_required: boolean;
+		is_active: boolean;
+		snooze_minutes: number;
+		expires_at: string;
+	}>({
+		title: "",
+		body: "",
+		answer_type: "TEXT",
+		optionsText: "",
+		audience_type: "ALL",
+		audience_value: "",
+		batch_key: "",
+		batch_order: 0,
+		is_required: true,
+		is_active: true,
+		snooze_minutes: 20,
+		expires_at: "",
+	});
+
+	const [responsesModalQuestion, setResponsesModalQuestion] =
+		useState<FollowupQuestionItem | null>(null);
+	const [responsesLoading, setResponsesLoading] = useState(false);
+	const [responsesStatus, setResponsesStatus] = useState<
+		"ALL" | "ANSWERED" | "SNOOZED" | "PENDING"
+	>("ALL");
+	const [responsesSearch, setResponsesSearch] = useState("");
+	const [responsesPage, setResponsesPage] = useState(1);
+	const [responsesData, setResponsesData] =
+		useState<FollowupResponsesPayload | null>(null);
+
 	const [historyOpen, setHistoryOpen] = useState(false);
 	const [historyLoading, setHistoryLoading] = useState(false);
 	const [historyError, setHistoryError] = useState<string | null>(null);
@@ -437,6 +565,13 @@ export default function MyTeam() {
 	);
 	const [leavesData, setLeavesData] = useState<MemberLeavesResponse | null>(
 		null,
+	);
+
+	const canManageFollowups = Boolean(
+		data?.isCoordinator ||
+		data?.isAdmin ||
+		user?.role === "coordinator" ||
+		user?.role === "admin",
 	);
 
 	useEffect(() => {
@@ -520,6 +655,265 @@ export default function MyTeam() {
 		};
 	}, [selectedTeamId]);
 
+	const fetchTeamFollowups = useCallback(async (teamId: number) => {
+		try {
+			setFollowupLoading(true);
+			const json = await apiFetch<{ questions?: FollowupQuestionItem[] }>(
+				`${API_BASE}/followup-questions/coordinator?teamId=${teamId}`,
+			);
+			setFollowupQuestions(
+				Array.isArray(json?.questions) ? json.questions : [],
+			);
+		} catch (e: any) {
+			toast.error(e?.message || "Nie udało się pobrać pytań dodatkowych");
+			setFollowupQuestions([]);
+		} finally {
+			setFollowupLoading(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!selectedTeamId || !canManageFollowups) {
+			setFollowupQuestions([]);
+			return;
+		}
+		if (activeTab === "followups") {
+			fetchTeamFollowups(selectedTeamId);
+		}
+	}, [selectedTeamId, canManageFollowups, activeTab, fetchTeamFollowups]);
+
+	const fetchFollowupResponsesPage = useCallback(
+		async (
+			teamId: number,
+			questionId: number,
+			statusFilter: "ALL" | "ANSWERED" | "SNOOZED" | "PENDING",
+			search: string,
+			pageNum: number,
+		) => {
+			try {
+				setResponsesLoading(true);
+				const params = new URLSearchParams({
+					teamId: String(teamId),
+					page: String(pageNum),
+					limit: "20",
+					status: statusFilter,
+				});
+				if (search.trim()) params.set("search", search.trim());
+				const json = await apiFetch<FollowupResponsesPayload>(
+					`${API_BASE}/followup-questions/coordinator/${questionId}/responses?${params.toString()}`,
+				);
+				setResponsesData(json);
+			} catch (e: any) {
+				toast.error(e?.message || "Nie udało się pobrać odpowiedzi");
+			} finally {
+				setResponsesLoading(false);
+			}
+		},
+		[],
+	);
+
+	useEffect(() => {
+		if (!responsesModalQuestion || !selectedTeamId || !canManageFollowups)
+			return;
+		const timer = setTimeout(() => {
+			fetchFollowupResponsesPage(
+				selectedTeamId,
+				responsesModalQuestion.id,
+				responsesStatus,
+				responsesSearch,
+				responsesPage,
+			);
+		}, 200);
+		return () => clearTimeout(timer);
+	}, [
+		responsesModalQuestion,
+		selectedTeamId,
+		canManageFollowups,
+		responsesStatus,
+		responsesSearch,
+		responsesPage,
+		fetchFollowupResponsesPage,
+	]);
+
+	const openFollowupResponsesModal = (q: FollowupQuestionItem) => {
+		if (!canManageFollowups || !selectedTeamId) return;
+		setResponsesModalQuestion(q);
+		setResponsesStatus("ALL");
+		setResponsesSearch("");
+		setResponsesPage(1);
+		setResponsesData(null);
+	};
+
+	const openCreateFollowupModal = () => {
+		if (!canManageFollowups) return;
+		setEditingFollowup(null);
+		setFollowupForm({
+			title: "",
+			body: "",
+			answer_type: "TEXT",
+			optionsText: "",
+			audience_type: "ALL",
+			audience_value: "",
+			batch_key: "",
+			batch_order: 0,
+			is_required: true,
+			is_active: true,
+			snooze_minutes: 20,
+			expires_at: "",
+		});
+		setFollowupEditorOpen(true);
+	};
+
+	const openEditFollowupModal = (q: FollowupQuestionItem) => {
+		if (!canManageFollowups) return;
+		setEditingFollowup(q);
+		setFollowupForm({
+			title: q.title,
+			body: q.body,
+			answer_type: q.answer_type,
+			optionsText: Array.isArray(q.options) ? q.options.join("\n") : "",
+			audience_type: q.audience_type === "USER" ? "USER" : "ALL",
+			audience_value:
+				q.audience_type === "USER" ? String(q.audience_value || "") : "",
+			batch_key: q.batch_key || "",
+			batch_order: q.batch_order || 0,
+			is_required: q.is_required,
+			is_active: q.is_active,
+			snooze_minutes: q.snooze_minutes || 20,
+			expires_at: q.expires_at ? q.expires_at.slice(0, 16) : "",
+		});
+		setFollowupEditorOpen(true);
+	};
+
+	const handleSaveFollowupQuestion = async (e: React.FormEvent) => {
+		e.preventDefault();
+		if (!canManageFollowups || !selectedTeamId) return;
+		if (!followupForm.title.trim() || !followupForm.body.trim()) {
+			toast.error("Podaj tytuł i treść pytania");
+			return;
+		}
+		if (
+			followupForm.audience_type === "USER" &&
+			!followupForm.audience_value.trim()
+		) {
+			toast.error("Wybierz członka zespołu");
+			return;
+		}
+
+		const options =
+			followupForm.answer_type === "SINGLE_CHOICE" ||
+			followupForm.answer_type === "MULTI_CHOICE"
+				? followupForm.optionsText
+						.split(/\r?\n|,/)
+						.map((s) => s.trim())
+						.filter(Boolean)
+				: [];
+
+		if (
+			(followupForm.answer_type === "SINGLE_CHOICE" ||
+				followupForm.answer_type === "MULTI_CHOICE") &&
+			options.length < 2
+		) {
+			toast.error("Dla pytania wyboru podaj co najmniej 2 opcje");
+			return;
+		}
+
+		try {
+			setSavingFollowup(true);
+			const url = editingFollowup
+				? `${API_BASE}/followup-questions/coordinator/${editingFollowup.id}`
+				: `${API_BASE}/followup-questions/coordinator`;
+			const method = editingFollowup ? "PATCH" : "POST";
+
+			await apiRequest(url, method, {
+				team_id: selectedTeamId,
+				teamId: selectedTeamId,
+				title: followupForm.title.trim(),
+				body: followupForm.body.trim(),
+				answer_type: followupForm.answer_type,
+				options,
+				audience_type: followupForm.audience_type,
+				audience_value:
+					followupForm.audience_type === "USER"
+						? followupForm.audience_value.trim()
+						: null,
+				batch_key: followupForm.batch_key.trim() || null,
+				batch_order: Number(followupForm.batch_order) || 0,
+				is_required: followupForm.is_required,
+				is_active: followupForm.is_active,
+				snooze_minutes: Number(followupForm.snooze_minutes) || 20,
+				expires_at: followupForm.expires_at
+					? new Date(followupForm.expires_at).toISOString()
+					: null,
+			});
+
+			toast.success(
+				editingFollowup ? "Pytanie zaktualizowane" : "Pytanie dodane",
+			);
+			setFollowupEditorOpen(false);
+			await fetchTeamFollowups(selectedTeamId);
+		} catch (err: any) {
+			toast.error(err?.message || "Nie udało się zapisać pytania");
+		} finally {
+			setSavingFollowup(false);
+		}
+	};
+
+	const handleToggleFollowupActive = async (q: FollowupQuestionItem) => {
+		if (!canManageFollowups || !selectedTeamId) return;
+		try {
+			await apiRequest(
+				`${API_BASE}/followup-questions/coordinator/${q.id}`,
+				"PATCH",
+				{ teamId: selectedTeamId, is_active: !q.is_active },
+			);
+			toast.success(!q.is_active ? "Pytanie włączone" : "Pytanie wyłączone");
+			await fetchTeamFollowups(selectedTeamId);
+		} catch (e: any) {
+			toast.error(e?.message || "Nie udało się zmienić statusu pytania");
+		}
+	};
+
+	const handleDeleteFollowup = async (q: FollowupQuestionItem) => {
+		if (!canManageFollowups || !selectedTeamId) return;
+		if (!confirm(`Usunąć pytanie "${q.title}" wraz z odpowiedziami?`)) return;
+		try {
+			await apiRequest(
+				`${API_BASE}/followup-questions/coordinator/${q.id}?teamId=${selectedTeamId}`,
+				"DELETE",
+			);
+			toast.success("Pytanie usunięte");
+			if (responsesModalQuestion?.id === q.id) setResponsesModalQuestion(null);
+			await fetchTeamFollowups(selectedTeamId);
+		} catch (e: any) {
+			toast.error(e?.message || "Nie udało się usunąć pytania");
+		}
+	};
+
+	const handleResetFollowupSnooze = async (
+		questionId: number,
+		userId: number,
+	) => {
+		if (!canManageFollowups || !selectedTeamId) return;
+		try {
+			await apiPost(
+				`${API_BASE}/followup-questions/coordinator/${questionId}/responses/${userId}/reset-snooze`,
+				{ teamId: selectedTeamId },
+			);
+			toast.success("Odłożenie zresetowane");
+			await fetchFollowupResponsesPage(
+				selectedTeamId,
+				questionId,
+				responsesStatus,
+				responsesSearch,
+				responsesPage,
+			);
+			await fetchTeamFollowups(selectedTeamId);
+		} catch (e: any) {
+			toast.error(e?.message || "Nie udało się zresetować odłożenia");
+		}
+	};
+
 	const sidebarTeams = useMemo<TeamOption[]>(() => {
 		if (!data) return [];
 		const canSeeAll = data.isAdmin || data.isBoard;
@@ -558,6 +952,8 @@ export default function MyTeam() {
 		setExpandedTeamIds((prev) =>
 			prev.includes(teamId) ? prev : [...prev, teamId],
 		);
+		setResponsesModalQuestion(null);
+		setFollowupEditorOpen(false);
 		setActiveTab(tab);
 		if (teamId !== selectedTeamId) {
 			loadTeam(teamId);
@@ -821,6 +1217,33 @@ export default function MyTeam() {
 		lowAttendanceIds.length > 0 &&
 		lowAttendanceIds.every((id) => remindingUserIds.includes(id));
 
+	const activeFollowupsCount = followupQuestions.filter(
+		(q) => q.is_active,
+	).length;
+	const totalFollowupsAnswered = followupQuestions.reduce(
+		(acc, q) => acc + (q.stats?.answeredCount || 0),
+		0,
+	);
+	const totalFollowupsSnoozed = followupQuestions.reduce(
+		(acc, q) => acc + (q.stats?.snoozedCount || 0),
+		0,
+	);
+
+	const followupAudienceLabel = (q: FollowupQuestionItem) => {
+		if (q.audience_type === "ALL") {
+			return `Wszyscy w zespole (${data.team?.name || `#${selectedTeamId}`})`;
+		}
+		if (q.audience_type === "USER") {
+			const member = data.members.find(
+				(item) => String(item.id) === String(q.audience_value),
+			);
+			return member
+				? `Osoba: ${fullName(member)}`
+				: `Osoba #${q.audience_value}`;
+		}
+		return `Zespół #${q.audience_value || selectedTeamId}`;
+	};
+
 	return (
 		<main className={styles.page}>
 			<div className={styles.topBar}>
@@ -836,8 +1259,17 @@ export default function MyTeam() {
 					<button
 						type="button"
 						className={styles.secondaryBtn}
-						onClick={() => loadTeam(selectedTeamId)}
-						disabled={loading}
+						onClick={() => {
+							loadTeam(selectedTeamId);
+							if (
+								canManageFollowups &&
+								selectedTeamId &&
+								activeTab === "followups"
+							) {
+								fetchTeamFollowups(selectedTeamId);
+							}
+						}}
+						disabled={loading || followupLoading}
 					>
 						<RefreshCw size={16} />
 						Odśwież
@@ -1534,6 +1966,161 @@ export default function MyTeam() {
 								</section>
 							</div>
 						)}
+
+						{activeTab === "followups" && (
+							<section className={styles.panel}>
+								<div className={styles.sectionHeaderRow}>
+									<div>
+										<h2 className={styles.sectionTitle}>
+											Pytania dodatkowe
+											<span className={styles.sectionCount}>
+												{followupQuestions.length}
+											</span>
+										</h2>
+										<p className={styles.meta}>
+											Aktywnych: <strong>{activeFollowupsCount}</strong> ·
+											Odpowiedzi: <strong>{totalFollowupsAnswered}</strong> ·
+											Odłożonych: <strong>{totalFollowupsSnoozed}</strong>
+										</p>
+									</div>
+
+									<div className={styles.rowActions}>
+										<button
+											type="button"
+											className={styles.secondaryBtn}
+											onClick={() =>
+												selectedTeamId && fetchTeamFollowups(selectedTeamId)
+											}
+											disabled={followupLoading || !selectedTeamId}
+										>
+											<RefreshCw size={15} />
+											Odśwież
+										</button>
+										{canManageFollowups && (
+											<button
+												type="button"
+												className={styles.primaryBtn}
+												onClick={openCreateFollowupModal}
+												disabled={!selectedTeamId}
+											>
+												<Plus size={15} />
+												Nowe pytanie
+											</button>
+										)}
+									</div>
+								</div>
+
+								{followupLoading ? (
+									<div className={styles.stateBox}>
+										Ładowanie pytań dodatkowych...
+									</div>
+								) : followupQuestions.length === 0 ? (
+									<div className={styles.stateBox}>
+										Brak pytań dodatkowych dla tego zespołu.
+									</div>
+								) : (
+									<div className={styles.cardsGrid}>
+										{followupQuestions.map((q) => {
+											const stats = q.stats;
+											const answered = stats?.answeredCount ?? 0;
+											const total = stats?.audienceTotal ?? 0;
+											return (
+												<div key={q.id} className={styles.infoCard}>
+													<div className={styles.infoCardTop}>
+														<div>
+															<div className={styles.memberName}>
+																<span className={styles.infoCardTitle}>
+																	{q.title}
+																</span>
+																<span
+																	className={
+																		q.is_active
+																			? styles.leaderBadge
+																			: styles.tagDanger
+																	}
+																>
+																	{q.is_active ? "Aktywne" : "Wyłączone"}
+																</span>
+																<span className={styles.tagNeutral}>
+																	{q.answer_type}
+																</span>
+																{q.batch_key && (
+																	<span className={styles.tagNeutral}>
+																		Seria: {q.batch_key} #{q.batch_order ?? 0}
+																	</span>
+																)}
+															</div>
+															<div className={styles.infoCardMeta}>
+																{followupAudienceLabel(q)}
+															</div>
+														</div>
+
+														{canManageFollowups && (
+															<div className={styles.rowActions}>
+																<button
+																	type="button"
+																	className={styles.secondaryBtn}
+																	onClick={() => openEditFollowupModal(q)}
+																	aria-label={`Edytuj ${q.title}`}
+																>
+																	<Edit size={14} />
+																</button>
+																<button
+																	type="button"
+																	className={styles.secondaryBtn}
+																	onClick={() => handleToggleFollowupActive(q)}
+																	aria-label={
+																		q.is_active
+																			? `Wyłącz ${q.title}`
+																			: `Włącz ${q.title}`
+																	}
+																>
+																	<Power size={14} />
+																</button>
+																<button
+																	type="button"
+																	className={styles.secondaryBtn}
+																	onClick={() => handleDeleteFollowup(q)}
+																	aria-label={`Usuń ${q.title}`}
+																>
+																	<Trash2 size={14} />
+																</button>
+															</div>
+														)}
+													</div>
+
+													<p className={styles.infoCardNote}>{q.body}</p>
+
+													<div className={styles.sectionHeaderRow}>
+														<span className={styles.mutedCell}>
+															Odpowiedzi:{" "}
+															<strong>
+																{total > 0
+																	? `${answered} / ${total}`
+																	: answered}
+															</strong>
+															{stats
+																? ` · Odłożone: ${stats.snoozedCount}`
+																: ""}
+														</span>
+														{canManageFollowups && (
+															<button
+																type="button"
+																className={styles.secondaryBtn}
+																onClick={() => openFollowupResponsesModal(q)}
+															>
+																<Eye size={14} />
+																Odpowiedzi i statusy
+															</button>
+														)}
+													</div>
+												</div>
+											);
+										})}
+									</div>
+								)}
+							</section>
+						)}
 					</div>
 				</main>
 
@@ -1656,6 +2243,416 @@ export default function MyTeam() {
 					</div>
 				</aside>
 			</div>
+
+			{followupEditorOpen && canManageFollowups && (
+				<div
+					className={styles.modalOverlay}
+					role="dialog"
+					aria-modal="true"
+					onClick={() => setFollowupEditorOpen(false)}
+				>
+					<form
+						className={styles.modal}
+						onSubmit={handleSaveFollowupQuestion}
+						onClick={(e) => e.stopPropagation()}
+					>
+						<div className={styles.modalHeader}>
+							<div>
+								<h3 className={styles.modalTitle}>
+									{editingFollowup
+										? "Edytuj pytanie dodatkowe"
+										: "Nowe pytanie dodatkowe"}
+								</h3>
+								<div className={styles.modalSubtitle}>
+									Zespół: {data.team?.name || `#${selectedTeamId}`}
+								</div>
+							</div>
+							<button
+								type="button"
+								className={styles.modalClose}
+								onClick={() => setFollowupEditorOpen(false)}
+								aria-label="Zamknij"
+							>
+								<X size={18} />
+							</button>
+						</div>
+
+						<div className={styles.modalBody}>
+							<div className={styles.modalBlock}>
+								<label>Tytuł *</label>
+								<input
+									className={styles.searchInput}
+									required
+									value={followupForm.title}
+									onChange={(e) =>
+										setFollowupForm({ ...followupForm, title: e.target.value })
+									}
+								/>
+							</div>
+
+							<div className={styles.modalBlock}>
+								<label>Treść pytania *</label>
+								<textarea
+									rows={3}
+									required
+									value={followupForm.body}
+									onChange={(e) =>
+										setFollowupForm({ ...followupForm, body: e.target.value })
+									}
+								/>
+							</div>
+
+							<div className={styles.modalStats}>
+								<div className={styles.modalStat}>
+									<label>Typ odpowiedzi</label>
+									<select
+										value={followupForm.answer_type}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												answer_type: e.target.value as FollowupAnswerType,
+											})
+										}
+									>
+										<option value="TEXT">Tekst</option>
+										<option value="NUMBER">Liczba</option>
+										<option value="SINGLE_CHOICE">Jednokrotny wybór</option>
+										<option value="MULTI_CHOICE">Wielokrotny wybór</option>
+									</select>
+								</div>
+
+								<div className={styles.modalStat}>
+									<label>Odłożenie (min)</label>
+									<input
+										type="number"
+										min={1}
+										value={followupForm.snooze_minutes}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												snooze_minutes: Number(e.target.value) || 20,
+											})
+										}
+									/>
+								</div>
+							</div>
+
+							{(followupForm.answer_type === "SINGLE_CHOICE" ||
+								followupForm.answer_type === "MULTI_CHOICE") && (
+								<div className={styles.modalBlock}>
+									<label>Opcje (każda w nowej linii lub po przecinku)</label>
+									<textarea
+										rows={3}
+										value={followupForm.optionsText}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												optionsText: e.target.value,
+											})
+										}
+									/>
+								</div>
+							)}
+
+							<div className={styles.modalStats}>
+								<div className={styles.modalStat}>
+									<label>Odbiorcy w zespole</label>
+									<select
+										value={followupForm.audience_type}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												audience_type: e.target.value as "ALL" | "USER",
+												audience_value: "",
+											})
+										}
+									>
+										<option value="ALL">Wszyscy w zespole</option>
+										<option value="USER">Konkretna osoba z zespołu</option>
+									</select>
+								</div>
+
+								{followupForm.audience_type === "USER" && (
+									<div className={styles.modalStat}>
+										<label>Członek zespołu *</label>
+										<select
+											value={followupForm.audience_value}
+											onChange={(e) =>
+												setFollowupForm({
+													...followupForm,
+													audience_value: e.target.value,
+												})
+											}
+										>
+											<option value="">— wybierz osobę —</option>
+											{data.members.map((m) => (
+												<option key={m.id} value={String(m.id)}>
+													{fullName(m)} ({m.email})
+												</option>
+											))}
+										</select>
+									</div>
+								)}
+							</div>
+
+							<div className={styles.modalStats}>
+								<div className={styles.modalStat}>
+									<label>Klucz serii</label>
+									<input
+										value={followupForm.batch_key}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												batch_key: e.target.value,
+											})
+										}
+									/>
+								</div>
+								<div className={styles.modalStat}>
+									<label>Kolejność</label>
+									<input
+										type="number"
+										value={followupForm.batch_order}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												batch_order: Number(e.target.value) || 0,
+											})
+										}
+									/>
+								</div>
+							</div>
+
+							<div className={styles.modalBlock}>
+								<label>Wygasa</label>
+								<input
+									type="datetime-local"
+									value={followupForm.expires_at}
+									onChange={(e) =>
+										setFollowupForm({
+											...followupForm,
+											expires_at: e.target.value,
+										})
+									}
+								/>
+							</div>
+
+							<div className={styles.rowActions}>
+								<label>
+									<input
+										type="checkbox"
+										checked={followupForm.is_required}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												is_required: e.target.checked,
+											})
+										}
+									/>{" "}
+									Wymagane
+								</label>
+								<label>
+									<input
+										type="checkbox"
+										checked={followupForm.is_active}
+										onChange={(e) =>
+											setFollowupForm({
+												...followupForm,
+												is_active: e.target.checked,
+											})
+										}
+									/>{" "}
+									Aktywne od razu
+								</label>
+							</div>
+						</div>
+
+						<div className={styles.rowActions}>
+							<button
+								type="button"
+								className={styles.secondaryBtn}
+								onClick={() => setFollowupEditorOpen(false)}
+							>
+								Anuluj
+							</button>
+							<button
+								type="submit"
+								className={styles.primaryBtn}
+								disabled={savingFollowup}
+							>
+								<Save size={15} />
+								{savingFollowup ? "Zapisywanie..." : "Zapisz"}
+							</button>
+						</div>
+					</form>
+				</div>
+			)}
+
+			{responsesModalQuestion && canManageFollowups && selectedTeamId && (
+				<div
+					className={styles.modalOverlay}
+					role="dialog"
+					aria-modal="true"
+					onClick={() => setResponsesModalQuestion(null)}
+				>
+					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+						<div className={styles.modalHeader}>
+							<div>
+								<h3 className={styles.modalTitle}>
+									{responsesModalQuestion.title}
+								</h3>
+								<div className={styles.modalSubtitle}>
+									Podgląd statusów · {data.team?.name || `#${selectedTeamId}`}
+								</div>
+							</div>
+							<button
+								type="button"
+								className={styles.modalClose}
+								onClick={() => setResponsesModalQuestion(null)}
+								aria-label="Zamknij"
+							>
+								<X size={18} />
+							</button>
+						</div>
+
+						<div className={styles.modalBody}>
+							{responsesData?.summary && (
+								<div className={styles.modalStats}>
+									<div className={styles.modalStat}>
+										<span className={styles.modalStatLabel}>Grupa</span>
+										<span className={styles.modalStatValue}>
+											{responsesData.summary.audienceTotal}
+										</span>
+									</div>
+									<div className={styles.modalStat}>
+										<span className={styles.modalStatLabel}>Odpowiedzieli</span>
+										<span className={styles.modalStatValue}>
+											{responsesData.summary.answeredCount}
+										</span>
+									</div>
+									<div className={styles.modalStat}>
+										<span className={styles.modalStatLabel}>Odłożyli</span>
+										<span className={styles.modalStatValue}>
+											{responsesData.summary.snoozedCount}
+										</span>
+									</div>
+									<div className={styles.modalStat}>
+										<span className={styles.modalStatLabel}>Czekają</span>
+										<span className={styles.modalStatValue}>
+											{responsesData.summary.pendingCount}
+										</span>
+									</div>
+								</div>
+							)}
+
+							<div className={styles.sectionHeaderRow}>
+								<input
+									className={styles.searchInput}
+									placeholder="Szukaj osoby lub e-maila..."
+									value={responsesSearch}
+									onChange={(e) => {
+										setResponsesSearch(e.target.value);
+										setResponsesPage(1);
+									}}
+								/>
+								<select
+									value={responsesStatus}
+									onChange={(e) => {
+										setResponsesStatus(
+											e.target.value as
+												| "ALL"
+												| "ANSWERED"
+												| "SNOOZED"
+												| "PENDING",
+										);
+										setResponsesPage(1);
+									}}
+								>
+									<option value="ALL">Wszystkie statusy</option>
+									<option value="ANSWERED">Odpowiedzieli</option>
+									<option value="SNOOZED">Odłożyli</option>
+									<option value="PENDING">Czekają</option>
+								</select>
+							</div>
+
+							{responsesLoading ? (
+								<div className={styles.stateBox}>Ładowanie wpisów...</div>
+							) : !responsesData || responsesData.items.length === 0 ? (
+								<div className={styles.stateBox}>
+									Brak wpisów dla wybranego filtra.
+								</div>
+							) : (
+								<>
+									<div className={styles.modalBlock}>
+										{responsesData.items.map((item) => (
+											<div key={item.id} className={styles.taskCard}>
+												<div className={styles.taskTop}>
+													<div>
+														<strong>{item.fullName}</strong>
+														<div className={styles.taskMeta}>{item.email}</div>
+													</div>
+													<div className={styles.rowActions}>
+														<span className={styles.tagNeutral}>
+															{item.status === "ANSWERED"
+																? "Odpowiedział"
+																: item.status === "SNOOZED"
+																	? `Odłożył (${item.skipCount}x)`
+																	: "Czeka"}
+														</span>
+														{item.status === "SNOOZED" && (
+															<button
+																type="button"
+																className={styles.secondaryBtn}
+																onClick={() =>
+																	handleResetFollowupSnooze(
+																		responsesModalQuestion.id,
+																		item.userId,
+																	)
+																}
+															>
+																<RotateCcw size={13} />
+																Cofnij snooze
+															</button>
+														)}
+													</div>
+												</div>
+												{item.answerText && (
+													<p className={styles.taskDesc}>{item.answerText}</p>
+												)}
+											</div>
+										))}
+									</div>
+
+									<div className={styles.sectionHeaderRow}>
+										<span>
+											Strona {responsesData.page} z {responsesData.totalPages} (
+											{responsesData.total} wyników)
+										</span>
+										<div className={styles.rowActions}>
+											<button
+												type="button"
+												className={styles.secondaryBtn}
+												disabled={responsesPage <= 1}
+												onClick={() => setResponsesPage((p) => p - 1)}
+											>
+												Poprzednia
+											</button>
+											<button
+												type="button"
+												className={styles.secondaryBtn}
+												disabled={responsesPage >= responsesData.totalPages}
+												onClick={() => setResponsesPage((p) => p + 1)}
+											>
+												Następna
+											</button>
+										</div>
+									</div>
+								</>
+							)}
+						</div>
+					</div>
+				</div>
+			)}
 
 			{historyOpen && (
 				<div

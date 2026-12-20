@@ -18,8 +18,6 @@ import {
 	Wallet,
 	CreditCard,
 	Gift,
-	Award,
-	Star,
 	Clock,
 	Send,
 } from "lucide-react";
@@ -150,6 +148,15 @@ type FollowUpQuestion = {
 	};
 };
 
+type MonthlyAttendanceAlertResponse = {
+	hasAlert: boolean;
+	threshold: number;
+	window: number;
+	absencesCount: number;
+	meetingsChecked: number;
+	missedDates: string[];
+};
+
 const PILLAR_MAP: Record<string, string> = {
 	Konferencyjny: "Filar Konferencyjny",
 	Projektowy: "Filar Projektowy",
@@ -244,8 +251,8 @@ export default function Dashboard() {
 	const { user, loading: userLoading } = useUser();
 
 	const displayName = user?.firstName || "Użytkowniku";
-	const [recentBadges, setRecentBadges] = useState<RecentBadge[]>([]);
-	const [loadingBadges, setLoadingBadges] = useState(true);
+	const [_recentBadges, setRecentBadges] = useState<RecentBadge[]>([]);
+	const [_loadingBadges, setLoadingBadges] = useState(true);
 	const [checkingOnboarding, setCheckingOnboarding] = useState(true);
 	const [fatalError, setFatalError] = useState<string | null>(null);
 	const [sectionErrors, setSectionErrors] = useState<string[]>([]);
@@ -254,14 +261,18 @@ export default function Dashboard() {
 	const [notifications, setNotifications] = useState<Notification[]>([]);
 	const [contributionStats, setContributionStats] =
 		useState<ContributionStats | null>(null);
+	const [attendanceAlert, setAttendanceAlert] =
+		useState<MonthlyAttendanceAlertResponse | null>(null);
 
 	const [loadingStats, setLoadingStats] = useState(true);
 	const [loadingNotifs, setLoadingNotifs] = useState(true);
 	const [loadingContributions, setLoadingContributions] = useState(true);
+	const [loadingAttendanceAlert, setLoadingAttendanceAlert] = useState(true);
+	const [dismissedAttendanceAlert, setDismissedAttendanceAlert] =
+		useState(false);
 	const [birthdays, setBirthdays] = useState<Birthday[]>([]);
 	const [loadingBirthdays, setLoadingBirthdays] = useState(true);
 
-	// Pytania uzupełniające (seria + nakładka)
 	const [pendingQuestions, setPendingQuestions] = useState<FollowUpQuestion[]>(
 		[],
 	);
@@ -310,7 +321,6 @@ export default function Dashboard() {
 					}
 				}
 
-				// Sprawdź pytania uzupełniające po zalogowaniu
 				const qRes = await fetch("/api/followup-questions/pending", {
 					signal: controller.signal,
 					headers: {
@@ -321,8 +331,6 @@ export default function Dashboard() {
 
 				if (qRes.ok) {
 					const qData = await qRes.json();
-					console.log("[FOLLOWUP qData]", qData);
-
 					const list: FollowUpQuestion[] = Array.isArray(qData?.questions)
 						? qData.questions
 						: [];
@@ -430,6 +438,28 @@ export default function Dashboard() {
 			}
 		};
 
+		const fetchAttendanceAlert = async () => {
+			try {
+				setLoadingAttendanceAlert(true);
+				const res = await fetch("/api/dashboard/monthly-attendance-alerts", {
+					signal: controller.signal,
+					headers,
+				});
+				if (res.status === 404) {
+					setAttendanceAlert(null);
+					return;
+				}
+				if (!res.ok) throw new Error("Nie udało się pobrać alertów frekwencji");
+				const data = await res.json();
+				setAttendanceAlert(data ?? null);
+			} catch (err) {
+				if (err instanceof Error && err.name === "AbortError") return;
+				appendError("Nie udało się pobrać alertów frekwencji");
+			} finally {
+				if (!controller.signal.aborted) setLoadingAttendanceAlert(false);
+			}
+		};
+
 		const fetchRecentBadges = async () => {
 			try {
 				setLoadingBadges(true);
@@ -452,6 +482,7 @@ export default function Dashboard() {
 			fetchContributions(),
 			fetchNotifs(),
 			fetchBirthdays(),
+			fetchAttendanceAlert(),
 			fetchRecentBadges(),
 		]).then((results) => {
 			if (controller.signal.aborted) return;
@@ -806,9 +837,12 @@ export default function Dashboard() {
 	}
 
 	const normalizedRole = user?.role?.toLowerCase();
+	const visibleQuickActions = QUICK_ACTIONS.filter(
+		(action) => !action.roles || action.roles.includes(normalizedRole || ""),
+	);
 
 	return (
-		<>
+		<div className={styles.dashboard}>
 			{activeBatchQuestions.length > 0 && (
 				<div
 					style={{
@@ -1111,6 +1145,64 @@ export default function Dashboard() {
 				</div>
 			</div>
 
+			{!loadingAttendanceAlert &&
+				!dismissedAttendanceAlert &&
+				attendanceAlert?.hasAlert && (
+					<div
+						role="alert"
+						style={{
+							border: "1px solid #F59E0B",
+							background: "#FFFBEB",
+							borderRadius: 12,
+							padding: "14px 18px",
+							marginBottom: 16,
+							display: "flex",
+							justifyContent: "space-between",
+							alignItems: "center",
+							gap: 12,
+						}}
+					>
+						<div style={{ color: "#92400E" }}>
+							<div
+								style={{
+									display: "flex",
+									alignItems: "center",
+									gap: 8,
+									fontWeight: 700,
+								}}
+							>
+								<AlertCircle size={18} />
+								<span>
+									UWAGA! Masz {attendanceAlert.absencesCount} nieobecności na
+									spotkaniach miesięcznych (z {attendanceAlert.meetingsChecked}{" "}
+									ostatnich). Pilnuj się!
+								</span>
+							</div>
+							{attendanceAlert.missedDates.length > 0 && (
+								<div style={{ fontSize: 13, marginTop: 4, color: "#78350F" }}>
+									Brak obecności: {attendanceAlert.missedDates.join(", ")}
+								</div>
+							)}
+						</div>
+						<button
+							type="button"
+							onClick={() => setDismissedAttendanceAlert(true)}
+							style={{
+								border: "1px solid #D97706",
+								background: "#fff",
+								color: "#92400E",
+								borderRadius: 8,
+								padding: "6px 10px",
+								cursor: "pointer",
+								fontSize: 13,
+								flexShrink: 0,
+							}}
+						>
+							Ukryj
+						</button>
+					</div>
+				)}
+
 			{sectionErrors.length > 0 && (
 				<div className={styles.warningBanner} role="status">
 					<AlertCircle size={16} />
@@ -1219,65 +1311,19 @@ export default function Dashboard() {
 					</div>
 				</div>
 
-				{!loadingBadges && recentBadges.length > 0 && (
-					<div className={styles.badges}>
-						<h2 className={styles.sectionTitle}>
-							<Award size={20} />
-							Osoby wyróżnione
-						</h2>
-						<div className={styles.badges__list}>
-							{recentBadges.map((badge) => (
-								<div
-									key={badge.id}
-									className={styles.badge}
-									onClick={() =>
-										safeNavigate(`/members/${badge.user.id}`, navigate)
-									}
-									style={{ cursor: "pointer" }}
-								>
-									<div className={styles.badge__avatar}>
-										{badge.user.avatar ? (
-											<img src={badge.user.avatar} alt={badge.user.firstName} />
-										) : (
-											`${(badge.user.firstName || "")[0] || ""}${(badge.user.lastName || "")[0] || ""}`
-										)}
-									</div>
-									<div className={styles.badge__content}>
-										<div className={styles.badge__name}>
-											{badge.user.firstName} {badge.user.lastName}
-										</div>
-										<div className={styles.badge__title}>
-											<Star size={12} />
-											{badge.title}
-										</div>
-										<div className={styles.badge__meta}>
-											{getMonthName(badge.month)} {badge.year}
-										</div>
-									</div>
-								</div>
-							))}
-						</div>
-					</div>
-				)}
-
 				<div className={styles.quickActions}>
 					<h2 className={styles.sectionTitle}>Szybkie akcje</h2>
 					<div className={styles.quickActions__grid}>
-						{QUICK_ACTIONS.filter((action) => {
-							if (!normalizedRole || !action.roles) return true;
-							return action.roles.includes(normalizedRole);
-						}).map((action) => (
+						{visibleQuickActions.map((action) => (
 							<button
 								key={action.id}
+								type="button"
 								className={styles.quickAction}
 								onClick={() => handleQuickAction(action)}
 							>
 								<span
 									className={styles.quickAction__icon}
-									style={{
-										background: `${action.color}15`,
-										color: action.color,
-									}}
+									style={{ color: action.color }}
 								>
 									{action.icon}
 								</span>
@@ -1289,6 +1335,6 @@ export default function Dashboard() {
 					</div>
 				</div>
 			</div>
-		</>
+		</div>
 	);
 }

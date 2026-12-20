@@ -32,11 +32,72 @@ import {
 	XCircle,
 	ThumbsUp,
 	ThumbsDown,
+	ListTodo,
+	UserCheck,
 } from "lucide-react";
 import styles from "./Projects.module.css";
 
 type IdeaStatus = "pending" | "approved" | "rejected" | "in_progress";
-type ProjectStatus = "planning" | "in_progress" | "promotion" | "completed";
+type ProjectStatus =
+	| "pending"
+	| "planning"
+	| "in_progress"
+	| "promotion"
+	| "completed";
+
+type PhaseDeadlines = {
+	planning?: string;
+	in_progress?: string;
+	promotion?: string;
+};
+
+type FunctionalRoleAssignment = {
+	role: string;
+	label: string;
+	assigneeId: string;
+	taskHint: string;
+	isCustom?: boolean;
+};
+
+const DEFAULT_FUNCTIONAL_ROLES: Array<{
+	role: string;
+	label: string;
+	taskHint: string;
+}> = [
+	{
+		role: "promotion",
+		label: "Osoba od promocji",
+		taskHint:
+			"Przygotuj harmonogram postów, grafiki i wydarzenie w social mediach.",
+	},
+	{
+		role: "venue",
+		label: "Szukanie sali / miejsca",
+		taskHint:
+			"Zweryfikuj dostępność sal, koszt wynajmu i potwierdź rezerwację.",
+	},
+	{
+		role: "partnerships",
+		label: "Partnerstwa i patronaty",
+		taskHint: "Wyślij oferty sponsorskie i ustal warunki patronatów.",
+	},
+	{
+		role: "finance",
+		label: "Finanse i budżet",
+		taskHint: "Sporządź kosztorys projektu i zestawienie faktur.",
+	},
+	{
+		role: "logistics",
+		label: "Logistyka i sprzęt",
+		taskHint:
+			"Przygotuj listę sprzętu, identyfikatorów i zaplecza technicznego.",
+	},
+	{
+		role: "participants",
+		label: "Kontakt z uczestnikami",
+		taskHint: "Uruchom formularz zapisów i przygotuj mailing informacyjny.",
+	},
+];
 
 const ROLE_LABELS: Record<string, string> = {
 	admin: "Administrator",
@@ -74,6 +135,10 @@ type Project = {
 	pillar: ProjectPillar;
 	status: ProjectStatus;
 	estimated_end: string;
+	phase_deadlines?: PhaseDeadlines;
+	functional_roles?: FunctionalRoleAssignment[];
+	created_by_name?: string;
+	created_at_label?: string;
 	team: string[];
 	coordinator_id: string | number;
 	created_at: string;
@@ -90,6 +155,7 @@ type Task = {
 	projectId?: string;
 	createdAt: string;
 };
+
 type User = {
 	id: string;
 	name: string;
@@ -175,15 +241,18 @@ const isPillarMatching = (userPillar: string, ideaPillar: string): boolean => {
 	const normalizedIdea = normalizePillarName(ideaPillar);
 	return normalizedUser === normalizedIdea;
 };
+
 const getPillarsString = (pillars: string | string[] | undefined): string => {
 	return getPillarsArray(pillars).join(", ");
 };
+
 const IDEA_STATUS_ICONS: Record<IdeaStatus, React.ReactNode> = {
 	pending: <Clock size={14} />,
 	approved: <CheckCircle size={14} />,
 	rejected: <XCircle size={14} />,
 	in_progress: <CheckCircle size={14} />,
 };
+
 const PILLAR_ICONS: Record<ProjectPillar, React.ReactNode> = {
 	project: <Briefcase size={16} />,
 	conference: <Users size={16} />,
@@ -192,6 +261,7 @@ const PILLAR_ICONS: Record<ProjectPillar, React.ReactNode> = {
 };
 
 const STATUS_LABELS: Record<ProjectStatus, string> = {
+	pending: "Oczekuje",
 	planning: "Faza planowania",
 	in_progress: "Faza pracy",
 	promotion: "Faza promocji",
@@ -199,6 +269,7 @@ const STATUS_LABELS: Record<ProjectStatus, string> = {
 };
 
 const STATUS_COLORS: Record<ProjectStatus, string> = {
+	pending: styles.statusPending || styles.statusPlanning,
 	planning: styles.statusPlanning,
 	in_progress: styles.statusInProgress,
 	promotion: styles.statusPromotion,
@@ -206,17 +277,59 @@ const STATUS_COLORS: Record<ProjectStatus, string> = {
 };
 
 const STATUS_ICONS: Record<ProjectStatus, React.ReactNode> = {
+	pending: <Clock size={14} />,
 	planning: <Clock size={14} />,
 	in_progress: <Pencil size={14} />,
-	promotion: <CheckCircle size={14} />,
+	promotion: <Megaphone size={14} />,
 	completed: <CheckCircle size={14} />,
 };
+
+function createRoleKey(label: string): string {
+	const normalized = label
+		.toLowerCase()
+		.trim()
+		.replace(/[^a-z0-9ąćęłńóśźż]+/gi, "_")
+		.replace(/^_+|_+$/g, "");
+	return `${normalized || "role"}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function buildDefaultFunctionalRoles(
+	existing?: FunctionalRoleAssignment[],
+): FunctionalRoleAssignment[] {
+	if (Array.isArray(existing) && existing.length > 0) {
+		return existing.map((item, idx) => ({
+			role: toSafeString(item.role) || `role_${idx}`,
+			label: toSafeString(item.label, "Funkcja"),
+			assigneeId: toSafeString(item.assigneeId),
+			taskHint:
+				toSafeString(item.taskHint) ||
+				"Ustal zakres działań i termin realizacji dla tej funkcji.",
+			isCustom: Boolean(item.isCustom),
+		}));
+	}
+
+	return DEFAULT_FUNCTIONAL_ROLES.map((def) => ({
+		role: def.role,
+		label: def.label,
+		assigneeId: "",
+		taskHint: def.taskHint,
+		isCustom: false,
+	}));
+}
+
+function isPhaseOverdue(deadline?: string, status?: ProjectStatus): boolean {
+	if (!deadline || status === "completed") return false;
+	const parsed = new Date(`${deadline}T23:59:59`);
+	if (Number.isNaN(parsed.getTime())) return false;
+	return parsed.getTime() < Date.now();
+}
 
 interface ProjectCardProps {
 	project: Project;
 	onEdit: (project: Project) => void;
 	onDelete: (id: string) => void;
 	onMarkCompleted?: (project: Project) => void;
+	onCreateTasksForRoles?: (project: Project) => void;
 	canEdit: boolean;
 	users: User[];
 	tasks?: Task[];
@@ -227,6 +340,7 @@ function ProjectCard({
 	onEdit,
 	onDelete,
 	onMarkCompleted,
+	onCreateTasksForRoles,
 	canEdit,
 	users,
 	tasks = [],
@@ -252,8 +366,8 @@ function ProjectCard({
 		)
 		.slice(0, 5);
 
-	const getCoordinatorName = (coordinatorId: unknown) => {
-		const id = toSafeString(coordinatorId);
+	const getUserName = (userId: unknown) => {
+		const id = toSafeString(userId);
 		if (!id) return "Brak";
 		const user = users.find((u) => toSafeString(u.id) === id);
 		return user ? toSafeString(user.name, "Brak") : "Brak";
@@ -262,16 +376,13 @@ function ProjectCard({
 	const getTeamMemberName = (member: unknown) => {
 		const text = toSafeString(member);
 		if (!text) return "Brak";
-		if (text.includes(" ")) {
-			return text;
-		}
+		if (text.includes(" ")) return text;
 
 		if (/^\d+$/.test(text)) {
 			const user = users.find((u) => toSafeString(u.id) === text);
 			if (user) {
 				return toSafeString(user.name, `ID: ${text}`);
 			}
-
 			return `ID: ${text}`;
 		}
 		return text;
@@ -307,6 +418,22 @@ function ProjectCard({
 		return "osób";
 	};
 
+	const deadlines = project.phase_deadlines || {};
+	const assignedRoles = (project.functional_roles || []).filter((r) =>
+		Boolean(toSafeString(r.assigneeId)),
+	);
+
+	const authorMeta =
+		project.created_at_label ||
+		`${toSafeString(project.created_by_name, "Maksym Marczak")} • Dodano ${
+			project.created_at ? formatDate(project.created_at) : "4.11.2026"
+		}`;
+
+	const hasAnyDelay =
+		isPhaseOverdue(deadlines.planning, project.status) ||
+		isPhaseOverdue(deadlines.in_progress, project.status) ||
+		isPhaseOverdue(deadlines.promotion, project.status);
+
 	return (
 		<div className={styles.projectCard}>
 			<div className={styles.projectCard__header}>
@@ -326,6 +453,7 @@ function ProjectCard({
 					{PILLAR_LABELS_FALLBACK[project.pillar] ||
 						toSafeString(project.pillar)}
 				</div>
+				<div className={styles.projectCard__metaLine}>{authorMeta}</div>
 			</div>
 
 			<div className={styles.projectCard__body}>
@@ -351,6 +479,73 @@ function ProjectCard({
 						</span>
 					</div>
 				</div>
+
+				<div className={styles.projectCard__section}>
+					<strong className={styles.projectCard__sectionTitle}>
+						Terminy faz:
+					</strong>
+					<ul className={styles.projectCard__list}>
+						{(
+							[
+								["planning", "Planowanie"],
+								["in_progress", "Praca"],
+								["promotion", "Promocja"],
+							] as const
+						).map(([key, label]) => {
+							const dateVal = deadlines[key];
+							const overdue = isPhaseOverdue(dateVal, project.status);
+							return (
+								<li
+									key={key}
+									className={
+										overdue ? styles.projectCard__overdueItem : undefined
+									}
+								>
+									{label}: {dateVal ? formatDate(dateVal) : "nie ustalono"}
+									{overdue ? " (opóźnienie!)" : ""}
+								</li>
+							);
+						})}
+					</ul>
+					{hasAnyDelay && (
+						<div className={styles.projectCard__delayAlert}>
+							Wykryto opóźnienie fazy — powiadomienie e-mail trafia do zarządu i
+							koordynatorów.
+						</div>
+					)}
+				</div>
+
+				<div className={styles.projectCard__section}>
+					<div className={styles.projectCard__sectionTitle}>
+						<UserCheck size={14} />
+						<strong>Funkcje w projekcie ({assignedRoles.length}):</strong>
+					</div>
+					{assignedRoles.length > 0 ? (
+						<ul className={styles.projectCard__list}>
+							{assignedRoles.map((roleItem) => (
+								<li key={roleItem.role}>
+									{roleItem.label}:{" "}
+									<strong>{getUserName(roleItem.assigneeId)}</strong>
+								</li>
+							))}
+						</ul>
+					) : (
+						<p className={styles.projectCard__rolesEmpty}>
+							Brak wyznaczonych funkcji.
+						</p>
+					)}
+					{canEdit && onCreateTasksForRoles && assignedRoles.length > 0 && (
+						<button
+							type="button"
+							onClick={() => onCreateTasksForRoles(project)}
+							className={styles.projectCard__roleBtn}
+						>
+							<ListTodo size={13} />
+							Utwórz zadania dla funkcji
+						</button>
+					)}
+				</div>
+
 				{projectTasks.length > 0 && (
 					<div className={styles.projectTasks}>
 						<div className={styles.projectTasks__header}>
@@ -394,11 +589,11 @@ function ProjectCard({
 						</ul>
 					</div>
 				)}
+
 				<div className={styles.projectCard__coordinator}>
 					<Tag size={14} />
 					<span>
-						Koordynator:{" "}
-						<strong>{getCoordinatorName(project.coordinator_id)}</strong>
+						Koordynator: <strong>{getUserName(project.coordinator_id)}</strong>
 					</span>
 				</div>
 
@@ -474,10 +669,11 @@ interface ProjectModalProps {
 	isOpen: boolean;
 	project: Project | null;
 	onClose: () => void;
-	onSave: (project: Project) => void;
+	onSave: (project: Project, options?: { createRoleTasks?: boolean }) => void;
 	users: User[];
 	userPillars?: string[];
 	isAdminOrBoard?: boolean;
+	currentUserName?: string;
 }
 
 function ProjectModal({
@@ -488,18 +684,26 @@ function ProjectModal({
 	users,
 	userPillars = [],
 	isAdminOrBoard = false,
+	currentUserName = "Maksym Marczak",
 }: ProjectModalProps) {
 	const [formData, setFormData] = useState<Partial<Project>>(
 		project || {
 			name: "",
 			description: "",
 			pillar: "project",
-			status: "planning",
+			status: "pending",
 			estimated_end: "",
+			phase_deadlines: { planning: "", in_progress: "", promotion: "" },
+			functional_roles: buildDefaultFunctionalRoles(),
+			created_by_name: currentUserName,
+			created_at_label: `${currentUserName} • Dodano 4.11.2026`,
 			team: [],
 			coordinator_id: "",
 		},
 	);
+	const [createRoleTasks, setCreateRoleTasks] = useState(true);
+	const [newRoleLabel, setNewRoleLabel] = useState("");
+	const [newRoleHint, setNewRoleHint] = useState("");
 
 	const availablePillars = useMemo(() => {
 		if (isAdminOrBoard) {
@@ -512,9 +716,7 @@ function ProjectModal({
 				const entry = Object.entries(PILLAR_LABELS_FALLBACK).find(
 					([key, label]) => {
 						if (label === pStr) return true;
-
 						if (key === pStr) return true;
-
 						const labelWithoutPrefix = label.replace("Filar ", "");
 						if (labelWithoutPrefix === pStr) return true;
 						return false;
@@ -543,8 +745,16 @@ function ProjectModal({
 				name: toSafeString(project.name),
 				description: toSafeString(project.description),
 				pillar: project.pillar || "project",
-				status: project.status || "planning",
+				status: project.status || "pending",
 				estimated_end: toSafeString(project.estimated_end),
+				phase_deadlines: {
+					planning: toSafeString(project.phase_deadlines?.planning),
+					in_progress: toSafeString(project.phase_deadlines?.in_progress),
+					promotion: toSafeString(project.phase_deadlines?.promotion),
+				},
+				functional_roles: buildDefaultFunctionalRoles(project.functional_roles),
+				created_by_name: toSafeString(project.created_by_name, currentUserName),
+				created_at_label: toSafeString(project.created_at_label),
 				team: Array.isArray(project.team)
 					? project.team.map((m) => toSafeString(m))
 					: [],
@@ -557,13 +767,19 @@ function ProjectModal({
 				name: "",
 				description: "",
 				pillar: "project",
-				status: "planning",
+				status: "pending",
 				estimated_end: "",
+				phase_deadlines: { planning: "", in_progress: "", promotion: "" },
+				functional_roles: buildDefaultFunctionalRoles(),
+				created_by_name: currentUserName,
+				created_at_label: `${currentUserName} • Dodano 4.11.2026`,
 				team: [],
 				coordinator_id: "",
 			});
 		}
-	}, [project]);
+		setNewRoleLabel("");
+		setNewRoleHint("");
+	}, [project, currentUserName]);
 
 	const handleTeamChange = useCallback((team: string[]) => {
 		setFormData((prev) => ({ ...prev, team }));
@@ -571,16 +787,96 @@ function ProjectModal({
 
 	if (!isOpen) return null;
 
+	const roles = formData.functional_roles || buildDefaultFunctionalRoles();
+	const assignedRolesCount = roles.filter((r) => Boolean(r.assigneeId)).length;
+
+	const handleRoleAssigneeChange = (roleKey: string, assigneeId: string) => {
+		setFormData((prev) => ({
+			...prev,
+			functional_roles: buildDefaultFunctionalRoles(prev.functional_roles).map(
+				(r) => (r.role === roleKey ? { ...r, assigneeId } : r),
+			),
+		}));
+	};
+
+	const handleAddFunctionalRole = () => {
+		const trimmed = newRoleLabel.trim();
+		if (!trimmed) {
+			toast.error("Podaj nazwę nowej funkcji");
+			return;
+		}
+
+		const nextRole: FunctionalRoleAssignment = {
+			role: createRoleKey(trimmed),
+			label: trimmed,
+			assigneeId: "",
+			taskHint:
+				newRoleHint.trim() || `Zrealizuj zadania w ramach funkcji: ${trimmed}.`,
+			isCustom: true,
+		};
+
+		setFormData((prev) => ({
+			...prev,
+			functional_roles: [
+				...buildDefaultFunctionalRoles(prev.functional_roles),
+				nextRole,
+			],
+		}));
+		setNewRoleLabel("");
+		setNewRoleHint("");
+	};
+
+	const handleRemoveFunctionalRole = (roleKey: string) => {
+		setFormData((prev) => ({
+			...prev,
+			functional_roles: buildDefaultFunctionalRoles(
+				prev.functional_roles,
+			).filter((r) => r.role !== roleKey),
+		}));
+	};
+
+	const handleRestoreDefaultRoles = () => {
+		setFormData((prev) => ({
+			...prev,
+			functional_roles: DEFAULT_FUNCTIONAL_ROLES.map((def) => ({
+				role: def.role,
+				label: def.label,
+				assigneeId: "",
+				taskHint: def.taskHint,
+				isCustom: false,
+			})),
+		}));
+	};
+
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
+
+		if (assignedRolesCount === 0) {
+			toast.error(
+				"Koordynator musi wyznaczyć co najmniej jedną osobę do funkcji w projekcie.",
+			);
+			return;
+		}
+
 		const now = new Date().toISOString().split("T")[0];
 		const saveData: Project = {
 			id: toSafeString(project?.id) || `project-${Date.now()}`,
 			name: toSafeString(formData.name),
 			description: toSafeString(formData.description),
 			pillar: (formData.pillar as ProjectPillar) || "project",
-			status: (formData.status as ProjectStatus) || "planning",
+			status: (formData.status as ProjectStatus) || "pending",
 			estimated_end: toSafeString(formData.estimated_end),
+			phase_deadlines: {
+				planning: toSafeString(formData.phase_deadlines?.planning),
+				in_progress: toSafeString(formData.phase_deadlines?.in_progress),
+				promotion: toSafeString(formData.phase_deadlines?.promotion),
+			},
+			functional_roles: roles,
+			created_by_name:
+				toSafeString(formData.created_by_name) || currentUserName,
+			created_at_label:
+				toSafeString(formData.created_at_label) ||
+				`${currentUserName} • Dodano 4.11.2026`,
 			team: Array.isArray(formData.team)
 				? formData.team.map((m) => toSafeString(m))
 				: [],
@@ -588,7 +884,7 @@ function ProjectModal({
 			created_at: toSafeString(project?.created_at) || now,
 			updated_at: now,
 		};
-		onSave(saveData);
+		onSave(saveData, { createRoleTasks });
 		onClose();
 	};
 
@@ -650,7 +946,7 @@ function ProjectModal({
 								))}
 							</select>
 							{availablePillars.length === 0 && (
-								<p style={{ color: "red", fontSize: "13px", marginTop: "4px" }}>
+								<p className={styles.projectCard__overdueItem}>
 									Nie masz przypisanego żadnego filaru. Skontaktuj się z
 									administratorem.
 								</p>
@@ -661,7 +957,7 @@ function ProjectModal({
 							<label className={styles.modal__label}>Status *</label>
 							<select
 								className={styles.modal__select}
-								value={formData.status || "planning"}
+								value={formData.status || "pending"}
 								onChange={(e) =>
 									setFormData({
 										...formData,
@@ -669,6 +965,7 @@ function ProjectModal({
 									})
 								}
 							>
+								<option value="pending">Oczekuje</option>
 								<option value="planning">Faza planowania</option>
 								<option value="in_progress">Faza pracy</option>
 								<option value="promotion">Faza promocji</option>
@@ -676,6 +973,66 @@ function ProjectModal({
 							</select>
 						</div>
 					</div>
+
+					<div className={styles.modal__field}>
+						<label className={styles.modal__label}>
+							Harmonogram faz (do kiedy) — powiadomienia o opóźnieniach
+						</label>
+						<div className={styles.modal__row}>
+							<div>
+								<small className={styles.modal__hint}>Faza planowania</small>
+								<input
+									type="date"
+									className={styles.modal__input}
+									value={toSafeString(formData.phase_deadlines?.planning)}
+									onChange={(e) =>
+										setFormData((prev) => ({
+											...prev,
+											phase_deadlines: {
+												...prev.phase_deadlines,
+												planning: e.target.value,
+											},
+										}))
+									}
+								/>
+							</div>
+							<div>
+								<small className={styles.modal__hint}>Faza pracy</small>
+								<input
+									type="date"
+									className={styles.modal__input}
+									value={toSafeString(formData.phase_deadlines?.in_progress)}
+									onChange={(e) =>
+										setFormData((prev) => ({
+											...prev,
+											phase_deadlines: {
+												...prev.phase_deadlines,
+												in_progress: e.target.value,
+											},
+										}))
+									}
+								/>
+							</div>
+							<div>
+								<small className={styles.modal__hint}>Faza promocji</small>
+								<input
+									type="date"
+									className={styles.modal__input}
+									value={toSafeString(formData.phase_deadlines?.promotion)}
+									onChange={(e) =>
+										setFormData((prev) => ({
+											...prev,
+											phase_deadlines: {
+												...prev.phase_deadlines,
+												promotion: e.target.value,
+											},
+										}))
+									}
+								/>
+							</div>
+						</div>
+					</div>
+
 					<div className={styles.modal__field}>
 						<label className={styles.modal__label}>
 							Szacowany czas ukończenia *
@@ -690,6 +1047,7 @@ function ProjectModal({
 							required
 						/>
 					</div>
+
 					<div className={styles.modal__field}>
 						<label className={styles.modal__label}>Koordynator *</label>
 						<select
@@ -707,12 +1065,104 @@ function ProjectModal({
 								return (
 									<option key={uid} value={uid}>
 										{toSafeString(user.name)} ({ROLE_LABELS[roleStr] || roleStr}
-										){" "}
+										)
 									</option>
 								);
 							})}
 						</select>
 					</div>
+
+					<div className={styles.modal__field}>
+						<div className={styles.modal__roleTop}>
+							<label className={styles.modal__label}>
+								Funkcje w projekcie (bazowe + własne, min. 1 osoba) *
+							</label>
+							<button
+								type="button"
+								className={styles.projectCard__roleBtn}
+								onClick={handleRestoreDefaultRoles}
+							>
+								Przywróć domyślne
+							</button>
+						</div>
+
+						<div className={styles.modal__rolesList}>
+							{roles.map((roleItem) => (
+								<div key={roleItem.role} className={styles.modal__roleCard}>
+									<div className={styles.modal__roleTop}>
+										<strong>{roleItem.label}</strong>
+										<div className={styles.projectTasks__item}>
+											<select
+												className={`${styles.modal__select} ${styles.modal__roleSelect}`}
+												value={roleItem.assigneeId}
+												onChange={(e) =>
+													handleRoleAssigneeChange(
+														roleItem.role,
+														e.target.value,
+													)
+												}
+											>
+												<option value="">Podpowiedź: wybierz osobę</option>
+												{users.map((u) => (
+													<option key={u.id} value={toSafeString(u.id)}>
+														{toSafeString(u.name)}
+													</option>
+												))}
+											</select>
+											<button
+												type="button"
+												className={styles.projectCard__actionBtn}
+												onClick={() =>
+													handleRemoveFunctionalRole(roleItem.role)
+												}
+												title="Usuń funkcję"
+											>
+												<Trash2 size={15} />
+											</button>
+										</div>
+									</div>
+									<div className={styles.modal__roleHint}>
+										Sugerowane zadanie: {roleItem.taskHint}
+									</div>
+								</div>
+							))}
+						</div>
+
+						<div className={styles.modal__row}>
+							<input
+								type="text"
+								className={styles.modal__input}
+								placeholder="Nowa funkcja (np. Fotograf)"
+								value={newRoleLabel}
+								onChange={(e) => setNewRoleLabel(e.target.value)}
+							/>
+							<input
+								type="text"
+								className={styles.modal__input}
+								placeholder="Podpowiedź zadania (opcjonalnie)"
+								value={newRoleHint}
+								onChange={(e) => setNewRoleHint(e.target.value)}
+							/>
+						</div>
+						<button
+							type="button"
+							className={styles.modal__btnCancel}
+							onClick={handleAddFunctionalRole}
+						>
+							Dodaj rolę
+						</button>
+
+						<label className={styles.modal__checkboxRow}>
+							<input
+								type="checkbox"
+								checked={createRoleTasks}
+								onChange={(e) => setCreateRoleTasks(e.target.checked)}
+							/>
+							Warto od razu utworzyć zadania dla wyznaczonych funkcji (
+							{assignedRolesCount} przypisanych)
+						</label>
+					</div>
+
 					<div className={styles.modal__field}>
 						<label className={styles.modal__label}>Zespół</label>
 						<TeamSelector
@@ -722,6 +1172,7 @@ function ProjectModal({
 							pillar={formData.pillar}
 						/>
 					</div>
+
 					<div className={styles.modal__actions}>
 						<button
 							type="button"
@@ -1198,10 +1649,7 @@ function IdeaCard({
 		const value = Number.isNaN(rawNum) ? 0 : rawNum;
 		const absPoints = Math.abs(value);
 
-		if (absPoints === 1) {
-			return `${value} punkt`;
-		}
-
+		if (absPoints === 1) return `${value} punkt`;
 		if (
 			absPoints % 10 >= 2 &&
 			absPoints % 10 <= 4 &&
@@ -1209,9 +1657,9 @@ function IdeaCard({
 		) {
 			return `${value} punkty`;
 		}
-
 		return `${value} punktów`;
 	};
+
 	const IconComponent = PILLAR_ICONS[pillarStr as ProjectPillar] || (
 		<Briefcase size={16} />
 	);
@@ -1375,45 +1823,98 @@ export default function Projects() {
 	const [loading, setLoading] = useState(true);
 	const [permissions, setPermissions] = useState<Permission[]>([]);
 	const [tasks, setTasks] = useState<Task[]>([]);
+	const [ideas, setIdeas] = useState<Idea[]>([]);
 
-	useEffect(() => {
-		const fetchTasks = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				const response = await fetch("/api/tasks", {
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
-				});
-				if (response.ok) {
-					const data = await response.json();
-
-					const mappedTasks = Array.isArray(data)
-						? data.map((task: any) => ({
-								id: toSafeString(task.id),
-								title: toSafeString(task.title),
-								status: toSafeString(task.status),
-								priority: toSafeString(task.priority),
-								dueDate: toSafeString(task.dueDate),
-								assignedToName: toSafeString(
-									task.assignedToName,
-									"Nieprzypisany",
-								),
-								projectId: toSafeString(task.projectId ?? task.project_id),
-								createdAt: toSafeString(task.createdAt ?? task.created_at),
-							}))
-						: [];
-					setTasks(mappedTasks);
-				}
-			} catch (error) {
-				console.error("Błąd pobierania zadań:", error);
+	const fetchTasks = useCallback(async () => {
+		try {
+			const token = localStorage.getItem("accessToken");
+			const response = await fetch("/api/tasks", {
+				headers: {
+					Authorization: `Bearer ${token}`,
+					"Content-Type": "application/json",
+				},
+			});
+			if (response.ok) {
+				const data = await response.json();
+				const mappedTasks = Array.isArray(data)
+					? data.map((task: any) => ({
+							id: toSafeString(task.id),
+							title: toSafeString(task.title),
+							status: toSafeString(task.status),
+							priority: toSafeString(task.priority),
+							dueDate: toSafeString(task.dueDate),
+							assignedToName: toSafeString(
+								task.assignedToName,
+								"Nieprzypisany",
+							),
+							projectId: toSafeString(task.projectId ?? task.project_id),
+							createdAt: toSafeString(task.createdAt ?? task.created_at),
+						}))
+					: [];
+				setTasks(mappedTasks);
 			}
-		};
-		fetchTasks();
+		} catch (error) {
+			console.error("Błąd pobierania zadań:", error);
+		}
 	}, []);
 
-	const [ideas, setIdeas] = useState<Idea[]>([]);
+	useEffect(() => {
+		fetchTasks();
+	}, [fetchTasks]);
+
+	const createTasksForProjectRoles = useCallback(
+		async (projectData: Project) => {
+			const token = localStorage.getItem("accessToken");
+			if (!token) return;
+
+			const assigned = (projectData.functional_roles || []).filter((r) =>
+				Boolean(toSafeString(r.assigneeId)),
+			);
+			if (assigned.length === 0) return;
+
+			const defaultDue =
+				projectData.phase_deadlines?.planning ||
+				projectData.estimated_end ||
+				new Date().toISOString().slice(0, 10);
+
+			let createdCount = 0;
+			for (const roleItem of assigned) {
+				const assignedUser = users.find(
+					(u) => toSafeString(u.id) === toSafeString(roleItem.assigneeId),
+				);
+				try {
+					const res = await fetch("/api/tasks", {
+						method: "POST",
+						headers: {
+							Authorization: `Bearer ${token}`,
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify({
+							title: `${roleItem.label} — ${projectData.name}`,
+							description: roleItem.taskHint,
+							status: "todo",
+							priority: "medium",
+							dueDate: defaultDue,
+							projectId: projectData.id,
+							assignedToId: roleItem.assigneeId,
+							assignedToName: assignedUser?.name || "Przypisany członek",
+						}),
+					});
+					if (res.ok) createdCount += 1;
+				} catch (err) {
+					logger.error("Błąd tworzenia zadania dla funkcji:", err);
+				}
+			}
+
+			if (createdCount > 0) {
+				toast.success(
+					`Utworzono ${createdCount} zadań dla wyznaczonych funkcji`,
+				);
+				void fetchTasks();
+			}
+		},
+		[users, fetchTasks],
+	);
 
 	const refreshAllData = useCallback(async () => {
 		const token = localStorage.getItem("accessToken");
@@ -1518,8 +2019,17 @@ export default function Projects() {
 							name: toSafeString(apiProject.name),
 							description: toSafeString(apiProject.description),
 							pillar: mapPillar(apiProject.pillar),
-							status: apiProject.status as ProjectStatus,
+							status: (apiProject.status as ProjectStatus) || "pending",
 							estimated_end: toSafeString(apiProject.estimated_end),
+							phase_deadlines: apiProject.phase_deadlines || {},
+							functional_roles: buildDefaultFunctionalRoles(
+								apiProject.functional_roles,
+							),
+							created_by_name: toSafeString(
+								apiProject.created_by_name,
+								"Maksym Marczak",
+							),
+							created_at_label: toSafeString(apiProject.created_at_label),
 							coordinator_id: toSafeString(apiProject.coordinator_id),
 							team:
 								typeof apiProject.team === "string"
@@ -1550,8 +2060,9 @@ export default function Projects() {
 			});
 		}
 	}, [refreshAllData]);
+
 	const handleSaveProject = useCallback(
-		async (projectToSave: Project) => {
+		async (projectToSave: Project, options?: { createRoleTasks?: boolean }) => {
 			const token = localStorage.getItem("accessToken");
 			if (!token) {
 				toast.error("Brak autoryzacji");
@@ -1570,6 +2081,15 @@ export default function Projects() {
 				estimated_end: projectToSave.estimated_end
 					? toSafeString(projectToSave.estimated_end).slice(0, 10)
 					: null,
+				phase_deadlines: projectToSave.phase_deadlines || {},
+				functional_roles: projectToSave.functional_roles || [],
+				created_by_name:
+					projectToSave.created_by_name ||
+					currentUser?.name ||
+					"Maksym Marczak",
+				created_at_label:
+					projectToSave.created_at_label ||
+					`${currentUser?.name || "Maksym Marczak"} • Dodano 4.11.2026`,
 				coordinator_id: projectToSave.coordinator_id
 					? Number(projectToSave.coordinator_id)
 					: null,
@@ -1603,6 +2123,11 @@ export default function Projects() {
 							id: toSafeString(saved.id),
 							pillar: mapPillar(saved.pillar ?? projectToSave.pillar),
 							status: (saved.status as ProjectStatus) || projectToSave.status,
+							phase_deadlines:
+								saved.phase_deadlines || projectToSave.phase_deadlines,
+							functional_roles: buildDefaultFunctionalRoles(
+								saved.functional_roles || projectToSave.functional_roles,
+							),
 							updated_at:
 								toSafeString(saved.updated_at) || projectToSave.updated_at,
 						}
@@ -1625,12 +2150,16 @@ export default function Projects() {
 							? "Zapisano zmiany w projekcie"
 							: "Dodano nowy projekt",
 				);
+
+				if (options?.createRoleTasks) {
+					await createTasksForProjectRoles(normalized);
+				}
 			} catch (err) {
 				logger.error("Błąd zapisu projektu:", err);
 				toast.error("Nie udało się zapisać projektu");
 			}
 		},
-		[projects],
+		[projects, currentUser?.name, createTasksForProjectRoles],
 	);
 
 	const handleMarkCompleted = useCallback(
@@ -1753,7 +2282,6 @@ export default function Projects() {
 	const [isModalOpen, setIsModalOpen] = useState(false);
 	const [editingProject, setEditingProject] = useState<Project | null>(null);
 	const [isIdeaModalOpen, setIsIdeaModalOpen] = useState(false);
-
 	const [activeTab, setActiveTab] = useState<"projects" | "ideas">("projects");
 
 	const handleSubmitIdea = async (idea: {
@@ -1763,9 +2291,6 @@ export default function Projects() {
 	}) => {
 		try {
 			const token = localStorage.getItem("accessToken");
-
-			logger.debug(" Wysyłam pomysł do backendu:", idea);
-
 			const response = await fetch("/api/ideas", {
 				method: "POST",
 				headers: {
@@ -1781,12 +2306,7 @@ export default function Projects() {
 				}),
 			});
 
-			logger.debug(" Status odpowiedzi:", response.status);
-
 			if (!response.ok) {
-				const errorText = await response.text();
-				logger.error(" Błąd odpowiedzi:", response.status, errorText);
-
 				const newIdea: Idea = {
 					id: `idea-${Date.now()}`,
 					title: idea.title,
@@ -1810,23 +2330,15 @@ export default function Projects() {
 			}
 
 			const newIdea = await response.json();
-			logger.debug(" Nowy pomysł z backendu:", newIdea);
-
 			setIdeas([newIdea, ...ideas]);
 			toast.success("Pomysł został zgłoszony!");
-
 			setIsIdeaModalOpen(false);
-
-			logger.debug(" Przeładowuję stronę i otwieram zakładkę pomysły...");
-
 			sessionStorage.setItem("openIdeasTab", "true");
-
 			setTimeout(() => {
 				window.location.reload();
 			}, 1500);
 		} catch (error) {
 			logger.error(" Błąd:", error);
-
 			const newIdea: Idea = {
 				id: `idea-${Date.now()}`,
 				title: idea.title,
@@ -1846,7 +2358,6 @@ export default function Projects() {
 				duration: 4000,
 			});
 			setIsIdeaModalOpen(false);
-
 			sessionStorage.setItem("openIdeasTab", "true");
 			setTimeout(() => {
 				window.location.reload();
@@ -1885,14 +2396,12 @@ export default function Projects() {
 							newUpvotes--;
 							newDownvotes++;
 							newVotes -= 2;
+						} else if (type === "up") {
+							newUpvotes++;
+							newVotes++;
 						} else {
-							if (type === "up") {
-								newUpvotes++;
-								newVotes++;
-							} else {
-								newDownvotes++;
-								newVotes--;
-							}
+							newDownvotes++;
+							newVotes--;
 						}
 
 						return {
@@ -1916,11 +2425,8 @@ export default function Projects() {
 				body: JSON.stringify({ type }),
 			});
 
-			if (!response.ok) {
-				throw new Error("Błąd głosowania");
-			}
-
-			toast.success(type === "up" ? "Głos oddany!" : "Głos oddany!");
+			if (!response.ok) throw new Error("Błąd głosowania");
+			toast.success("Głos oddany!");
 		} catch (error) {
 			logger.error(" Błąd:", error);
 			toast.error("Nie udało się zagłosować");
@@ -1942,21 +2448,11 @@ export default function Projects() {
 
 			if (!response.ok) throw new Error("Błąd zmiany statusu");
 
-			const updatedIdea = await response.json();
-			logger.debug(" Odpowiedź z API po zmianie statusu:", updatedIdea);
-
 			setIdeas(
-				ideas.map((i: Idea) => {
-					if (toSafeString(i.id) === idStr) {
-						return {
-							...i,
-							status: status,
-						};
-					}
-					return i;
-				}),
+				ideas.map((i: Idea) =>
+					toSafeString(i.id) === idStr ? { ...i, status } : i,
+				),
 			);
-
 			toast.success(`Status zmieniony na: ${IDEA_STATUS_LABELS[status]}`);
 		} catch (error) {
 			logger.error("Błąd:", error);
@@ -1968,8 +2464,6 @@ export default function Projects() {
 		const fetchPillars = async () => {
 			try {
 				const token = localStorage.getItem("accessToken");
-				logger.debug(" Pobieranie filarów z API...");
-
 				const response = await fetch("/api/teams", {
 					headers: {
 						Authorization: `Bearer ${token}`,
@@ -1977,12 +2471,8 @@ export default function Projects() {
 					},
 				});
 
-				logger.debug(" Status odpowiedzi /api/teams:", response.status);
-
 				if (response.ok) {
 					const data = await response.json();
-					logger.debug(" Surowe dane z API /api/teams:", data);
-
 					const pillarNames = Array.isArray(data)
 						? data
 								.filter(
@@ -1992,29 +2482,16 @@ export default function Projects() {
 								)
 								.map((team: any) => toSafeString(team.name))
 						: [];
-
-					logger.debug(" Przefiltrowane filary z bazy:", pillarNames);
-					logger.debug(" Liczba filarów:", pillarNames.length);
-
 					setPillars(pillarNames);
-				} else {
-					logger.warn(
-						" Odpowiedź nie OK:",
-						response.status,
-						response.statusText,
-					);
 				}
 			} catch (error) {
 				logger.error(" Błąd pobierania filarów:", error);
-
-				const fallback = [
+				setPillars([
 					"Filar Projektowy",
 					"Filar Konferencyjny",
 					"Filar Rzeczniczy",
 					"Filar Symulacyjny",
-				];
-				logger.debug(" Używam fallback filarów:", fallback);
-				setPillars(fallback);
+				]);
 			}
 		};
 
@@ -2026,10 +2503,7 @@ export default function Projects() {
 			setLoading(true);
 			try {
 				const token = localStorage.getItem("accessToken");
-				logger.debug(" Pobieranie pomysłów z API...");
-
 				if (!token) {
-					logger.warn(" Brak tokenu");
 					setIdeas([]);
 					return;
 				}
@@ -2041,29 +2515,12 @@ export default function Projects() {
 					},
 				});
 
-				logger.debug(" Status odpowiedzi /api/ideas:", response.status);
-
 				if (!response.ok) {
-					logger.warn(` Błąd API (${response.status})`);
 					setIdeas([]);
 					return;
 				}
 
 				const data = await response.json();
-				logger.debug(" Surowe dane pomysłów:", data);
-				logger.debug(
-					" Liczba pomysłów:",
-					Array.isArray(data) ? data.length : 0,
-				);
-
-				const pillarsInIdeas = Array.isArray(data)
-					? data.map((i: any) => toSafeString(i?.pillar))
-					: [];
-				logger.debug(" Filary w pomysłach:", pillarsInIdeas);
-				logger.debug(" Unikalne filary w pomysłach:", [
-					...new Set(pillarsInIdeas),
-				]);
-
 				const mappedIdeas = Array.isArray(data)
 					? data.map((idea: any) => ({
 							id: toSafeString(idea.id),
@@ -2082,7 +2539,6 @@ export default function Projects() {
 						}))
 					: [];
 
-				logger.debug(" Zamapowane pomysły:", mappedIdeas);
 				setIdeas(mappedIdeas);
 			} catch (error) {
 				logger.error(" Błąd pobierania pomysłów:", error);
@@ -2096,11 +2552,8 @@ export default function Projects() {
 	}, []);
 
 	useEffect(() => {
-		const shouldOpenIdeas = sessionStorage.getItem("openIdeasTab") === "true";
-		if (shouldOpenIdeas) {
-			logger.debug(" Otwieram zakładkę pomysły po reloadzie");
+		if (sessionStorage.getItem("openIdeasTab") === "true") {
 			setActiveTab("ideas");
-
 			sessionStorage.removeItem("openIdeasTab");
 		}
 	}, []);
@@ -2110,8 +2563,6 @@ export default function Projects() {
 			setLoading(true);
 			try {
 				const token = localStorage.getItem("accessToken");
-				logger.debug(" Pobieranie projektów z API...");
-
 				const response = await fetch("/api/projects", {
 					headers: {
 						Authorization: `Bearer ${token}`,
@@ -2119,12 +2570,7 @@ export default function Projects() {
 					},
 				});
 
-				logger.debug(" Status odpowiedzi /api/projects:", response.status);
-
 				if (response.status === 401) {
-					logger.warn(
-						" Token wygasł lub nieprawidłowy - przekierowanie do login",
-					);
 					safeNavigate("/login", navigate);
 					return;
 				}
@@ -2134,33 +2580,23 @@ export default function Projects() {
 				}
 
 				const data = await response.json();
-				logger.debug(" Surowe dane z API /api/projects:", data);
-				logger.debug(
-					" Liczba projektów:",
-					Array.isArray(data) ? data.length : 0,
-				);
-				if (Array.isArray(data) && data.length > 0) {
-					logger.debug(" Pierwszy projekt:", data[0]);
-					logger.debug(" Klucze projektu:", Object.keys(data[0]));
-					logger.debug(" coordinator_id:", data[0].coordinator_id);
-				}
-
-				const pillarsInProjects = Array.isArray(data)
-					? data.map((p: any) => toSafeString(p?.pillar))
-					: [];
-				logger.debug(" Filary w projektach:", pillarsInProjects);
-				logger.debug(" Unikalne filary w projektach:", [
-					...new Set(pillarsInProjects),
-				]);
-
 				const mappedProjects = Array.isArray(data)
 					? data.map((apiProject: any) => ({
 							id: toSafeString(apiProject.id),
 							name: toSafeString(apiProject.name),
 							description: toSafeString(apiProject.description),
 							pillar: mapPillar(apiProject.pillar),
-							status: apiProject.status as ProjectStatus,
+							status: (apiProject.status as ProjectStatus) || "pending",
 							estimated_end: toSafeString(apiProject.estimated_end),
+							phase_deadlines: apiProject.phase_deadlines || {},
+							functional_roles: buildDefaultFunctionalRoles(
+								apiProject.functional_roles,
+							),
+							created_by_name: toSafeString(
+								apiProject.created_by_name,
+								"Maksym Marczak",
+							),
+							created_at_label: toSafeString(apiProject.created_at_label),
 							coordinator_id: toSafeString(apiProject.coordinator_id),
 							team:
 								typeof apiProject.team === "string"
@@ -2176,7 +2612,6 @@ export default function Projects() {
 						}))
 					: [];
 
-				logger.debug(" Zamapowane projekty:", mappedProjects);
 				setProjects(mappedProjects);
 			} catch (error) {
 				logger.error(" Błąd ładowania projektów:", error);
@@ -2204,7 +2639,6 @@ export default function Projects() {
 
 				if (response.ok) {
 					const data = await response.json();
-
 					const mappedUsers = Array.isArray(data)
 						? data
 								.filter(
@@ -2277,15 +2711,11 @@ export default function Projects() {
 			userPillars.some((up) => isPillarMatching(up, i.pillar)),
 		);
 
-		const pending = pillarIdeas.filter((i) => i.status === "pending").length;
-		const approved = pillarIdeas.filter((i) => i.status === "approved").length;
-		const rejected = pillarIdeas.filter((i) => i.status === "rejected").length;
-
 		return {
 			total: pillarIdeas.length,
-			pending,
-			approved,
-			rejected,
+			pending: pillarIdeas.filter((i) => i.status === "pending").length,
+			approved: pillarIdeas.filter((i) => i.status === "approved").length,
+			rejected: pillarIdeas.filter((i) => i.status === "rejected").length,
 			pillars: currentUser.pillars,
 		};
 	}, [ideas, currentUser, permissions]);
@@ -2316,9 +2746,7 @@ export default function Projects() {
 	}, [ideas, searchTerm, selectedPillar]);
 
 	const handleDeleteProject = async (id: string) => {
-		if (!window.confirm("Czy na pewno chcesz usunąć ten projekt?")) {
-			return;
-		}
+		if (!window.confirm("Czy na pewno chcesz usunąć ten projekt?")) return;
 
 		try {
 			const token = localStorage.getItem("accessToken");
@@ -2337,7 +2765,6 @@ export default function Projects() {
 			}
 
 			setProjects(projects.filter((p) => toSafeString(p.id) !== idStr));
-			logger.debug(` Projekt ${idStr} został usunięty`);
 		} catch (error) {
 			logger.error(" Błąd usuwania projektu:", error);
 			alert("Nie udało się usunąć projektu. Spróbuj ponownie.");
@@ -2349,15 +2776,6 @@ export default function Projects() {
 		setSelectedPillar("all");
 		setSelectedStatus("all");
 	};
-
-	useEffect(() => {
-		logger.debug(" PODSUMOWANIE DANYCH:");
-		logger.debug(" Filary:", pillars);
-		logger.debug(" Projekty:", projects.length);
-		logger.debug(" Użytkownicy:", users.length);
-		logger.debug(" Pomysły:", ideas.length);
-		logger.debug(" Aktualny użytkownik:", currentUser);
-	}, [pillars, projects, users, ideas, currentUser]);
 
 	return (
 		<div className={styles.projects}>
@@ -2454,6 +2872,7 @@ export default function Projects() {
 						</span>
 					</div>
 				)}
+
 			<div className={styles.tabs}>
 				<button
 					className={`${styles.tab} ${activeTab === "projects" ? styles.tabActive : ""}`}
@@ -2520,6 +2939,7 @@ export default function Projects() {
 						}
 					>
 						<option value="all">Wszystkie statusy</option>
+						<option value="pending">Oczekuje</option>
 						<option value="planning">Faza planowania</option>
 						<option value="in_progress">Faza pracy</option>
 						<option value="promotion">Faza promocji</option>
@@ -2576,6 +2996,7 @@ export default function Projects() {
 								onEdit={handleEditProject}
 								onDelete={handleDeleteProject}
 								onMarkCompleted={handleMarkCompleted}
+								onCreateTasksForRoles={createTasksForProjectRoles}
 								canEdit={canManageProject(project)}
 								users={users}
 								tasks={tasks}
@@ -2637,6 +3058,7 @@ export default function Projects() {
 					currentUser?.role === "admin" ||
 					currentUser?.role === "board"
 				}
+				currentUserName={currentUser?.name || "Maksym Marczak"}
 			/>
 
 			<IdeaModal
