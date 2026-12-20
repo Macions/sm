@@ -50,7 +50,7 @@ type GroupByMode =
 	| "none";
 type SortByMode = "priority" | "dueDate" | "title" | "status" | "assignee";
 type SortDir = "asc" | "desc";
-type QuickView = "all" | "mine" | "overdue" | "week";
+type QuickView = "all" | "mine" | "assigned_by_me" | "overdue" | "week";
 
 interface TaskAssignee {
 	id: string;
@@ -313,6 +313,35 @@ const isTaskAssignedToUser = (task: Task, userId: string): boolean => {
 	);
 };
 
+const isTaskCreatedByUser = (task: Task, userId: string): boolean =>
+	Boolean(userId) && String(task.createdBy || "") === String(userId);
+
+const getUserAssigneeStatus = (
+	task: Task,
+	userId?: string,
+): TaskStatus | undefined => {
+	if (!userId) return undefined;
+	const id = String(userId);
+	return task.assignees?.find((a) => String(a.userId) === id)?.status;
+};
+
+/**
+ * Jeśli zadanie ma przypisanych wielu użytkowników i zalogowana osoba
+ * wykonała swój udział ("done"), traktujemy je jako wykonane ("done"),
+ * aby nie pokazywało się jako "do zrobienia".
+ */
+const getEffectiveTaskStatus = (task: Task, userId?: string): TaskStatus => {
+	if (task.status === "done") return "done";
+	const isMultiUser = Boolean(task.assignedUsers && task.assignedUsers.length > 1);
+	if (isMultiUser) {
+		const myStatus = getUserAssigneeStatus(task, userId);
+		if (myStatus === "done") {
+			return "done";
+		}
+	}
+	return task.status;
+};
+
 const calculateDaysToComplete = (task: Task): number => {
 	const created = new Date(task.createdAt);
 	const completed = new Date(task.completedAt || task.updatedAt);
@@ -342,9 +371,9 @@ const getInitials = (name: string): string => {
 	return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
-const isTaskOverdue = (task: Task): boolean =>
+const isTaskOverdue = (task: Task, userId?: string): boolean =>
 	Boolean(task.dueDate) &&
-	task.status !== "done" &&
+	getEffectiveTaskStatus(task, userId) !== "done" &&
 	new Date(task.dueDate).getTime() < Date.now();
 
 const formatDueShort = (date: string): string => {
@@ -375,8 +404,8 @@ const DUE_BUCKETS: { key: DueBucket; title: string }[] = [
 	{ key: "done", title: "Zakończone" },
 ];
 
-const getDueBucket = (task: Task): DueBucket => {
-	if (task.status === "done") return "done";
+const getDueBucket = (task: Task, userId?: string): DueBucket => {
+	if (getEffectiveTaskStatus(task, userId) === "done") return "done";
 	if (!task.dueDate) return "none";
 	const due = new Date(task.dueDate).getTime();
 	const now = new Date();
@@ -391,8 +420,8 @@ const getDueBucket = (task: Task): DueBucket => {
 	return "later";
 };
 
-const isDueWithinWeek = (task: Task): boolean => {
-	const bucket = getDueBucket(task);
+const isDueWithinWeek = (task: Task, userId?: string): boolean => {
+	const bucket = getDueBucket(task, userId);
 	return bucket === "today" || bucket === "week";
 };
 
@@ -400,14 +429,16 @@ const makeGroup = (
 	key: string,
 	title: string,
 	items: Task[],
+	userId: string,
 	subtitle?: string,
 ): TaskGroup => ({
 	key,
 	title,
 	subtitle,
 	items,
-	overdue: items.filter(isTaskOverdue).length,
-	doneCount: items.filter((t) => t.status === "done").length,
+	overdue: items.filter((t) => isTaskOverdue(t, userId)).length,
+	doneCount: items.filter((t) => getEffectiveTaskStatus(t, userId) === "done")
+		.length,
 });
 
 const buildGroups = (
@@ -416,7 +447,7 @@ const buildGroups = (
 	userId: string,
 ): TaskGroup[] => {
 	if (mode === "none") {
-		return [makeGroup("all", "Wszystkie zadania", items)];
+		return [makeGroup("all", "Wszystkie zadania", items, userId)];
 	}
 
 	if (mode === "status") {
@@ -426,7 +457,8 @@ const buildGroups = (
 				makeGroup(
 					st,
 					STATUS_LABELS[st],
-					items.filter((t) => t.status === st),
+					items.filter((t) => getEffectiveTaskStatus(t, userId) === st),
+					userId,
 				),
 			)
 			.filter((g) => g.items.length > 0);
@@ -440,6 +472,7 @@ const buildGroups = (
 					pr,
 					PRIORITY_LABELS[pr],
 					items.filter((t) => t.priority === pr),
+					userId,
 				),
 			)
 			.filter((g) => g.items.length > 0);
@@ -450,7 +483,8 @@ const buildGroups = (
 			makeGroup(
 				b.key,
 				b.title,
-				items.filter((t) => getDueBucket(t) === b.key),
+				items.filter((t) => getDueBucket(t, userId) === b.key),
+				userId,
 			),
 		).filter((g) => g.items.length > 0);
 	}
@@ -497,6 +531,7 @@ const buildGroups = (
 					key,
 					key,
 					list,
+					userId,
 					mode === "tag" ? "Według głównego tagu" : undefined,
 				),
 			);
@@ -505,19 +540,17 @@ const buildGroups = (
 	const mine = items.filter((t) => isTaskAssignedToUser(t, userId));
 	const created = items.filter(
 		(t) =>
-			String(t.createdBy) === String(userId) &&
-			!isTaskAssignedToUser(t, userId),
+			isTaskCreatedByUser(t, userId) && !isTaskAssignedToUser(t, userId),
 	);
 	const others = items.filter(
 		(t) =>
-			!isTaskAssignedToUser(t, userId) &&
-			String(t.createdBy) !== String(userId),
+			!isTaskAssignedToUser(t, userId) && !isTaskCreatedByUser(t, userId),
 	);
 
 	return [
-		makeGroup("mine", "Moje zadania", mine),
-		makeGroup("created", "Utworzone przeze mnie", created),
-		makeGroup("others", "Pozostałe", others),
+		makeGroup("mine", "Moje zadania", mine, userId),
+		makeGroup("created", "Przydzielone przeze mnie", created, userId),
+		makeGroup("others", "Pozostałe", others, userId),
 	].filter((g) => g.items.length > 0);
 };
 
@@ -540,7 +573,9 @@ function ArchivedTasksList({
 		return <div className={styles.empty}>Brak zarchiwizowanych zadań.</div>;
 	}
 
-	const doneCount = tasks.filter((t) => t.status === "done").length;
+	const doneCount = tasks.filter(
+		(t) => getEffectiveTaskStatus(t, currentUser.id) === "done",
+	).length;
 
 	return (
 		<div className={styles.table}>
@@ -874,6 +909,7 @@ function TaskDetailModal({
 
 	const isArchived = Boolean(task.completedAt);
 	const archivedTask = task as ArchivedTask;
+	const displayStatus = getEffectiveTaskStatus(task, currentUser.id);
 
 	const formatDate = (date: string) =>
 		new Date(date).toLocaleDateString("pl-PL", {
@@ -940,7 +976,7 @@ function TaskDetailModal({
 
 	const canRemind =
 		!isArchived &&
-		task.status !== "done" &&
+		displayStatus !== "done" &&
 		Boolean(onRemindCoordinator) &&
 		Boolean(
 			task.coordinatorId ||
@@ -970,7 +1006,7 @@ function TaskDetailModal({
 					<div className={styles.detail__metaRow}>
 						<div>
 							<span className={styles.detail__label}>Status: </span>
-							<span className={styles.badge}>{STATUS_LABELS[task.status]}</span>
+							<span className={styles.badge}>{STATUS_LABELS[displayStatus]}</span>
 						</div>
 						<div>
 							<span className={styles.detail__label}>Priorytet: </span>
@@ -1266,16 +1302,17 @@ const TaskRow = memo(function TaskRow({
 	const canManage = canManageTask(currentUser, task);
 	const isAssignedToMe = isTaskAssignedToUser(task, currentUser.id);
 	const isArchived = Boolean(task.completedAt);
-	const overdue = isTaskOverdue(task);
+	const overdue = isTaskOverdue(task, currentUser.id);
 
 	const isMultiUser = Boolean(
 		task.assignedUsers && task.assignedUsers.length > 1,
 	);
 
 	const currentUserStatus: TaskStatus = isMultiUser
-		? task.assignees?.find((a) => String(a.userId) === String(currentUser.id))
-				?.status || task.status
+		? getUserAssigneeStatus(task, currentUser.id) || task.status
 		: task.status;
+
+	const displayStatus: TaskStatus = getEffectiveTaskStatus(task, currentUser.id);
 
 	const canChangeStatus = isMultiUser
 		? Boolean(task.assignedUsers?.map(String).includes(String(currentUser.id)))
@@ -1287,7 +1324,7 @@ const TaskRow = memo(function TaskRow({
 
 	const canRemind =
 		!isArchived &&
-		task.status !== "done" &&
+		displayStatus !== "done" &&
 		Boolean(onRemindCoordinator) &&
 		Boolean(
 			task.coordinatorId ||
@@ -1332,7 +1369,7 @@ const TaskRow = memo(function TaskRow({
 	return (
 		<article
 			className={`${styles.row} ${styles[`prio_${task.priority}`] || ""} ${
-				isArchived ? styles.rowMuted : ""
+				isArchived || displayStatus === "done" ? styles.rowMuted : ""
 			}`}
 		>
 			<div className={styles.cellMain}>
@@ -1361,7 +1398,7 @@ const TaskRow = memo(function TaskRow({
 					)}
 					{!isArchived &&
 						task.requiresFeedback &&
-						task.status === "done" &&
+						displayStatus === "done" &&
 						!task.feedbackSubmittedAt &&
 						onFeedback && (
 							<button
@@ -1379,7 +1416,7 @@ const TaskRow = memo(function TaskRow({
 							Odpowiedź przesłana
 						</span>
 					)}
-										<span className={styles.subItem}>
+					<span className={styles.subItem}>
 						<User size={12} />
 						Autor: {authorLabel}
 					</span>
@@ -1395,8 +1432,8 @@ const TaskRow = memo(function TaskRow({
 
 			<div className={styles.rowMeta}>
 				<div className={styles.cell}>
-					<span className={`${styles.dot} ${styles[`st_${task.status}`]}`} />
-					<span className={styles.cellLabel}>{STATUS_LABELS[task.status]}</span>
+					<span className={`${styles.dot} ${styles[`st_${displayStatus}`]}`} />
+					<span className={styles.cellLabel}>{STATUS_LABELS[displayStatus]}</span>
 				</div>
 
 				<div className={styles.cell}>
@@ -3095,14 +3132,22 @@ export default function Tasks() {
 
 	const viewCounts = useMemo(() => {
 		let mine = 0;
+		let assignedByMe = 0;
 		let overdue = 0;
 		let week = 0;
 		for (const t of tasks) {
 			if (isTaskAssignedToUser(t, currentUser.id)) mine++;
-			if (isTaskOverdue(t)) overdue++;
-			if (isDueWithinWeek(t)) week++;
+			if (isTaskCreatedByUser(t, currentUser.id)) assignedByMe++;
+			if (isTaskOverdue(t, currentUser.id)) overdue++;
+			if (isDueWithinWeek(t, currentUser.id)) week++;
 		}
-		return { all: tasks.length, mine, overdue, week };
+		return {
+			all: tasks.length,
+			mine,
+			assignedByMe,
+			overdue,
+			week,
+		};
 	}, [tasks, currentUser.id]);
 
 	const filteredAndSortedTasks = useMemo(() => {
@@ -3112,9 +3157,20 @@ export default function Tasks() {
 			if (quickView === "mine" && !isTaskAssignedToUser(task, currentUser.id)) {
 				return false;
 			}
-			if (quickView === "overdue" && !isTaskOverdue(task)) return false;
-			if (quickView === "week" && !isDueWithinWeek(task)) return false;
+			if (
+				quickView === "assigned_by_me" &&
+				!isTaskCreatedByUser(task, currentUser.id)
+			) {
+				return false;
+			}
+			if (quickView === "overdue" && !isTaskOverdue(task, currentUser.id)) {
+				return false;
+			}
+			if (quickView === "week" && !isDueWithinWeek(task, currentUser.id)) {
+				return false;
+			}
 
+			const effectiveStatus = getEffectiveTaskStatus(task, currentUser.id);
 			const matchesSearch =
 				!q ||
 				task.title.toLowerCase().includes(q) ||
@@ -3124,7 +3180,7 @@ export default function Tasks() {
 				(task.assignedToName || "").toLowerCase().includes(q) ||
 				task.tags.some((tag) => tag.toLowerCase().includes(q));
 			const matchesStatus =
-				filterStatus === "all" || task.status === filterStatus;
+				filterStatus === "all" || effectiveStatus === filterStatus;
 			const matchesPriority =
 				filterPriority === "all" || task.priority === filterPriority;
 			return matchesSearch && matchesStatus && matchesPriority;
@@ -3148,7 +3204,9 @@ export default function Tasks() {
 			} else if (sortBy === "title") {
 				cmp = a.title.localeCompare(b.title, "pl");
 			} else if (sortBy === "status") {
-				cmp = STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+				cmp =
+					STATUS_ORDER[getEffectiveTaskStatus(a, currentUser.id)] -
+					STATUS_ORDER[getEffectiveTaskStatus(b, currentUser.id)];
 				if (cmp === 0) {
 					cmp = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
 				}
@@ -3252,6 +3310,11 @@ export default function Tasks() {
 	}[] = [
 		{ key: "all", label: "Wszystkie", count: viewCounts.all },
 		{ key: "mine", label: "Moje", count: viewCounts.mine },
+		{
+			key: "assigned_by_me",
+			label: "Przydzielone przeze mnie",
+			count: viewCounts.assignedByMe,
+		},
 		{
 			key: "overdue",
 			label: "Po terminie",
