@@ -35,6 +35,35 @@ interface WhatsNewModalProps {
 
 const DEFAULT_RELEASES: ChangelogRelease[] = [
 	{
+		version: "v2.12.3",
+		date: "21.12.2026",
+		headline:
+			"Dowolne przypisywanie zadań, poprawka ankiety ewaluacyjnej i zakładka zaległości",
+		items: [
+			{
+				id: "2.12.3-1",
+				category: "feature",
+				title: "Przypisywanie zadań innym przez każdego użytkownika",
+				description:
+					"Z możliwości dodawania zadań innym osobom nie korzystają już wyłącznie koordynatorzy, administratorzy i zarząd — teraz może to zrobić każdy.",
+			},
+			{
+				id: "2.12.3-2",
+				category: "fix",
+				title: "Poprawka widoczności odpowiedzi w ankiecie ewaluacyjnej",
+				description:
+					"Naprawiono wyświetlanie odpowiedzi w ankiecie ewaluacyjnej — podgląd jest teraz ograniczony wyłącznie do zarządu oraz administratorów.",
+			},
+			{
+				id: "2.12.3-3",
+				category: "feature",
+				title: "Zakładka zaległych zadań koordynatorów dla zarządu",
+				description:
+					"Zadania zlecone przez koordynatorów członkom, które nie zostały wykonane w terminie, trafiają teraz do osobnej zakładki widocznej dla zarządu.",
+			},
+		],
+	},
+	{
 		version: "v2.12.2",
 		date: "20.12.2026",
 		headline: "Ankiety, zadania zespołowe i rozbudowane zarządzanie projektami",
@@ -244,10 +273,12 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 	);
 
 	useEffect(() => {
-		if (releases[0]?.version) {
+		if (!releases.length) return;
+		const exists = releases.some((r) => r.version === selectedVersion);
+		if (!exists) {
 			setSelectedVersion(releases[0].version);
 		}
-	}, [releases]);
+	}, [releases, selectedVersion]);
 
 	useEffect(() => {
 		if (!isOpen) return;

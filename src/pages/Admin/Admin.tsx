@@ -14,6 +14,7 @@ import {
 	Wrench,
 	Power,
 	CheckSquare,
+	AlertTriangle,
 	FolderKanban,
 	History,
 	ClipboardList,
@@ -35,6 +36,7 @@ import { RolesSection } from "./sections/RolesSection/RolesSection";
 import { TeamsSection } from "./sections/TeamsSection/TeamsSection";
 import { AccessSection } from "./sections/AccessSection/AccessSection";
 import { TaskStatsSection } from "./sections/TaskStatsSection/TaskStatsSection";
+import { CoordinatorOverdueTasksSection } from "./sections/CoordinatorOverdueTasksSection/CoordinatorOverdueTasksSection";
 import { AttendanceRankingSection } from "./sections/AttendanceRankingSection/AttendanceRankingSection";
 import { TeamAttendanceSection } from "./sections/TeamAttendanceSection/TeamAttendanceSection";
 import { StableMembersSection } from "./sections/StableMembersSection/StableMembersSection";
@@ -195,6 +197,11 @@ export default function Admin({ title }: { title?: string }) {
 			id: "tasks-stats",
 			label: "Statystyki zadań",
 			icon: <CheckSquare size={15} />,
+		},
+		{
+			id: "coordinator-overdue",
+			label: "Zaległe (koordynatorzy)",
+			icon: <AlertTriangle size={15} />,
 		},
 		{ id: "attendance", label: "Ranking", icon: <TrendingUp size={15} /> },
 		{
@@ -410,6 +417,21 @@ export default function Admin({ title }: { title?: string }) {
 						<TaskStatsSection
 							isOpen={!!openSections["tasks-stats"]}
 							onLoaded={() => markLoaded("tasks-stats")}
+						/>
+					</CollapsibleSection>
+					<CollapsibleSection
+						id="section-coordinator-overdue"
+						title="Zadania po terminie – zlecone przez koordynatorów"
+						subtitle="Zadania przydzielone członkom przez koordynatorów, które nie zostały ukończone w terminie"
+						icon={<AlertTriangle size={19} />}
+						isOpen={!!openSections["coordinator-overdue"]}
+						hasLoaded={!!loadedSections["coordinator-overdue"]}
+						onToggle={() => toggleSection("coordinator-overdue")}
+					>
+						<CoordinatorOverdueTasksSection
+							isOpen={!!openSections["coordinator-overdue"]}
+							onLoaded={() => markLoaded("coordinator-overdue")}
+							canManage={canManage}
 						/>
 					</CollapsibleSection>
 					<CollapsibleSection

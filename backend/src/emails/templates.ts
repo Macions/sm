@@ -267,6 +267,7 @@ export function weeklyDigestEmail(params: WeeklyDigestParams): EmailTemplate {
 
 /* ---------- ZBIORCZY EXPORT ---------- */
 export const templates = {
+	overdueTaskReminder: overdueTaskReminderEmail,
 	newTask: newTaskEmail,
 	newVacancy: newVacancyEmail,
 	passwordReset: passwordResetEmail,
@@ -337,4 +338,65 @@ export function leaveDecisionEmail(params: LeaveDecisionParams): EmailTemplate {
 			ctaUrl: `${APP_URL}/leaves`,
 		}),
 	};
+}
+
+/* ---------- PRZYPOMNIENIE O ZALEGŁYM ZADANIU ---------- */
+export interface OverdueTaskReminderParams {
+memberName: string;
+taskTitle: string;
+taskDescription?: string | null;
+taskPriority?: string | null;
+taskDueDate: string;
+daysOverdue: number;
+taskUrl?: string;
+}
+
+export function overdueTaskReminderEmail(
+params: OverdueTaskReminderParams,
+): EmailTemplate {
+const {
+memberName,
+taskTitle,
+taskDescription,
+taskPriority,
+taskDueDate,
+daysOverdue,
+taskUrl,
+} = params;
+
+const priorityLabel: Record<string, string> = {
+low: "Niski",
+medium: "Średni",
+high: "Wysoki",
+urgent: "Krytyczny",
+};
+
+const formattedPriority = taskPriority
+? priorityLabel[taskPriority.toLowerCase()] || taskPriority
+: null;
+
+return {
+subject: `Przypomnienie: zaległe zadanie „${taskTitle}” (+${daysOverdue} dni)`,
+html: layout({
+preheader: `Zadanie "${taskTitle}" jest po terminie już +${daysOverdue} dni.`,
+title: "Przypomnienie o zadaniu po terminie",
+subtitle: `Cześć ${memberName}, to zadanie nie zostało jeszcze przez Ciebie oznaczone jako ukończone.`,
+bodyHtml: `
+        ${detailsCard([
+{ label: "Zadanie", value: `<strong>${taskTitle}</strong>` },
+{
+label: "Opóźnienie",
+value: badge(`+${daysOverdue} dni`, "outline"),
+},
+{ label: "Termin", value: taskDueDate },
+formattedPriority
+? { label: "Priorytet", value: badge(formattedPriority, "brand") }
+: null,
+taskDescription ? { label: "Opis", value: taskDescription } : null,
+])}
+      `,
+ctaText: "Otwórz zadanie",
+ctaUrl: taskUrl || `${APP_URL}/tasks`,
+}),
+};
 }

@@ -13,7 +13,7 @@ import { useAttendanceAccess } from "@/hooks/useAttendanceAccess";
 import { useAuth } from "@/hooks/useAuth";
 import styles from "./DashboardLayout.module.css";
 
-const CURRENT_APP_VERSION = "v2.12.2";
+const CURRENT_APP_VERSION = "v2.12.3";
 const WHATS_NEW_STORAGE_KEY = "whats_new_seen_version";
 
 export default function DashboardLayout() {

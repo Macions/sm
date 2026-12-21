@@ -3501,8 +3501,8 @@ export default function Tasks() {
 		[isUpdating, currentUser, fetchData],
 	);
 
-	const canCreateOrManageAny =
-		hasElevatedRole(currentUser) || currentUser.isLeader === true;
+	// Każdy zalogowany członek może tworzyć i przydzielać zadania innym
+	const canCreateOrManageAny = Boolean(currentUser.id);
 	const canToggleArchive =
 		hasElevatedRole(currentUser) ||
 		currentUser.isLeader === true ||

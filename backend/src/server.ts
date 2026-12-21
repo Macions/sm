@@ -31,7 +31,12 @@ import { enqueueMail } from "./lib/mailQueue";
 import { notifyInactiveUsers } from "./jobs/notifyInactiveUsers";
 import grantRoutes from "./routes/grants.routes";
 import { checkUnassignedMembers } from "./jobs/checkUnassignedMembers";
-import { newTaskEmail, leaveDecisionEmail } from "./emails/templates";
+import { taskReminderTemplate } from "./emails/taskReminderTemplate";
+import {
+	newTaskEmail,
+	leaveDecisionEmail,
+	overdueTaskReminderEmail,
+} from "./emails/templates";
 import fs from "fs";
 import multer from "multer";
 import { checkProjectsWithoutTasks } from "./jobs/checkProjectsWithoutTasks";
@@ -810,29 +815,51 @@ async function resolveTaskRecipients(params: {
 
 	return { userIds: Array.from(ids), coordinatorId };
 }
+
 app.post(
 	"/api/tasks/:id/remind-coordinator",
 	authMiddleware,
 	async (req: any, res) => {
 		try {
-			const taskId = req.params.id;
+			const role = String(req.user?.role || "").toLowerCase();
+			if (
+				!["admin", "board", "zarząd", "prezes", "wiceprezes"].includes(role)
+			) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const taskIdNum = Number(req.params.id);
 			const senderId = Number(req.user?.id);
 
 			const task = await (prisma as any).task.findUnique({
-				where: { id: Number(taskId) || taskId },
+				where: { id: Number.isNaN(taskIdNum) ? req.params.id : taskIdNum },
+				include: { assignees: true },
 			});
 			if (!task) {
 				return res.status(404).json({ error: "Nie znaleziono zadania" });
 			}
 
-			// Ustal koordynatora zespołu/projektu lub autora jako fallback
-			const { coordinatorId } = await resolveTaskRecipients({
-				assignedType: task.assigned_type,
-				assignedGroup: task.assigned_group,
-				projectId: task.project_id,
-			});
-			const targetUserId = coordinatorId || Number(task.created_by);
+			// 1. Ustal ID osób, które NIE ukończyły zadania
+			const assigneeRows = Array.isArray(task.assignees) ? task.assignees : [];
+			const pendingUserIds = new Set<number>();
 
+			if (assigneeRows.length > 0) {
+				for (const row of assigneeRows) {
+					if (String(row.status) !== "done") {
+						const uid = Number(row.user_id ?? row.userId);
+						if (!Number.isNaN(uid) && uid > 0) pendingUserIds.add(uid);
+					}
+				}
+			} else if (String(task.status) !== "done") {
+				const primaryId = Number(task.assigned_to);
+				if (!Number.isNaN(primaryId) && primaryId > 0) {
+					pendingUserIds.add(primaryId);
+				}
+			}
+
+			const targetUserIds = Array.from(pendingUserIds);
+
+			// 2. Zaktualizuj licznik przypomnień na zadaniu
 			const now = new Date();
 			const updated = await (prisma as any).task
 				.update({
@@ -844,38 +871,94 @@ app.post(
 				})
 				.catch(() => task);
 
-			if (targetUserId) {
-				const coordinator = await prisma.user.findUnique({
-					where: { id: targetUserId },
-					select: { email: true, first_name: true },
-				});
-				if (coordinator?.email) {
-					try {
-						await enqueueMail({
-							to: coordinator.email,
-							subject: `Przypomnienie o zadaniu: ${task.title}`,
-							html: `<p>Cześć ${coordinator.first_name || ""}, przypominamy o zadaniu <strong>${task.title}</strong> (status: ${task.status}).</p>`,
+			// 3. Wyślij maile do osób, które nie zrobiły (w tle, jak w POST /api/tasks)
+			let sentCount = 0;
+			if (targetUserIds.length > 0) {
+				try {
+					const recipients = await prisma.user.findMany({
+						where: { id: { in: targetUserIds } },
+						select: { id: true, first_name: true, email: true },
+					});
+
+					const validPriorities = ["low", "medium", "high", "urgent"] as const;
+					type TaskPriority = (typeof validPriorities)[number];
+					const normalizedPriority: TaskPriority = validPriorities.includes(
+						String(task.priority || "").toLowerCase() as TaskPriority,
+					)
+						? (String(task.priority).toLowerCase() as TaskPriority)
+						: "medium";
+
+					const creatorId = Number(task.created_by ?? task.coordinator_id);
+					const creator =
+						!Number.isNaN(creatorId) && creatorId > 0
+							? await prisma.user
+									.findUnique({
+										where: { id: creatorId },
+										select: { first_name: true, last_name: true },
+									})
+									.catch(() => null)
+							: null;
+
+					const creatorName = creator
+						? [creator.first_name, creator.last_name]
+								.filter(Boolean)
+								.join(" ") || null
+						: null;
+
+					const dueDateIso = task.due_date
+						? new Date(task.due_date).toISOString()
+						: null;
+					const dueDateObj = task.due_date ? new Date(task.due_date) : now;
+					const daysOverdue = Math.max(
+						1,
+						Math.ceil((now.getTime() - dueDateObj.getTime()) / 86400000),
+					);
+					const taskUrl = `${process.env.APP_URL || "https://panel.silamlodych.pl"}/tasks/${task.id}`;
+					const customMessage =
+						typeof req.body?.message === "string" && req.body.message.trim()
+							? req.body.message.trim()
+							: `Zadanie jest po terminie już +${daysOverdue} dni. Prosimy o pilne uzupełnienie.`;
+
+					for (const recipient of recipients) {
+						if (!recipient.email) continue;
+
+						const subject = `Przypomnienie: zaległe zadanie „${task.title}” (+${daysOverdue} dni)`;
+						const html = taskReminderTemplate({
+							userName: recipient.first_name || "Członku",
+							taskTitle: task.title,
+							taskDescription: task.description ?? null,
+							dueDate: dueDateIso,
+							priority: normalizedPriority,
+							creatorName,
+							message: customMessage,
+							taskUrl,
 						});
-					} catch (e) {
-						logger.error("[TASK REMIND] Mail error:", e);
+
+						enqueueMail({ to: recipient.email, subject, html });
+						sentCount += 1;
 					}
+				} catch (mailError) {
+					logger.error("[TASK REMIND] Błąd przygotowania maila:", mailError);
 				}
 			}
 
+			// 4. Komentarz w historii zadania
 			await (prisma as any).taskComment
 				?.create?.({
 					data: {
 						task_id: task.id,
 						user_id: senderId,
-						content: "Wysłano przypomnienie do koordynatora o tym zadaniu.",
+						content: `Wysłano przypomnienie o zaległym zadaniu do ${sentCount} nieukończonych wykonawców.`,
 					},
 				})
 				.catch(() => {});
 
 			return res.json({
 				ok: true,
-				coordinatorId: targetUserId,
-				remindersCount: updated.reminders_count ?? 1,
+				remindedUserIds: targetUserIds,
+				sentCount,
+				remindersCount:
+					updated.reminders_count ?? (task.reminders_count || 0) + 1,
 				lastRemindedAt: updated.last_reminded_at ?? now.toISOString(),
 			});
 		} catch (error) {
@@ -886,7 +969,6 @@ app.post(
 		}
 	},
 );
-
 // 1. Admin: lista pytań + statystyki zbiorcze
 app.get(
 	"/api/followup-questions/admin",
@@ -12310,7 +12392,150 @@ app.delete("/api/faq/categories/:id", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się usunąć kategorii" });
 	}
 });
+// Admin: odpowiedzi użytkowników dla ankiety ewaluacyjnej (onboarding)
+app.get(
+	"/api/onboarding/admin/surveys/:id/responses",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isOnboardingAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
 
+			const surveyId = Number(req.params.id);
+			if (!surveyId || Number.isNaN(surveyId)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID ankiety" });
+			}
+
+			const [answers, userStates] = await Promise.all([
+				prisma.onboardingSurveyAnswer.findMany({
+					where: { survey_id: surveyId },
+					orderBy: [{ submitted_at: "desc" }, { id: "desc" }],
+					include: {
+						user: {
+							select: {
+								id: true,
+								first_name: true,
+								last_name: true,
+								email: true,
+							},
+						},
+						question: {
+							select: {
+								id: true,
+								prompt: true,
+								type: true,
+								sort_order: true,
+							},
+						},
+					},
+				}),
+				prisma.onboardingUserState.findMany({
+					where: { survey_id: surveyId },
+					select: {
+						user_id: true,
+						completed_at: true,
+						skip_count: true,
+					},
+				}),
+			]);
+
+			const stateByUserId = new Map(userStates.map((s) => [s.user_id, s]));
+
+			const groupedByUser = new Map<
+				number,
+				{
+					id: number;
+					submitted_at: Date;
+					status: string;
+					user: {
+						id: number;
+						name: string;
+						full_name?: string;
+						email?: string | null;
+					};
+					answers: Array<{
+						question_id: number;
+						prompt: string;
+						question_type: string;
+						value: unknown;
+						sort_order: number;
+					}>;
+				}
+			>();
+
+			for (const ans of answers) {
+				const userId = ans.user_id;
+				let entry = groupedByUser.get(userId);
+
+				if (!entry) {
+					const fullName = [ans.user?.first_name, ans.user?.last_name]
+						.filter(Boolean)
+						.join(" ")
+						.trim();
+					const state = stateByUserId.get(userId);
+
+					entry = {
+						id: userId, // EvaluationSurveySection używa sub.id jako klucza / filtra użytkownika
+						submitted_at: ans.submitted_at,
+						status: state?.completed_at ? "COMPLETED" : "IN_PROGRESS",
+						user: {
+							id: ans.user.id,
+							name: fullName || ans.user.email || `Użytkownik #${userId}`,
+							full_name: fullName || undefined,
+							email: ans.user.email,
+						},
+						answers: [],
+					};
+					groupedByUser.set(userId, entry);
+				} else if (ans.submitted_at > entry.submitted_at) {
+					entry.submitted_at = ans.submitted_at;
+				}
+
+				let parsedValue: unknown = ans.value_text ?? null;
+				if (typeof parsedValue === "string") {
+					const trimmed = parsedValue.trim();
+					if (
+						(trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+						(trimmed.startsWith("{") && trimmed.endsWith("}"))
+					) {
+						try {
+							parsedValue = JSON.parse(trimmed);
+						} catch {
+							// zostaw jako tekst
+						}
+					}
+				}
+
+				entry.answers.push({
+					question_id: ans.question_id,
+					prompt: ans.question?.prompt ?? `Pytanie #${ans.question_id}`,
+					question_type: ans.question?.type ?? "TEXT",
+					value: parsedValue,
+					sort_order: ans.question?.sort_order ?? 0,
+				});
+			}
+
+			const responses = Array.from(groupedByUser.values())
+				.map((entry) => ({
+					...entry,
+					answers: entry.answers.sort((a, b) => a.sort_order - b.sort_order),
+				}))
+				.sort(
+					(a, b) =>
+						new Date(b.submitted_at).getTime() -
+						new Date(a.submitted_at).getTime(),
+				);
+
+			return res.json({ responses });
+		} catch (error) {
+			logger.error("[ONBOARDING SURVEY RESPONSES] Błąd pobierania:", error);
+			return res
+				.status(500)
+				.json({ error: "Błąd pobierania odpowiedzi ankiety" });
+		}
+	},
+);
 app.get("/api/admin/meetings-stats", authMiddleware, async (req: any, res) => {
 	try {
 		const userRole = req.user?.role;
@@ -17157,7 +17382,233 @@ app.put(
 		}
 	},
 );
+app.get(
+	"/api/admin/tasks/coordinator-overdue",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const role = String(req.user?.role || "").toLowerCase();
+			if (
+				!["admin", "board", "zarząd", "prezes", "wiceprezes"].includes(role)
+			) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
 
+			const now = new Date();
+			const elevatedRoles = new Set([
+				"admin",
+				"board",
+				"zarząd",
+				"prezes",
+				"wiceprezes",
+			]);
+
+			const [rawTasks, users, teams, teamLeaders] = await Promise.all([
+				(prisma as any).task.findMany({
+					where: {
+						status: { not: "done" },
+						due_date: { lt: now },
+					},
+					include: {
+						assignees: true,
+					},
+					orderBy: { due_date: "asc" },
+				}),
+				prisma.user.findMany({
+					select: {
+						id: true,
+						first_name: true,
+						last_name: true,
+						pillars: true,
+						roles: { select: { name: true } },
+					},
+				}),
+				prisma.team
+					.findMany({
+						select: { id: true, name: true },
+					})
+					.catch(() => []),
+				prisma.teamMember
+					.findMany({
+						where: { is_leader: true },
+						select: { team_id: true, user_id: true },
+					})
+					.catch(() => []),
+			]);
+
+			const leaderUserIds = new Set(teamLeaders.map((m) => Number(m.user_id)));
+			const teamLeaderByName = new Map<string, number>();
+			const teamIdToName = new Map<number, string>(
+				teams.map((t) => [Number(t.id), String(t.name)]),
+			);
+			for (const m of teamLeaders) {
+				const tName = teamIdToName.get(Number(m.team_id));
+				if (tName && !teamLeaderByName.has(tName)) {
+					teamLeaderByName.set(tName, Number(m.user_id));
+				}
+			}
+
+			const usersMap = new Map(
+				users.map((u) => {
+					const roleName = String(u.roles?.name || "");
+					const fullName =
+						`${u.first_name || ""} ${u.last_name || ""}`.trim() || "Nieznany";
+					return [
+						Number(u.id),
+						{
+							id: Number(u.id),
+							name: fullName,
+							role: roleName,
+							roleLower: roleName.toLowerCase(),
+						},
+					];
+				}),
+			);
+
+			const isCoord = (userId?: number | null) => {
+				if (!userId) return false;
+				if (leaderUserIds.has(Number(userId))) return true;
+				const r = usersMap.get(Number(userId))?.roleLower || "";
+				return (
+					r.includes("coord") ||
+					r.includes("koordynator") ||
+					r.includes("leader") ||
+					r.includes("lider")
+				);
+			};
+
+			const tasks = (Array.isArray(rawTasks) ? rawTasks : [])
+				.filter((t: any) => {
+					const due = t.due_date || t.dueDate;
+					if (!due || new Date(due) >= now) return false;
+
+					const rawAssignees = Array.isArray(t.assignees) ? t.assignees : [];
+					const assigneeIds: number[] = [];
+
+					for (const a of rawAssignees) {
+						const uid = Number(a.user_id ?? a.userId ?? 0);
+						if (uid > 0 && !assigneeIds.includes(uid)) assigneeIds.push(uid);
+					}
+
+					const assignedTo = Number(t.assigned_to ?? t.assignedTo ?? 0) || null;
+					if (assignedTo && !assigneeIds.includes(assignedTo)) {
+						assigneeIds.push(assignedTo);
+					}
+
+					// Jeśli wszyscy przypisani mają status "done", zadanie nie jest zaległe
+					if (rawAssignees.length > 0) {
+						const allDone = rawAssignees.every(
+							(a: any) => String(a.status) === "done",
+						);
+						if (allDone) return false;
+					} else if (String(t.status) === "done") {
+						return false;
+					}
+
+					const createdBy = Number(t.created_by ?? t.createdBy ?? 0) || null;
+					const coordId =
+						Number(t.coordinator_id ?? t.coordinatorId ?? 0) ||
+						(t.assigned_type === "team" && t.assigned_group
+							? teamLeaderByName.get(String(t.assigned_group)) || null
+							: null);
+
+					if (!isCoord(createdBy) && !isCoord(coordId)) return false;
+
+					// Wykluczamy tylko zadania przypisane wyłącznie do zarządu/adminów
+					if (assigneeIds.length > 0) {
+						const hasMember = assigneeIds.some((uid) => {
+							const r = usersMap.get(uid)?.roleLower || "";
+							return !elevatedRoles.has(r);
+						});
+						if (!hasMember) return false;
+					} else if (assignedTo) {
+						const r = usersMap.get(assignedTo)?.roleLower || "";
+						if (elevatedRoles.has(r)) return false;
+					}
+
+					return true;
+				})
+				.map((t: any) => {
+					const due = t.due_date || t.dueDate;
+					const createdBy = Number(t.created_by ?? t.createdBy ?? 0) || null;
+					const coordId =
+						Number(t.coordinator_id ?? t.coordinatorId ?? 0) ||
+						(t.assigned_type === "team" && t.assigned_group
+							? teamLeaderByName.get(String(t.assigned_group)) || null
+							: null) ||
+						createdBy;
+					const assignedTo = Number(t.assigned_to ?? t.assignedTo ?? 0) || null;
+
+					const rawAssignees = Array.isArray(t.assignees) ? t.assignees : [];
+					const formattedAssignees = rawAssignees.map((a: any) => {
+						const uid = Number(a.user_id ?? a.userId ?? 0);
+						return {
+							id: String(a.id ?? uid),
+							userId: String(uid),
+							userName: a.userName || usersMap.get(uid)?.name || "Nieznany",
+							status: a.status || "todo",
+						};
+					});
+
+					const doneAssignees = formattedAssignees.filter(
+						(a: any) => a.status === "done",
+					);
+					const pendingAssignees = formattedAssignees.filter(
+						(a: any) => a.status !== "done",
+					);
+
+					const coordUser = coordId ? usersMap.get(coordId) : undefined;
+					const creatorUser = createdBy ? usersMap.get(createdBy) : undefined;
+					const assigneeUser = assignedTo
+						? usersMap.get(assignedTo)
+						: undefined;
+
+					const assignedToName =
+						formattedAssignees.length > 1
+							? `${formattedAssignees.length} osób (ukończyło: ${doneAssignees.length}/${formattedAssignees.length})`
+							: formattedAssignees[0]?.userName ||
+								assigneeUser?.name ||
+								"Nieprzypisany";
+
+					return {
+						id: String(t.id),
+						title: t.title,
+						description: t.description || "",
+						status:
+							doneAssignees.length > 0 && pendingAssignees.length > 0
+								? "in_progress"
+								: t.status || "todo",
+						priority: t.priority || "medium",
+						dueDate: due,
+						createdBy: createdBy ? String(createdBy) : "",
+						createdByName: creatorUser?.name || "Nieznany",
+						createdByRole: creatorUser?.role || "",
+						coordinatorId: coordId ? String(coordId) : undefined,
+						coordinatorName:
+							coordUser?.name || creatorUser?.name || "Koordynator",
+						assignedTo: assignedTo ? String(assignedTo) : "",
+						assignedToName,
+						assignedUsers: formattedAssignees.map((a: any) => a.userId),
+						assignees: formattedAssignees,
+						assignedType: t.assigned_type || "user",
+						assignedGroup: t.assigned_group || "",
+						pillar: t.pillar || "",
+						remindersCount: Number(t.reminders_count ?? 0),
+						lastRemindedAt: t.last_reminded_at || null,
+						daysOverdue: Math.max(
+							1,
+							Math.ceil((now.getTime() - new Date(due).getTime()) / 86400000),
+						),
+					};
+				});
+
+			return res.json({ tasks });
+		} catch (error) {
+			logger.error("[ADMIN OVERDUE TASKS] Błąd:", error);
+			return res.status(500).json({ error: "Błąd pobierania zaległych zadań" });
+		}
+	},
+);
 /* 5. Utworzenie nowego spotkania */
 app.post("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 	const access = await checkAttendanceAccess(req);
