@@ -53,14 +53,6 @@ interface SurveySubmissionAdmin {
 	submitted_at?: string;
 	created_at?: string;
 	status?: string;
-	user?: {
-		id?: number | string;
-		name?: string;
-		full_name?: string;
-		email?: string;
-	};
-	user_name?: string;
-	user_email?: string;
 	answers: SurveyAnswerItem[];
 }
 
@@ -76,6 +68,27 @@ const formatAnswerValue = (value: unknown): string => {
 	if (Array.isArray(value)) return value.join(", ");
 	if (typeof value === "object") return JSON.stringify(value);
 	return String(value);
+};
+
+// Podpis wyłącznie z odpowiedzi na pytanie o imię i nazwisko (bez danych z konta)
+const getAnonymousRespondentLabel = (
+	sub: SurveySubmissionAdmin,
+	questions: EvaluationQuestionAdmin[],
+	index: number,
+): string => {
+	const nameQuestion =
+		questions.find((q) => /imi[eę]\s*(i|oraz)?\s*nazwisko/i.test(q.prompt)) ??
+		questions.find((q) => q.type === "TEXT" && q.sort_order <= 2);
+
+	if (nameQuestion) {
+		const ans = (sub.answers || []).find(
+			(a) => a.question_id === nameQuestion.id,
+		);
+		const raw = formatAnswerValue(ans?.value).trim();
+		if (raw && raw !== "—") return raw;
+	}
+
+	return `Anonim #${index + 1}`;
 };
 
 export function EvaluationSurveySection({
@@ -227,16 +240,6 @@ export function EvaluationSurveySection({
 		await fetchSurveyResponses(surveyId);
 	};
 
-	const getSubmissionUserLabel = (sub: SurveySubmissionAdmin) => {
-		const name =
-			sub.user?.full_name ||
-			sub.user?.name ||
-			sub.user_name ||
-			"Anonim / Nieznany";
-		const email = sub.user?.email || sub.user_email;
-		return email ? `${name} (${email})` : name;
-	};
-
 	const questionsList = useMemo(
 		() => activeSurvey?.questions ?? [],
 		[activeSurvey],
@@ -248,22 +251,26 @@ export function EvaluationSurveySection({
 		return questionsList.map((q) => {
 			const entries: Array<{
 				subId: string | number;
-				userLabel: string;
+				respondentLabel: string;
 				submittedAt?: string;
 				value: unknown;
 			}> = [];
 
-			for (const sub of submissions) {
+			submissions.forEach((sub, subIdx) => {
 				const found = (sub.answers || []).find((a) => a.question_id === q.id);
 				if (found && !isEmptyAnswerValue(found.value)) {
 					entries.push({
 						subId: sub.id,
-						userLabel: getSubmissionUserLabel(sub),
+						respondentLabel: getAnonymousRespondentLabel(
+							sub,
+							questionsList,
+							subIdx,
+						),
 						submittedAt: sub.submitted_at || sub.created_at,
 						value: found.value,
 					});
 				}
-			}
+			});
 
 			const answeredCount = entries.length;
 			let avg: number | null = null;
@@ -351,14 +358,18 @@ export function EvaluationSurveySection({
 			key: string;
 			questionId: number;
 			prompt: string;
-			userLabel: string;
+			respondentLabel: string;
 			submittedAt?: string;
 			valueText: string;
 			isEmpty: boolean;
 		}> = [];
 
-		for (const sub of submissions) {
-			const userLabel = getSubmissionUserLabel(sub);
+		submissions.forEach((sub, subIdx) => {
+			const respondentLabel = getAnonymousRespondentLabel(
+				sub,
+				questionsList,
+				subIdx,
+			);
 			const dateStr = sub.submitted_at || sub.created_at;
 			for (const q of questionsList) {
 				if (selectedQuestionId !== "ALL" && q.id !== selectedQuestionId)
@@ -370,7 +381,7 @@ export function EvaluationSurveySection({
 
 				if (term) {
 					const match =
-						userLabel.toLowerCase().includes(term) ||
+						respondentLabel.toLowerCase().includes(term) ||
 						q.prompt.toLowerCase().includes(term) ||
 						valueText.toLowerCase().includes(term);
 					if (!match) continue;
@@ -380,28 +391,37 @@ export function EvaluationSurveySection({
 					key: `${sub.id}-${q.id}`,
 					questionId: q.id,
 					prompt: q.prompt,
-					userLabel,
+					respondentLabel,
 					submittedAt: dateStr,
 					valueText,
 					isEmpty: empty,
 				});
 			}
-		}
+		});
 		return rows;
 	}, [submissions, questionsList, selectedQuestionId, responseSearch]);
 
-	// Widok „Po osobie” — filtrowanie
+	// Widok „Po osobie” — z etykietami wyłącznie z formularza
+	const labeledSubmissions = useMemo(
+		() =>
+			submissions.map((sub, idx) => ({
+				sub,
+				key: String(sub.id),
+				respondentLabel: getAnonymousRespondentLabel(sub, questionsList, idx),
+			})),
+		[submissions, questionsList],
+	);
+
 	const filteredSubmissions = useMemo(() => {
 		const term = responseSearch.trim().toLowerCase();
-		if (!term) return submissions;
-		return submissions.filter((sub) => {
-			const label = getSubmissionUserLabel(sub).toLowerCase();
-			if (label.includes(term)) return true;
+		if (!term) return labeledSubmissions;
+		return labeledSubmissions.filter(({ sub, respondentLabel }) => {
+			if (respondentLabel.toLowerCase().includes(term)) return true;
 			return (sub.answers || []).some((a) =>
 				formatAnswerValue(a.value).toLowerCase().includes(term),
 			);
 		});
-	}, [submissions, responseSearch]);
+	}, [labeledSubmissions, responseSearch]);
 
 	const toggleUserAccordion = (key: string) => {
 		setExpandedUserIds((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -409,7 +429,7 @@ export function EvaluationSurveySection({
 
 	const setAllUsersExpanded = (open: boolean) => {
 		const next: Record<string, boolean> = {};
-		for (const sub of filteredSubmissions) next[String(sub.id)] = open;
+		for (const item of filteredSubmissions) next[item.key] = open;
 		setExpandedUserIds(next);
 	};
 
@@ -419,18 +439,18 @@ export function EvaluationSurveySection({
 			`"${String(v ?? "").replaceAll('"', '""')}"`;
 
 		const headers = [
-			"Użytkownik",
+			"Podpis (z formularza)",
 			"Data wysłania",
 			...questionsList.map((q) => `#${q.sort_order} ${q.prompt}`),
 		];
 
-		const rows = submissions.map((sub) => {
+		const rows = submissions.map((sub, idx) => {
 			const answerMap = new Map<number, unknown>(
 				(sub.answers || []).map((a) => [a.question_id, a.value]),
 			);
 			const dateStr = sub.submitted_at || sub.created_at || "";
 			return [
-				getSubmissionUserLabel(sub),
+				getAnonymousRespondentLabel(sub, questionsList, idx),
 				dateStr,
 				...questionsList.map((q) => formatAnswerValue(answerMap.get(q.id))),
 			];
@@ -1042,7 +1062,8 @@ export function EvaluationSurveySection({
 								</h3>
 								<div className={styles.itemCard__sub}>
 									Wypełnień: <strong>{submissions.length}</strong> • Pytań:{" "}
-									<strong>{questionsList.length}</strong>
+									<strong>{questionsList.length}</strong> • Podpis wyłącznie z
+									pola imię i nazwisko
 								</div>
 							</div>
 							<div className={styles.modalCard__headerActions}>
@@ -1108,7 +1129,7 @@ export function EvaluationSurveySection({
 									placeholder={
 										responsesTab === "SUMMARY"
 											? "Filtruj pytania..."
-											: "Szukaj po osobie, pytaniu lub treści..."
+											: "Szukaj po podpisie z formularza, pytaniu lub treści..."
 									}
 									value={responseSearch}
 									onChange={(e) => setResponseSearch(e.target.value)}
@@ -1181,7 +1202,7 @@ export function EvaluationSurveySection({
 														formatAnswerValue(e.value)
 															.toLowerCase()
 															.includes(t) ||
-														e.userLabel.toLowerCase().includes(t),
+														e.respondentLabel.toLowerCase().includes(t),
 												)
 											);
 										})
@@ -1279,7 +1300,7 @@ export function EvaluationSurveySection({
 																	key={`${e.subId}-${idx}`}
 																	className={styles.responseItem__value}
 																>
-																	<strong>{e.userLabel}:</strong>{" "}
+																	<strong>{e.respondentLabel}:</strong>{" "}
 																	{formatAnswerValue(e.value)}
 																</div>
 															))}
@@ -1299,7 +1320,7 @@ export function EvaluationSurveySection({
 										<table className={styles.table}>
 											<thead>
 												<tr>
-													<th>Osoba</th>
+													<th>Podpis</th>
 													{selectedQuestionId === "ALL" && <th>Pytanie</th>}
 													<th>Odpowiedź</th>
 													<th>Data</th>
@@ -1308,7 +1329,9 @@ export function EvaluationSurveySection({
 											<tbody>
 												{byQuestionRows.map((row) => (
 													<tr key={row.key}>
-														<td style={{ fontWeight: 600 }}>{row.userLabel}</td>
+														<td style={{ fontWeight: 600 }}>
+															{row.respondentLabel}
+														</td>
 														{selectedQuestionId === "ALL" && (
 															<td style={{ maxWidth: 260 }}>{row.prompt}</td>
 														)}
@@ -1343,11 +1366,12 @@ export function EvaluationSurveySection({
 									</div>
 								)
 							) : filteredSubmissions.length === 0 ? (
-								<div className={styles.stateBox}>Brak pasujących osób.</div>
+								<div className={styles.stateBox}>
+									Brak pasujących wypełnień.
+								</div>
 							) : (
 								<div className={styles.responsesList}>
-									{filteredSubmissions.map((sub) => {
-										const key = String(sub.id);
+									{filteredSubmissions.map(({ sub, key, respondentLabel }) => {
 										const isExpanded = !!expandedUserIds[key];
 										const dateRaw = sub.submitted_at || sub.created_at;
 										const answeredCount = (sub.answers || []).filter(
@@ -1374,7 +1398,7 @@ export function EvaluationSurveySection({
 														) : (
 															<ChevronRight size={15} />
 														)}
-														{getSubmissionUserLabel(sub)}
+														{respondentLabel}
 													</span>
 													<span className={styles.responseCard__meta}>
 														<span className={styles.tag}>

@@ -35,6 +35,27 @@ interface WhatsNewModalProps {
 
 const DEFAULT_RELEASES: ChangelogRelease[] = [
 	{
+		version: "v2.12.4",
+		date: "21.12.2026",
+		headline: "Anonimowość ankiety ewaluacyjnej i podgląd zbiorczy odpowiedzi",
+		items: [
+			{
+				id: "2.12.4-1",
+				category: "fix",
+				title: "Anonimowość odpowiedzi w ankiecie ewaluacyjnej",
+				description:
+					"Zarząd oraz administratorzy nie widzą już kto z konta w systemie wysłał ankietę — odpowiedzi można wysyłać anonimowo, a rozróżnienie opiera się wyłącznie na polu „Imię i nazwisko” z formularza.",
+			},
+			{
+				id: "2.12.4-2",
+				category: "improvement",
+				title: "Podział odpowiedzi na widoki zbiorcze, po pytaniu i po osobie",
+				description:
+					"W modalu odpowiedzi dodano statystyki zbiorcze, tabelę podglądu dla pojedynczego pytania, zwijane karty wypełnień oraz eksport do CSV.",
+			},
+		],
+	},
+	{
 		version: "v2.12.3",
 		date: "21.12.2026",
 		headline:
