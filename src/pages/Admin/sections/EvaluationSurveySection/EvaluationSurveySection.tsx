@@ -39,6 +39,12 @@ const EVALUATION_TYPE_LABELS: Record<EvaluationQuestionType, string> = {
 	SCALE: "Ocena na skali",
 };
 
+const EXEMPT_SURVEY_EMAILS = new Set(["admin@silamlodych.pl"]);
+
+export function isExemptFromEvaluationSurvey(email?: string | null): boolean {
+	return EXEMPT_SURVEY_EMAILS.has((email ?? "").trim().toLowerCase());
+}
+
 type ResponsesTab = "SUMMARY" | "BY_QUESTION" | "BY_PERSON";
 
 interface SurveyAnswerItem {
@@ -245,9 +251,20 @@ export function EvaluationSurveySection({
 		[activeSurvey],
 	);
 
+	// Widok „Po osobie” — z etykietami wyłącznie z formularza
+	const labeledSubmissions = useMemo(
+		() =>
+			submissions.map((sub, idx) => ({
+				sub,
+				key: String(sub.id),
+				respondentLabel: getAnonymousRespondentLabel(sub, questionsList, idx),
+			})),
+		[submissions, questionsList],
+	);
+
 	// Zbiorcze statystyki na pytanie
 	const questionSummaries = useMemo(() => {
-		const totalSubmissions = submissions.length;
+		const totalSubmissions = labeledSubmissions.length;
 		return questionsList.map((q) => {
 			const entries: Array<{
 				subId: string | number;
@@ -256,21 +273,17 @@ export function EvaluationSurveySection({
 				value: unknown;
 			}> = [];
 
-			submissions.forEach((sub, subIdx) => {
+			for (const { sub, respondentLabel } of labeledSubmissions) {
 				const found = (sub.answers || []).find((a) => a.question_id === q.id);
 				if (found && !isEmptyAnswerValue(found.value)) {
 					entries.push({
 						subId: sub.id,
-						respondentLabel: getAnonymousRespondentLabel(
-							sub,
-							questionsList,
-							subIdx,
-						),
+						respondentLabel,
 						submittedAt: sub.submitted_at || sub.created_at,
 						value: found.value,
 					});
 				}
-			});
+			}
 
 			const answeredCount = entries.length;
 			let avg: number | null = null;
@@ -349,7 +362,7 @@ export function EvaluationSurveySection({
 				entries,
 			};
 		});
-	}, [questionsList, submissions]);
+	}, [questionsList, labeledSubmissions]);
 
 	// Widok „Po pytaniu” — spłaszczona lista z filtrem
 	const byQuestionRows = useMemo(() => {
@@ -364,12 +377,7 @@ export function EvaluationSurveySection({
 			isEmpty: boolean;
 		}> = [];
 
-		submissions.forEach((sub, subIdx) => {
-			const respondentLabel = getAnonymousRespondentLabel(
-				sub,
-				questionsList,
-				subIdx,
-			);
+		for (const { sub, respondentLabel } of labeledSubmissions) {
 			const dateStr = sub.submitted_at || sub.created_at;
 			for (const q of questionsList) {
 				if (selectedQuestionId !== "ALL" && q.id !== selectedQuestionId)
@@ -397,20 +405,9 @@ export function EvaluationSurveySection({
 					isEmpty: empty,
 				});
 			}
-		});
+		}
 		return rows;
-	}, [submissions, questionsList, selectedQuestionId, responseSearch]);
-
-	// Widok „Po osobie” — z etykietami wyłącznie z formularza
-	const labeledSubmissions = useMemo(
-		() =>
-			submissions.map((sub, idx) => ({
-				sub,
-				key: String(sub.id),
-				respondentLabel: getAnonymousRespondentLabel(sub, questionsList, idx),
-			})),
-		[submissions, questionsList],
-	);
+	}, [labeledSubmissions, questionsList, selectedQuestionId, responseSearch]);
 
 	const filteredSubmissions = useMemo(() => {
 		const term = responseSearch.trim().toLowerCase();
@@ -434,7 +431,7 @@ export function EvaluationSurveySection({
 	};
 
 	const handleExportResponsesCsv = () => {
-		if (!activeSurvey || submissions.length === 0) return;
+		if (!activeSurvey || labeledSubmissions.length === 0) return;
 		const escapeCsv = (v: unknown) =>
 			`"${String(v ?? "").replaceAll('"', '""')}"`;
 
@@ -444,13 +441,13 @@ export function EvaluationSurveySection({
 			...questionsList.map((q) => `#${q.sort_order} ${q.prompt}`),
 		];
 
-		const rows = submissions.map((sub, idx) => {
+		const rows = labeledSubmissions.map(({ sub, respondentLabel }) => {
 			const answerMap = new Map<number, unknown>(
 				(sub.answers || []).map((a) => [a.question_id, a.value]),
 			);
 			const dateStr = sub.submitted_at || sub.created_at || "";
 			return [
-				getAnonymousRespondentLabel(sub, questionsList, idx),
+				respondentLabel,
 				dateStr,
 				...questionsList.map((q) => formatAnswerValue(answerMap.get(q.id))),
 			];

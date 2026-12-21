@@ -7199,6 +7199,26 @@ app.post("/api/social/materials", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się dodać materiału" });
 	}
 });
+const EXEMPT_SURVEY_EMAILS = new Set(["admin@silamlodych.pl"]);
+
+async function isExemptSurveyUser(req: any, userId: number): Promise<boolean> {
+	const tokenEmail = String(req.user?.email || "")
+		.trim()
+		.toLowerCase();
+	if (tokenEmail) {
+		return EXEMPT_SURVEY_EMAILS.has(tokenEmail);
+	}
+
+	const dbUser = await prisma.user.findUnique({
+		where: { id: userId },
+		select: { email: true },
+	});
+	const dbEmail = String(dbUser?.email || "")
+		.trim()
+		.toLowerCase();
+	return EXEMPT_SURVEY_EMAILS.has(dbEmail);
+}
+
 // 1. Pobierz aktywną ankietę ewaluacyjną dla zalogowanego usera
 app.get(
 	"/api/onboarding/survey/active",
@@ -7208,6 +7228,14 @@ app.get(
 			const userId = Number(req.user?.id);
 			if (!userId || Number.isNaN(userId)) {
 				return res.status(401).json({ error: "Brak autoryzacji" });
+			}
+
+			if (await isExemptSurveyUser(req, userId)) {
+				return res.json({
+					survey: null,
+					reason: "EXEMPT_ADMIN",
+					answers: [],
+				});
 			}
 
 			const now = new Date();
@@ -7299,6 +7327,10 @@ app.post(
 			}
 			if (!surveyId || Number.isNaN(surveyId)) {
 				return res.status(400).json({ error: "Nieprawidłowe ID ankiety" });
+			}
+
+			if (await isExemptSurveyUser(req, userId)) {
+				return res.json({ success: true, exempt: true });
 			}
 
 			const survey = await prisma.onboardingSurvey.findUnique({
