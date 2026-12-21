@@ -3819,6 +3819,7 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 		const userId = req.user?.id;
 		const userRole = req.user?.role;
 		const isLeader = req.user?.isLeader || false;
+		const parsedUserId = parseInt(userId, 10);
 
 		console.log(" [TASKS] === START ===");
 		console.log(" [TASKS] User ID:", userId);
@@ -3830,105 +3831,129 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 
 		if (userRole === "admin" || userRole === "board") {
 			whereCondition = {};
-		} else if (isLeader === true) {
-			const leaderTeams = await prisma.teamMember.findMany({
+		} else {
+			const userTeams = await prisma.teamMember.findMany({
 				where: {
-					user_id: parseInt(userId),
-					is_leader: true,
-					team: {
-						name: { contains: "Filar" },
-					},
+					user_id: parsedUserId,
 				},
 				include: {
 					team: true,
 				},
 			});
 
-			console.log(" [TASKS] Leader Teams found:", leaderTeams.length);
-			console.log(
-				" [TASKS] Leader Teams (raw):",
-				JSON.stringify(leaderTeams, null, 2),
+			const userTeamNames = Array.from(
+				new Set(
+					userTeams.map((tm: any) => tm.team?.name?.trim()).filter(Boolean),
+				),
 			);
 
-			const pillarNames = leaderTeams
-				.map((tm: any) => tm.team?.name?.replace("Filar ", ""))
-				.filter(Boolean);
-
-			console.log(" [TASKS] Pillar Names (after replace):", pillarNames);
-
-			if (pillarNames.length > 0) {
-				console.log(
-					" [TASKS] Building WHERE condition for coordinator with pillars:",
-					pillarNames,
-				);
-
-				whereCondition = {
-					OR: [
-						...pillarNames.map((name) => ({
-							pillar: { contains: name },
-						})),
-						{
-							assigned_type: "pillar",
-							assigned_group: { in: pillarNames },
-						},
-						{ assigned_to: parseInt(userId) },
-						{
-							assigned_users: {
-								contains: `"${userId}"`,
+			const teamTaskFilter =
+				userTeamNames.length > 0
+					? [
+							{
+								assigned_type: "team",
+								assigned_group: { in: userTeamNames },
 							},
-						},
-						{ created_by: parseInt(userId) },
-					],
-				};
+						]
+					: [];
 
-				console.log(
-					" [TASKS] WHERE condition (coordinator):",
-					JSON.stringify(whereCondition, null, 2),
+			if (isLeader === true) {
+				const leaderTeams = userTeams.filter(
+					(tm: any) =>
+						tm.is_leader === true && tm.team?.name?.includes("Filar"),
 				);
+
+				console.log(" [TASKS] Leader Teams found:", leaderTeams.length);
+				console.log(
+					" [TASKS] Leader Teams (raw):",
+					JSON.stringify(leaderTeams, null, 2),
+				);
+
+				const pillarNames = leaderTeams
+					.map((tm: any) => tm.team?.name?.replace("Filar ", "").trim())
+					.filter(Boolean);
+
+				console.log(" [TASKS] Pillar Names (after replace):", pillarNames);
+
+				if (pillarNames.length > 0) {
+					console.log(
+						" [TASKS] Building WHERE condition for coordinator with pillars:",
+						pillarNames,
+					);
+
+					whereCondition = {
+						OR: [
+							...pillarNames.map((name) => ({
+								pillar: { contains: name },
+							})),
+							{
+								assigned_type: "pillar",
+								assigned_group: { in: pillarNames },
+							},
+							...teamTaskFilter,
+							{ assigned_to: parsedUserId },
+							{
+								assigned_users: {
+									contains: `"${userId}"`,
+								},
+							},
+							{ created_by: parsedUserId },
+						],
+					};
+
+					console.log(
+						" [TASKS] WHERE condition (coordinator):",
+						JSON.stringify(whereCondition, null, 2),
+					);
+				} else {
+					console.log(
+						" [TASKS] No pillar teams found, using basic + team filter",
+					);
+
+					whereCondition = {
+						OR: [
+							...teamTaskFilter,
+							{ assigned_to: parsedUserId },
+							{
+								assigned_users: {
+									contains: `"${userId}"`,
+								},
+							},
+							{ created_by: parsedUserId },
+						],
+					};
+
+					console.log(
+						" [TASKS] WHERE condition (basic):",
+						JSON.stringify(whereCondition, null, 2),
+					);
+				}
 			} else {
-				console.log(" [TASKS] No pillar teams found, using basic filter");
+				console.log(" [TASKS] Regular member - team + own + created tasks");
 
 				whereCondition = {
 					OR: [
-						{ assigned_to: parseInt(userId) },
+						...teamTaskFilter,
+						{ assigned_to: parsedUserId },
 						{
 							assigned_users: {
 								contains: `"${userId}"`,
 							},
 						},
-						{ created_by: parseInt(userId) }, // ← DODAJ TĘ LINIĘ
+						{
+							assigned_users: {
+								contains: `${userId}`,
+							},
+						},
+						{ created_by: parsedUserId },
 					],
 				};
 
 				console.log(
-					" [TASKS] WHERE condition (basic):",
+					" [TASKS] WHERE condition (member):",
 					JSON.stringify(whereCondition, null, 2),
 				);
 			}
-		} else {
-			console.log(" [TASKS] Regular member - own + created tasks");
-
-			whereCondition = {
-				OR: [
-					{ assigned_to: parseInt(userId) },
-					{
-						assigned_users: {
-							contains: `"${userId}"`,
-						},
-					},
-					{
-						assigned_users: {
-							contains: `${userId}`,
-						},
-					},
-					{ created_by: parseInt(userId) },
-				],
-			};
-
-			console.log(
-				" [TASKS] WHERE condition (member):",
-				JSON.stringify(whereCondition, null, 2),
-			);
 		}
 
 		console.log(" [TASKS] Query params:", req.query);
@@ -3937,7 +3962,7 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 			if (req.query.leaderId) {
 				console.log(" [TASKS] Filtering by leaderId:", req.query.leaderId);
 
-				const leaderId = parseInt(req.query.leaderId as string);
+				const leaderId = parseInt(req.query.leaderId as string, 10);
 				const leaderTeams = await prisma.teamMember.findMany({
 					where: {
 						user_id: leaderId,
@@ -3952,7 +3977,7 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 				});
 
 				const pillarNames = leaderTeams
-					.map((tm: any) => tm.team?.name?.replace("Filar ", ""))
+					.map((tm: any) => tm.team?.name?.replace("Filar ", "").trim())
 					.filter(Boolean);
 
 				console.log(" [TASKS] Leader teams for leaderId:", pillarNames);
@@ -3979,7 +4004,9 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 
 			if (req.query.userId && !req.query.leaderId) {
 				console.log(" [TASKS] Filtering by userId:", req.query.userId);
-				whereCondition = { assigned_to: parseInt(req.query.userId as string) };
+				whereCondition = {
+					assigned_to: parseInt(req.query.userId as string, 10),
+				};
 				console.log(
 					" [TASKS] WHERE after userId filter:",
 					JSON.stringify(whereCondition, null, 2),
@@ -5658,7 +5685,7 @@ app.get("/api/profile", authMiddleware, async (req: any, res) => {
 		}
 
 		const user = await prisma.user.findUnique({
-			where: { id: parseInt(userId) },
+			where: { id: parseInt(userId, 10) },
 			include: {
 				roles: true,
 				team_members: {
@@ -5677,8 +5704,18 @@ app.get("/api/profile", authMiddleware, async (req: any, res) => {
 		const leaderTeam = user.team_members.find(
 			(tm: any) => tm.is_leader === true,
 		);
-		const teamName = leaderTeam?.team?.name || null;
-		const teamId = leaderTeam?.team_id?.toString() || null;
+		const primaryMembership = leaderTeam || user.team_members?.[0] || null;
+		const teamName = primaryMembership?.team?.name || null;
+		const teamId = primaryMembership?.team_id?.toString() || null;
+
+		const teamIds = Array.from(
+			new Set(
+				user.team_members
+					.map((tm: any) => tm.team_id)
+					.filter((id: any) => id !== null && id !== undefined)
+					.map((id: any) => String(id)),
+			),
+		);
 
 		let pillarName = null;
 		let pillarId = null;
@@ -5715,6 +5752,8 @@ app.get("/api/profile", authMiddleware, async (req: any, res) => {
 			role: mapRoleId(user.role_id),
 			function: user.functional_role || "Członek",
 			team: teamString,
+			teams,
+			teamIds,
 			pillar: pillar,
 			pillars: pillarList,
 			coordinatorPillars: coordinatorPillars,

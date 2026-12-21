@@ -134,6 +134,8 @@ interface CurrentUser {
 	role: string;
 	teamId?: string;
 	teamName?: string;
+	teams?: string[];
+	teamIds?: string[];
 	pillarId?: string;
 	pillarName?: string;
 	isLeader?: boolean;
@@ -305,13 +307,39 @@ const canViewTask = (task: Task, user: CurrentUser): boolean => {
 		return true;
 	}
 
-	if (task.assignedType === "team" && task.assignedGroup) {
-		if (user.teamName && task.assignedGroup === user.teamName) {
+	const norm = (v?: string | null) => (v || "").trim().toLowerCase();
+	const groupNorm = norm(task.assignedGroup);
+	const teamNorm = norm(user.teamName);
+	const pillarNorm = norm(user.pillarName);
+
+	if (task.assignedType === "team" && groupNorm) {
+		if (
+			(teamNorm &&
+				(groupNorm === teamNorm ||
+					groupNorm.includes(teamNorm) ||
+					teamNorm.includes(groupNorm))) ||
+			(user.teamId && task.assignedGroup === String(user.teamId))
+		) {
 			return true;
 		}
-		if (user.teamId && task.assignedGroup === String(user.teamId)) {
+	}
+
+	if (task.assignedType === "pillar" && groupNorm && pillarNorm) {
+		if (
+			groupNorm === pillarNorm ||
+			groupNorm.includes(pillarNorm) ||
+			pillarNorm.includes(groupNorm)
+		) {
 			return true;
 		}
+	}
+
+	if (
+		task.assignedType === "role" &&
+		groupNorm &&
+		norm(user.role) === groupNorm
+	) {
+		return true;
 	}
 
 	if (user.isLeader === true && task.pillar && user.pillarName) {
@@ -2875,8 +2903,8 @@ export default function Tasks() {
 					`${userData.firstName || ""} ${userData.lastName || ""}`.trim() ||
 					"Użytkownik",
 				role: userData.role || "member",
-				teamId: userData.teamId?.toString(),
-				teamName: userData.teamName,
+				teamId: (userData.teamId ?? userData.team_id)?.toString(),
+				teamName: userData.teamName ?? userData.team_name,
 				pillarId: userData.pillarId?.toString(),
 				pillarName: userData.pillarName,
 				isLeader: userData.isLeader === true,
@@ -2955,7 +2983,12 @@ export default function Tasks() {
 						tags: Array.isArray(task.tags) ? task.tags : [],
 						assignees,
 						assignedType: task.assigned_type || task.assignedType || "user",
-						assignedGroup: task.assigned_group || task.assignedGroup || "",
+						assignedGroup:
+							task.assigned_group ||
+							task.assignedGroup ||
+							task.assigned_group_name ||
+							task.team?.name ||
+							"",
 						coordinatorId: task.coordinator_id
 							? String(task.coordinator_id)
 							: task.coordinatorId,
