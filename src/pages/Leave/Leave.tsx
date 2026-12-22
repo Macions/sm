@@ -1098,31 +1098,46 @@ export default function Leave({ title }: { title?: string }) {
 		note?: string,
 	) => {
 		try {
-			const res = await fetch(`/api/leaves/${id}/status`, {
-				method: "PATCH",
+			const res = await fetch(`/api/leaves/${id}`, {
+				method: "PUT",
 				headers: getAuthHeaders(),
-				body: JSON.stringify({ status, comment: note }),
+				body: JSON.stringify({
+					status,
+					comment: note,
+					review_comment: note,
+				}),
 			});
-			if (!res.ok) throw new Error("Błąd zmiany statusu");
+			if (!res.ok) {
+				const err = await res.json().catch(() => ({}));
+				throw new Error(err.error || "Błąd zmiany statusu");
+			}
 			toast.success(`Status zmieniony na: ${STATUS_LABELS[status]}`);
 			setSelectedIds((prev) => prev.filter((item) => item !== id));
 			await loadData(true);
 		} catch (err) {
 			logger.error("[Leave] Błąd zmiany statusu:", err);
-			toast.error("Nie udało się zmienić statusu wniosku");
+			toast.error(
+				err instanceof Error
+					? err.message
+					: "Nie udało się zmienić statusu wniosku",
+			);
 		}
 	};
 
 	const handleBulkStatus = async (status: "approved" | "rejected") => {
 		if (!selectedIds.length) return;
+		const headers = getAuthHeaders();
 		const results = await Promise.allSettled(
 			selectedIds.map((id) =>
-				fetch(`/api/leaves/${id}/status`, {
-					method: "PATCH",
-					headers: getAuthHeaders(),
+				fetch(`/api/leaves/${id}`, {
+					method: "PUT",
+					headers,
 					body: JSON.stringify({ status }),
-				}).then((r) => {
-					if (!r.ok) throw new Error(id);
+				}).then(async (r) => {
+					if (!r.ok) {
+						const err = await r.json().catch(() => ({}));
+						throw new Error(err.error || id);
+					}
 				}),
 			),
 		);
