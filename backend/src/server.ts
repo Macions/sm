@@ -7775,7 +7775,102 @@ app.post(
 		}
 	},
 );
+app.post(
+	"/api/onboarding/admin/surveys",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isFollowupAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
 
+			const {
+				title,
+				description,
+				is_active = true,
+				allow_skip = true,
+				max_skips = null,
+				skip_snooze_mins = 20,
+				starts_at,
+				ends_at,
+			} = req.body ?? {};
+
+			if (!title || !String(title).trim()) {
+				return res.status(400).json({ error: "Nazwa ankiety jest wymagana" });
+			}
+
+			const baseSlug =
+				String(req.body?.slug || title)
+					.toLowerCase()
+					.normalize("NFD")
+					.replace(/[\u0300-\u036f]/g, "")
+					.replace(/[^a-z0-9]+/g, "-")
+					.replace(/^-+|-+$/g, "")
+					.slice(0, 60) || "survey";
+
+			const slug = `${baseSlug}-${Date.now().toString(36)}`;
+
+			const created = await (prisma as any).onboardingSurvey.create({
+				data: {
+					slug,
+					title: String(title).trim(),
+					description: description ? String(description).trim() : null,
+					is_active: Boolean(is_active),
+					allow_skip: Boolean(allow_skip),
+					max_skips:
+						max_skips === null || max_skips === undefined || max_skips === ""
+							? null
+							: Math.max(0, Number(max_skips) || 0),
+					skip_snooze_mins: Math.max(1, Number(skip_snooze_mins) || 20),
+					starts_at: starts_at ? new Date(starts_at) : new Date(),
+					ends_at: ends_at
+						? new Date(ends_at)
+						: new Date(Date.now() + 30 * 86400000),
+				},
+				include: {
+					questions: {
+						orderBy: [{ sort_order: "asc" }, { id: "asc" }],
+					},
+				},
+			});
+
+			return res.status(201).json({ survey: created, id: created.id });
+		} catch (error: any) {
+			logger.error("[SURVEY ADMIN] Błąd tworzenia ankiety:", error);
+			return res.status(500).json({
+				error: "Błąd tworzenia ankiety",
+				code: error?.code,
+				meta: error?.meta,
+				message: error?.message,
+			});
+		}
+	},
+);
+app.delete(
+	"/api/onboarding/admin/surveys/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isFollowupAdmin(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const surveyId = Number(req.params.id);
+			if (!Number.isInteger(surveyId) || surveyId <= 0) {
+				return res.status(400).json({ error: "Nieprawidłowe ID ankiety" });
+			}
+
+			await (prisma as any).onboardingSurvey.delete({
+				where: { id: surveyId },
+			});
+
+			return res.json({ ok: true });
+		} catch (error) {
+			logger.error("[SURVEY ADMIN] Błąd usuwania ankiety:", error);
+			return res.status(500).json({ error: "Błąd usuwania ankiety" });
+		}
+	},
+);
 // 4. Admin: włączanie/wyłączanie, kolejność, wymagalność i edycja pytania
 app.patch(
 	"/api/onboarding/admin/surveys/questions/:questionId",
@@ -18157,7 +18252,19 @@ app.put("/api/admin/maintenance", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się zmienić trybu" });
 	}
 });
-app.listen(port, () => {
+const server = app.listen(Number(port) || 3000, () => {
 	console.log(`Serwer uruchomiony na porcie ${port}`);
 	verifyMailer();
+});
+
+server.on("error", (err) => {
+	console.error("[SERVER LISTEN ERROR]", err);
+});
+
+process.on("unhandledRejection", (reason) => {
+	console.error("[UNHANDLED REJECTION]", reason);
+});
+
+process.on("uncaughtException", (err) => {
+	console.error("[UNCAUGHT EXCEPTION]", err);
 });

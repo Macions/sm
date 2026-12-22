@@ -1,7 +1,13 @@
 import { logger } from "@/utils/logger";
 import { safeNavigate } from "@/utils/safeNavigation";
 import { useNavigate } from "react-router-dom";
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, {
+	useState,
+	useEffect,
+	useMemo,
+	useRef,
+	useCallback,
+} from "react";
 import toast from "react-hot-toast";
 import {
 	CheckCircle,
@@ -9,6 +15,7 @@ import {
 	ArrowLeft,
 	BookOpen,
 	Clock,
+	ListChecks,
 } from "lucide-react";
 import styles from "./Onboarding.module.css";
 
@@ -75,6 +82,7 @@ export interface ActiveOnboardingSurvey {
 	skip_snooze_mins: number;
 	questions: SurveyQuestion[];
 	userState?: SurveyUserState | null;
+	answers?: StoredSurveyAnswer[];
 }
 
 export interface StoredSurveyAnswer {
@@ -83,6 +91,16 @@ export interface StoredSurveyAnswer {
 }
 
 type SurveyAnswerValue = string | number | boolean | string[];
+type AnswersBySurvey = Record<number, Record<number, SurveyAnswerValue>>;
+
+interface ActiveSurveysApiResponse {
+	surveys?: ActiveOnboardingSurvey[];
+	survey?: ActiveOnboardingSurvey | null;
+	answers?: StoredSurveyAnswer[];
+	answersBySurveyId?: Record<number, StoredSurveyAnswer[]>;
+	reason?: "NOT_ACTIVE" | "COMPLETED" | "SNOOZED" | "NO_QUESTIONS";
+	snoozed_until?: string | null;
+}
 
 interface EvaluationPageProps {
 	questionsPerPage?: number;
@@ -131,6 +149,56 @@ const formatDatePl = (iso: string): string => {
 	});
 };
 
+const normalizeSurveyQuestions = (
+	survey: ActiveOnboardingSurvey,
+): ActiveOnboardingSurvey => {
+	const activeQuestions = (survey.questions || [])
+		.filter((q) => q.is_active)
+		.sort((a, b) => a.sort_order - b.sort_order);
+	return { ...survey, questions: activeQuestions };
+};
+
+const buildInitialAnswersForSurvey = (
+	survey: ActiveOnboardingSurvey,
+	storedAnswers?: StoredSurveyAnswer[],
+): Record<number, SurveyAnswerValue> => {
+	const initial: Record<number, SurveyAnswerValue> = {};
+
+	survey.questions.forEach((q) => {
+		if (q.type === "MULTIPLE_CHOICE") {
+			initial[q.id] = [];
+		} else if (q.type === "BOOLEAN") {
+			initial[q.id] = false;
+		} else if (q.type === "SCALE") {
+			const opts = parseOptions(q.options);
+			initial[q.id] = opts.min ?? 1;
+		} else {
+			initial[q.id] = "";
+		}
+	});
+
+	(storedAnswers || []).forEach((ans) => {
+		const q = survey.questions.find((item) => item.id === ans.question_id);
+		if (!q) return;
+
+		if (q.type === "MULTIPLE_CHOICE") {
+			initial[q.id] = parseMultiAnswer(ans.value_text);
+		} else if (q.type === "BOOLEAN") {
+			initial[q.id] = ans.value_text === "true";
+		} else if (q.type === "NUMBER" || q.type === "SCALE") {
+			const num = Number(ans.value_text);
+			initial[q.id] =
+				Number.isFinite(num) && ans.value_text !== ""
+					? num
+					: (ans.value_text ?? "");
+		} else {
+			initial[q.id] = ans.value_text ?? "";
+		}
+	});
+
+	return initial;
+};
+
 export default function OnboardingSurveyEvaluation({
 	questionsPerPage = 4,
 	redirectTo = "/dashboard",
@@ -143,122 +211,158 @@ export default function OnboardingSurveyEvaluation({
 	const overlayRef = useRef<HTMLDivElement | null>(null);
 
 	const [isLoading, setIsLoading] = useState(true);
-	const [survey, setSurvey] = useState<ActiveOnboardingSurvey | null>(null);
-	const [answers, setAnswers] = useState<Record<number, SurveyAnswerValue>>({});
-	const [pageIndex, setPageIndex] = useState(0);
+	const [surveys, setSurveys] = useState<ActiveOnboardingSurvey[]>([]);
+	const [activeSurveyId, setActiveSurveyId] = useState<number | null>(null);
+	const [completedSurveyIds, setCompletedSurveyIds] = useState<number[]>([]);
+	const [answersBySurvey, setAnswersBySurvey] = useState<AnswersBySurvey>({});
+	const [pageBySurvey, setPageBySurvey] = useState<Record<number, number>>({});
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [isSkipping, setIsSkipping] = useState(false);
 	const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+	const activeSurvey = useMemo(
+		() => surveys.find((s) => s.id === activeSurveyId) ?? surveys[0] ?? null,
+		[surveys, activeSurveyId],
+	);
+
+	const currentSurveyId = activeSurvey?.id ?? null;
+	const pageIndex = currentSurveyId ? (pageBySurvey[currentSurveyId] ?? 0) : 0;
 
 	useEffect(() => {
 		overlayRef.current?.scrollTo({
 			top: 0,
 			behavior: "instant" as ScrollBehavior,
 		});
-	}, [pageIndex, isLoading]);
+	}, [pageIndex, currentSurveyId, isLoading]);
+
+	const fetchSurveysPayload = async (
+		token: string,
+	): Promise<{
+		list: ActiveOnboardingSurvey[];
+		answersMap: Record<number, StoredSurveyAnswer[]>;
+		reason?: ActiveSurveysApiResponse["reason"];
+		snoozedUntil?: string | null;
+	}> => {
+		let res = await fetch("/api/onboarding/surveys/active", {
+			headers: { Authorization: `Bearer ${token}` },
+		});
+
+		if (res.status === 404) {
+			res = await fetch("/api/onboarding/survey/active", {
+				headers: { Authorization: `Bearer ${token}` },
+			});
+		}
+
+		if (res.status === 204) {
+			return { list: [], answersMap: {} };
+		}
+
+		if (!res.ok) {
+			throw new Error("Nie udało się pobrać ankiet ewaluacyjnych");
+		}
+
+		const data: ActiveSurveysApiResponse = await res.json();
+		const answersMap: Record<number, StoredSurveyAnswer[]> = {
+			...(data.answersBySurveyId || {}),
+		};
+
+		let list: ActiveOnboardingSurvey[] = [];
+		if (Array.isArray(data.surveys)) {
+			list = data.surveys.map(normalizeSurveyQuestions);
+			list.forEach((s) => {
+				if (s.answers) {
+					answersMap[s.id] = s.answers;
+				}
+			});
+		} else if (data.survey) {
+			const normalized = normalizeSurveyQuestions(data.survey);
+			list = [normalized];
+			if (data.answers) {
+				answersMap[normalized.id] = data.answers;
+			} else if (normalized.answers) {
+				answersMap[normalized.id] = normalized.answers;
+			}
+		}
+
+		return {
+			list,
+			answersMap,
+			reason: data.reason,
+			snoozedUntil: data.snoozed_until,
+		};
+	};
+
+	const loadSurveys = useCallback(async (preferredSurveyId?: number | null) => {
+		try {
+			const token = localStorage.getItem("accessToken");
+			if (!token) {
+				setStatusMessage("Brak aktywnej sesji. Zaloguj się ponownie.");
+				setSurveys([]);
+				setIsLoading(false);
+				return;
+			}
+
+			const { list, answersMap, reason, snoozedUntil } =
+				await fetchSurveysPayload(token);
+
+			const pendingSurveys = list.filter(
+				(s) => !s.userState?.completed_at && s.questions.length > 0,
+			);
+
+			if (pendingSurveys.length === 0) {
+				setSurveys([]);
+				setActiveSurveyId(null);
+				if (reason === "COMPLETED") {
+					setStatusMessage("Wszystkie ankiety ewaluacyjne zostały wypełnione.");
+				} else if (reason === "SNOOZED" && snoozedUntil) {
+					setStatusMessage(
+						`Ankiety zostały odłożone do ${formatDatePl(snoozedUntil)}.`,
+					);
+				} else {
+					setStatusMessage("Obecnie brak aktywnej ankiety ewaluacyjnej.");
+				}
+				setIsLoading(false);
+				return;
+			}
+
+			setAnswersBySurvey((prev) => {
+				const next: AnswersBySurvey = { ...prev };
+				pendingSurveys.forEach((s) => {
+					const built = buildInitialAnswersForSurvey(s, answersMap[s.id]);
+					next[s.id] = prev[s.id] ? { ...built, ...prev[s.id] } : built;
+				});
+				return next;
+			});
+
+			setSurveys(pendingSurveys);
+			setActiveSurveyId((prev) => {
+				const targetId = preferredSurveyId ?? prev;
+				if (targetId && pendingSurveys.some((s) => s.id === targetId)) {
+					return targetId;
+				}
+				return pendingSurveys[0].id;
+			});
+			setStatusMessage(null);
+		} catch (err) {
+			logger.error("Błąd ładowania ankiet ewaluacyjnych:", err);
+			toast.error("Nie udało się załadować ankiet ewaluacyjnych");
+			setStatusMessage("Wystąpił błąd podczas pobierania ankiet.");
+		} finally {
+			setIsLoading(false);
+		}
+	}, []);
 
 	useEffect(() => {
 		if (initializedRef.current) return;
 		initializedRef.current = true;
+		loadSurveys();
+	}, [loadSurveys]);
 
-		const loadSurvey = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				if (!token) {
-					setStatusMessage("Brak aktywnej sesji. Zaloguj się ponownie.");
-					setIsLoading(false);
-					return;
-				}
+	const questions = activeSurvey?.questions ?? [];
+	const currentAnswers = currentSurveyId
+		? (answersBySurvey[currentSurveyId] ?? {})
+		: {};
 
-				const res = await fetch("/api/onboarding/survey/active", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-
-				if (res.status === 204) {
-					setSurvey(null);
-					setStatusMessage("Obecnie brak aktywnej ankiety ewaluacyjnej.");
-					setIsLoading(false);
-					return;
-				}
-
-				if (!res.ok) {
-					throw new Error("Nie udało się pobrać ankiety ewaluacyjnej");
-				}
-
-				const data: {
-					survey: ActiveOnboardingSurvey | null;
-					answers?: StoredSurveyAnswer[];
-					reason?: "NOT_ACTIVE" | "COMPLETED" | "SNOOZED" | "NO_QUESTIONS";
-					snoozed_until?: string | null;
-				} = await res.json();
-
-				if (!data.survey) {
-					setSurvey(null);
-					if (data.reason === "COMPLETED") {
-						setStatusMessage("Ta ankieta ewaluacyjna została już wypełniona.");
-					} else if (data.reason === "SNOOZED" && data.snoozed_until) {
-						setStatusMessage(
-							`Ankieta została odłożona do ${formatDatePl(data.snoozed_until)}.`,
-						);
-					} else {
-						setStatusMessage("Obecnie brak aktywnej ankiety ewaluacyjnej.");
-					}
-					setIsLoading(false);
-					return;
-				}
-
-				const activeQuestions = (data.survey.questions || [])
-					.filter((q) => q.is_active)
-					.sort((a, b) => a.sort_order - b.sort_order);
-
-				const initialAnswers: Record<number, SurveyAnswerValue> = {};
-				activeQuestions.forEach((q) => {
-					if (q.type === "MULTIPLE_CHOICE") {
-						initialAnswers[q.id] = [];
-					} else if (q.type === "BOOLEAN") {
-						initialAnswers[q.id] = false;
-					} else if (q.type === "SCALE") {
-						const opts = parseOptions(q.options);
-						initialAnswers[q.id] = opts.min ?? 1;
-					} else {
-						initialAnswers[q.id] = "";
-					}
-				});
-
-				(data.answers || []).forEach((ans) => {
-					const q = activeQuestions.find((item) => item.id === ans.question_id);
-					if (!q) return;
-
-					if (q.type === "MULTIPLE_CHOICE") {
-						initialAnswers[q.id] = parseMultiAnswer(ans.value_text);
-					} else if (q.type === "BOOLEAN") {
-						initialAnswers[q.id] = ans.value_text === "true";
-					} else if (q.type === "NUMBER" || q.type === "SCALE") {
-						const num = Number(ans.value_text);
-						initialAnswers[q.id] =
-							Number.isFinite(num) && ans.value_text !== ""
-								? num
-								: (ans.value_text ?? "");
-					} else {
-						initialAnswers[q.id] = ans.value_text ?? "";
-					}
-				});
-
-				setSurvey({ ...data.survey, questions: activeQuestions });
-				setAnswers(initialAnswers);
-			} catch (err) {
-				logger.error("Błąd ładowania ankiety ewaluacyjnej:", err);
-				toast.error("Nie udało się załadować ankiety ewaluacyjnej");
-				setStatusMessage("Wystąpił błąd podczas pobierania ankiety.");
-			} finally {
-				setIsLoading(false);
-			}
-		};
-
-		loadSurvey();
-	}, []);
-
-	const questions = survey?.questions ?? [];
 	const totalPages = Math.max(
 		1,
 		Math.ceil(questions.length / questionsPerPage),
@@ -268,21 +372,33 @@ export default function OnboardingSurveyEvaluation({
 		return questions.slice(start, start + questionsPerPage);
 	}, [questions, pageIndex, questionsPerPage]);
 
-	const skipCount = survey?.userState?.skip_count ?? 0;
-	const maxSkips = survey?.max_skips ?? null;
+	const skipCount = activeSurvey?.userState?.skip_count ?? 0;
+	const maxSkips = activeSurvey?.max_skips ?? null;
 	const remainingSkips =
 		maxSkips === null ? null : Math.max(0, maxSkips - skipCount);
 	const canSkip =
-		Boolean(survey?.allow_skip) &&
+		Boolean(activeSurvey?.allow_skip) &&
 		(remainingSkips === null || remainingSkips > 0);
 
+	const setPageForCurrentSurvey = (nextPage: number) => {
+		if (!currentSurveyId) return;
+		setPageBySurvey((prev) => ({ ...prev, [currentSurveyId]: nextPage }));
+	};
+
 	const setAnswer = (questionId: number, value: SurveyAnswerValue) => {
-		setAnswers((prev) => ({ ...prev, [questionId]: value }));
+		if (!currentSurveyId) return;
+		setAnswersBySurvey((prev) => ({
+			...prev,
+			[currentSurveyId]: {
+				...(prev[currentSurveyId] ?? {}),
+				[questionId]: value,
+			},
+		}));
 	};
 
 	const toggleChoice = (questionId: number, choice: string) => {
-		const current = Array.isArray(answers[questionId])
-			? (answers[questionId] as string[])
+		const current = Array.isArray(currentAnswers[questionId])
+			? (currentAnswers[questionId] as string[])
 			: [];
 		if (current.includes(choice)) {
 			setAnswer(
@@ -296,7 +412,7 @@ export default function OnboardingSurveyEvaluation({
 
 	const isQuestionAnswered = (q: SurveyQuestion): boolean => {
 		if (!q.is_required) return true;
-		const val = answers[q.id];
+		const val = currentAnswers[q.id];
 		if (Array.isArray(val)) return val.length > 0;
 		if (q.type === "BOOLEAN") return typeof val === "boolean";
 		if (typeof val === "number") return Number.isFinite(val);
@@ -305,17 +421,18 @@ export default function OnboardingSurveyEvaluation({
 
 	const isPageValid = useMemo(
 		() => pageQuestions.every((q) => isQuestionAnswered(q)),
-		[pageQuestions, answers],
+		[pageQuestions, currentAnswers],
 	);
 
 	const missingRequiredQuestions = useMemo(
 		() => questions.filter((q) => !isQuestionAnswered(q)),
-		[questions, answers],
+		[questions, currentAnswers],
 	);
 
-	const serializeAnswers = () =>
-		questions.map((q) => {
-			const val = answers[q.id];
+	const serializeAnswers = (survey: ActiveOnboardingSurvey) => {
+		const surveyAnswers = answersBySurvey[survey.id] ?? {};
+		return survey.questions.map((q) => {
+			const val = surveyAnswers[q.id];
 			let valueText: string | null = null;
 			if (Array.isArray(val)) {
 				valueText = JSON.stringify(val);
@@ -332,26 +449,44 @@ export default function OnboardingSurveyEvaluation({
 			}
 			return { question_id: q.id, value_text: valueText };
 		});
+	};
+
+	const handleSelectSurvey = (surveyId: number) => {
+		if (isSubmitting || isSkipping) return;
+		setActiveSurveyId(surveyId);
+	};
 
 	const handleSkip = async () => {
-		if (!survey || !canSkip) return;
+		if (!activeSurvey || !canSkip) return;
+		const skippedSurvey = activeSurvey;
 		setIsSkipping(true);
 		try {
 			const token = localStorage.getItem("accessToken");
-			const res = await fetch(`/api/onboarding/survey/${survey.id}/skip`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${token}`,
+			const res = await fetch(
+				`/api/onboarding/survey/${skippedSurvey.id}/skip`,
+				{
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: `Bearer ${token}`,
+					},
 				},
-			});
+			);
 			const data = await res.json();
 			if (!res.ok) {
 				throw new Error(data.error || "Nie udało się pominąć ankiety");
 			}
 
-			toast.success(`Ankieta odłożona na ${survey.skip_snooze_mins} min`);
-			if (onSkip) {
+			toast.success(
+				`Ankieta „${skippedSurvey.title}” odłożona na ${skippedSurvey.skip_snooze_mins} min`,
+			);
+
+			const remaining = surveys.filter((s) => s.id !== skippedSurvey.id);
+			if (remaining.length > 0) {
+				setSurveys(remaining);
+				setActiveSurveyId(remaining[0].id);
+				await loadSurveys(remaining[0].id);
+			} else if (onSkip) {
 				onSkip();
 			} else {
 				safeNavigate(redirectTo, navigate);
@@ -367,7 +502,7 @@ export default function OnboardingSurveyEvaluation({
 	};
 
 	const handleSubmit = async () => {
-		if (!survey) return;
+		if (!activeSurvey) return;
 		if (missingRequiredQuestions.length > 0) {
 			toast.error(
 				`Uzupełnij wymagane pytania (pozostało: ${missingRequiredQuestions.length})`,
@@ -375,24 +510,39 @@ export default function OnboardingSurveyEvaluation({
 			return;
 		}
 
+		const submittedSurvey = activeSurvey;
 		setIsSubmitting(true);
 		try {
 			const token = localStorage.getItem("accessToken");
-			const res = await fetch(`/api/onboarding/survey/${survey.id}/submit`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${token}`,
+			const res = await fetch(
+				`/api/onboarding/survey/${submittedSurvey.id}/submit`,
+				{
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: `Bearer ${token}`,
+					},
+					body: JSON.stringify({ answers: serializeAnswers(submittedSurvey) }),
 				},
-				body: JSON.stringify({ answers: serializeAnswers() }),
-			});
+			);
 			const data = await res.json();
 			if (!res.ok) {
 				throw new Error(data.error || "Nie udało się zapisać ankiety");
 			}
 
-			toast.success("Ankieta ewaluacyjna została zapisana");
-			if (onComplete) {
+			toast.success(`Ankieta „${submittedSurvey.title}” została zapisana`);
+
+			const updatedCompleted = Array.from(
+				new Set([...completedSurveyIds, submittedSurvey.id]),
+			);
+			setCompletedSurveyIds(updatedCompleted);
+
+			const remaining = surveys.filter((s) => s.id !== submittedSurvey.id);
+			if (remaining.length > 0) {
+				setSurveys(remaining);
+				setActiveSurveyId(remaining[0].id);
+				await loadSurveys(remaining[0].id);
+			} else if (onComplete) {
 				onComplete();
 			} else {
 				safeNavigate(redirectTo, navigate);
@@ -428,7 +578,7 @@ export default function OnboardingSurveyEvaluation({
 
 	const renderQuestionInput = (q: SurveyQuestion) => {
 		const opts = parseOptions(q.options);
-		const value = answers[q.id];
+		const value = currentAnswers[q.id];
 
 		switch (q.type) {
 			case "TEXTAREA":
@@ -588,19 +738,19 @@ export default function OnboardingSurveyEvaluation({
 			<div ref={overlayRef} className={styles.onboarding} style={overlayStyle}>
 				<div className={styles.container} style={containerStyle}>
 					<div className={styles.loader}>
-						<p>Ładowanie sekcji i pytań…</p>
+						<p>Ładowanie ankiet i pytań…</p>
 					</div>
 				</div>
 			</div>
 		);
 	}
 
-	if (!survey || questions.length === 0) {
+	if (!activeSurvey || questions.length === 0) {
 		return (
 			<div ref={overlayRef} className={styles.onboarding} style={overlayStyle}>
 				<div className={styles.container} style={containerStyle}>
 					<div className={styles.loader}>
-						<p>{statusMessage || "Brak pytań w aktywnej ankiecie."}</p>
+						<p>{statusMessage || "Brak pytań w aktywnych ankietach."}</p>
 						<button
 							type="button"
 							className={styles.btnPrimary}
@@ -618,17 +768,44 @@ export default function OnboardingSurveyEvaluation({
 	}
 
 	const isLastPage = pageIndex === totalPages - 1;
+	const totalSurveysCount = surveys.length + completedSurveyIds.length;
+	const remainingSurveysCount = surveys.length;
 
 	return (
 		<div ref={overlayRef} className={styles.onboarding} style={overlayStyle}>
 			<div className={styles.container} style={containerStyle}>
 				<div className={styles.header}>
-					<h1 className={styles.title}>{survey.title}</h1>
+					<h1 className={styles.title}>{activeSurvey.title}</h1>
 					<p className={styles.subtitle}>
-						{survey.description ||
+						{activeSurvey.description ||
 							"Wypełnij poniższe pytania, aby zakończyć etap ewaluacji."}
 					</p>
 				</div>
+
+				{surveys.length > 1 && (
+					<div className={styles.areas__grid} style={{ marginBottom: 16 }}>
+						{surveys.map((item, idx) => {
+							const isCurrent = item.id === activeSurvey.id;
+							const isDone = completedSurveyIds.includes(item.id);
+							return (
+								<button
+									key={item.id}
+									type="button"
+									className={`${styles.area__btn} ${
+										isCurrent ? styles.area__btnSelected : ""
+									}`}
+									onClick={() => handleSelectSurvey(item.id)}
+								>
+									<ListChecks size={14} />
+									<span>
+										{idx + 1}. {item.title}
+									</span>
+									{isDone && <CheckCircle size={14} />}
+								</button>
+							);
+						})}
+					</div>
+				)}
 
 				<div className={styles.progress}>
 					<div className={styles.progress__bar}>
@@ -641,7 +818,9 @@ export default function OnboardingSurveyEvaluation({
 					</div>
 					<div className={styles.progress__steps}>
 						<span className={styles.progress__step}>
-							{pageIndex + 1} / {totalPages}
+							Ankieta {completedSurveyIds.length + 1} z {totalSurveysCount}{" "}
+							(pozostało: {remainingSurveysCount}) · Strona {pageIndex + 1} /{" "}
+							{totalPages}
 						</span>
 					</div>
 				</div>
@@ -650,11 +829,11 @@ export default function OnboardingSurveyEvaluation({
 					<div className={styles.step}>
 						<h2 className={styles.step__title}>
 							<BookOpen size={20} />
-							Ankieta ewaluacyjna
+							{activeSurvey.title}
 						</h2>
 						<p className={styles.step__description}>
-							Okres aktywności: {formatDatePl(survey.starts_at)} –{" "}
-							{formatDatePl(survey.ends_at)}
+							Okres aktywności: {formatDatePl(activeSurvey.starts_at)} –{" "}
+							{formatDatePl(activeSurvey.ends_at)}
 							{maxSkips !== null
 								? ` · Pominięcia: ${skipCount}/${maxSkips}`
 								: ""}
@@ -683,7 +862,7 @@ export default function OnboardingSurveyEvaluation({
 								type="button"
 								className={styles.btnSecondary}
 								disabled={isSubmitting || isSkipping}
-								onClick={() => setPageIndex((p) => p - 1)}
+								onClick={() => setPageForCurrentSurvey(pageIndex - 1)}
 							>
 								<ArrowLeft size={15} />
 								Wstecz
@@ -698,7 +877,7 @@ export default function OnboardingSurveyEvaluation({
 								<Clock size={15} />
 								{isSkipping
 									? "Odkładanie…"
-									: `Pomiń (${survey.skip_snooze_mins} min)`}
+									: `Pomiń (${activeSurvey.skip_snooze_mins} min)`}
 							</button>
 						) : (
 							<span />
@@ -709,7 +888,7 @@ export default function OnboardingSurveyEvaluation({
 								type="button"
 								className={styles.btnPrimary}
 								disabled={!isPageValid || isSubmitting || isSkipping}
-								onClick={() => setPageIndex((p) => p + 1)}
+								onClick={() => setPageForCurrentSurvey(pageIndex + 1)}
 							>
 								Dalej
 								<ArrowRight size={15} />
@@ -721,7 +900,11 @@ export default function OnboardingSurveyEvaluation({
 								disabled={isSubmitting || isSkipping}
 								onClick={handleSubmit}
 							>
-								{isSubmitting ? "Zapisywanie…" : "Zakończ ewaluację"}
+								{isSubmitting
+									? "Zapisywanie…"
+									: surveys.length > 1
+										? "Wyślij i przejdź dalej"
+										: "Zakończ ewaluację"}
 								<CheckCircle size={15} />
 							</button>
 						)}

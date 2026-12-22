@@ -1268,3 +1268,171 @@
 		grid-template-columns: 100px 1fr 56px;
 	}
 }
+/* Lista i akcje zbiorcze dla wielu ankiet ewaluacyjnych */
+.surveysManagerCard {
+	margin-bottom: 12px;
+	padding: 12px;
+}
+
+.surveysBulkBar {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 10px;
+}
+
+.surveysBulkBar__actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.surveysList {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.surveyRowCard--selected {
+	border-color: var(--accent);
+	background: var(--bg-hover);
+}
+
+.surveyRowCard__meta {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+.surveyRowCard__actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.surveyCheckbox {
+	width: 16px;
+	height: 16px;
+	accent-color: var(--accent);
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.surveyActiveTitle {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.surveyQuestionCard--disabled {
+	opacity: 0.65;
+}
+
+.surveyQuestionChoices {
+	font-size: 12px;
+	color: var(--text-muted);
+	margin-top: 4px;
+}
+
+.btn--xs {
+	padding: 5px 10px;
+	font-size: 12px;
+	gap: 5px;
+}
+
+.btn--compact {
+	padding: 4px 10px;
+	font-size: 12px;
+}
+
+.modalCard--preview {
+	max-width: 680px;
+}
+
+.modalCard__subtitle {
+	margin: 0;
+}
+
+.surveyScaleWrap {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.surveyScaleLabels {
+	display: flex;
+	justify-content: space-between;
+	font-size: 12px;
+	color: var(--text-muted);
+	margin-top: 4px;
+}
+
+.surveyFormGrid2 {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+}
+
+.surveyFormGrid3 {
+	display: grid;
+	grid-template-columns: 1fr 1fr 1fr;
+	gap: 10px;
+}
+
+.surveyQuestionGrid {
+	display: grid;
+	grid-template-columns: 2fr 1fr;
+	gap: 10px;
+}
+
+.summaryCard__actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.summaryDistList {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.summaryDistCount {
+	text-align: right;
+	font-size: 12px;
+}
+
+.personAccordion__title {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 700;
+}
+
+.tableCell--bold {
+	font-weight: 600;
+}
+
+.tableCell--prompt {
+	max-width: 260px;
+}
+
+.tableCell--date {
+	white-space: nowrap;
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+@media (max-width: 640px) {
+	.surveyFormGrid2,
+	.surveyFormGrid3,
+	.surveyQuestionGrid {
+		grid-template-columns: 1fr;
+	}
+}
