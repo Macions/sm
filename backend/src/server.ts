@@ -6235,8 +6235,12 @@ app.delete("/api/leaves/:id", authMiddleware, async (req: any, res) => {
 	try {
 		const userId = req.user?.id;
 		const userRole = req.user?.role;
-		const leaveId = parseInt(req.params.id);
+		const leaveId = parseInt(req.params.id, 10);
 		const userEmail = req.user?.email || "Nieznany";
+
+		if (Number.isNaN(leaveId)) {
+			return res.status(400).json({ error: "Nieprawidłowe ID wniosku" });
+		}
 
 		const existingLeave = await prisma.leave.findUnique({
 			where: { id: leaveId },
@@ -6256,57 +6260,43 @@ app.delete("/api/leaves/:id", authMiddleware, async (req: any, res) => {
 			return res.status(403).json({ error: "Brak uprawnień" });
 		}
 
-		await prisma.leave.delete({
-			where: { id: leaveId },
-		});
+		await prisma.leave.delete({ where: { id: leaveId } });
 
-		res.status(200).json({
+		try {
+			await prisma.systemLog.create({
+				data: {
+					user_id: req.user?.id || 0,
+					user_name: userEmail,
+					user_role: req.user?.role || "unknown",
+					action_type: "DELETE",
+					category: "LEAVE",
+					endpoint: req.originalUrl || req.url,
+					method: req.method,
+					entity_id: req.params.id,
+					entity_name:
+						`Urlop ${existingLeave.user?.first_name || ""} ${existingLeave.user?.last_name || ""}`.trim(),
+					changes: JSON.stringify({
+						startDate: existingLeave.start_date?.toISOString().split("T")[0],
+						endDate: existingLeave.end_date?.toISOString().split("T")[0],
+						status: existingLeave.status,
+					}),
+					ip_address:
+						req.headers["x-forwarded-for"] || req.socket?.remoteAddress || null,
+					user_agent: req.headers["user-agent"] || null,
+					status: "success",
+				},
+			});
+		} catch (logError) {
+			logger.error("Błąd zapisu logu:", logError);
+		}
+
+		return res.status(200).json({
 			success: true,
 			message: "Wniosek urlopowy usunięty",
 			id: leaveId,
 		});
-		const leaveToDelete = await prisma.leave.findUnique({
-			where: { id: leaveId },
-			include: { user: true },
-		});
-
-		if (leaveToDelete) {
-			try {
-				await prisma.systemLog.create({
-					data: {
-						user_id: req.user?.id || 0,
-						user_name: userEmail,
-						user_role: req.user?.role || "unknown",
-						action_type: "DELETE",
-						category: "LEAVE",
-						endpoint: req.originalUrl || req.url,
-						method: req.method,
-						entity_id: req.params.id,
-						entity_name:
-							`Urlop ${leaveToDelete.user?.first_name || ""} ${leaveToDelete.user?.last_name || ""}`.trim(),
-						changes: JSON.stringify({
-							startDate: leaveToDelete.start_date?.toISOString().split("T")[0],
-							endDate: leaveToDelete.end_date?.toISOString().split("T")[0],
-							status: leaveToDelete.status,
-						}),
-						ip_address:
-							req.headers["x-forwarded-for"] ||
-							req.socket?.remoteAddress ||
-							null,
-						user_agent: req.headers["user-agent"] || null,
-						status: "success",
-					},
-				});
-			} catch (logError) {
-				logger.error("âťŚ Błąd zapisu logu:", logError);
-			}
-		}
-
-		await prisma.leave.delete({ where: { id: leaveId } });
-
-		res.status(200).json({ success: true, message: "Usunięto" });
 	} catch (error) {
-		res.status(500).json({
+		return res.status(500).json({
 			error: "Nie udało się usunąć wniosku",
 			details: error instanceof Error ? error.message : "Unknown error",
 		});
