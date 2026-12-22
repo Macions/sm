@@ -1,0 +1,1604 @@
+﻿generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                        Int                 @id @default(autoincrement())
+  username                  String              @unique(map: "username") @db.VarChar(50)
+  email                     String?             @unique(map: "email") @db.VarChar(100)
+  password_hash             String              @db.VarChar(255)
+  first_name                String              @db.VarChar(50)
+  last_name                 String              @db.VarChar(50)
+  is_active                 Boolean?            @default(true)
+  created_at                DateTime            @default(now()) @db.Timestamp(0)
+  team                      String?             @db.VarChar(100)
+  status                    String?             @default("active") @db.VarChar(50)
+  previous_status           String?             @default("active") @db.VarChar(50)
+  province                  String?             @db.VarChar(100)
+  phone                     String?             @db.VarChar(20)
+  avatar                    String?             @db.VarChar(255)
+  functional_role           String?             @db.VarChar(100)
+  role_id                   Int?
+  birthday                  DateTime?           @db.Date
+  join_date                 DateTime?           @db.Date
+  is_trial                  Boolean?            @default(false)
+  attendance_percentage     Decimal?            @default(92.00) @db.Decimal(5, 2)
+  form_data                 String?             @db.LongText
+  lastContributionPaidAt    DateTime?
+  contributionStatus        ContributionStatus? @default(PENDING)
+  contributionOverdueMonths Int                 @default(0)
+  pillars                   String?             @db.VarChar(255)
+  google_calendar_token     String?             @db.Text
+  ratedTasks                Task[]              @relation("TaskRatedBy")
+  contributions             Contribution[]
+  contentCreator            ContentCreator?
+  guides                    guide[]
+  ideaVotes                 IdeaVote[]
+  address                   String?             @db.Text
+  lat                       Float?
+  lng                       Float?
+  geocoded_at               DateTime?
+  address_source            String?             @db.VarChar(50) // "SM_Ewidencja" | "manual"
+  leaveComments             LeaveComment[]
+  leaves                    Leave[]
+  materials                 Material[]
+  onboardingAnswers         OnboardingAnswer[]
+
+  mediaContacts                         MediaContact[]
+  access                                MemberAccess[]
+  items                                 MemberItem[]
+  notifications                         Notification[]
+  onboarding_data                       onboarding_data[]
+  projects                              Project[]
+  publications                          Publication[]
+  refresh_tokens                        refresh_tokens[]
+  socialMediaCreator                    SocialMediaCreator?
+  socialMediaMember                     SocialMediaMember?
+  socialTasks                           SocialTask[]
+  taskAssignees                         TaskAssignee[]
+  task_attachments                      task_attachments[]
+  taskComments                          TaskComment[]
+  assignedTasks                         Task[]                         @relation("assignedTasks")
+  createdTasks                          Task[]                         @relation("createdTasks")
+  team_members                          TeamMember[]
+  user_notifications                    user_notifications[]
+  roles                                 roles?                         @relation(fields: [role_id], references: [id], onUpdate: Restrict, map: "users_ibfk_1")
+  vacancies                             Vacancy[]
+  vacancyApplications                   VacancyApplication[]
+  userGroups                            UserGroup[]
+  userGroupUsers                        UserGroupUser[]
+  googleToken                           GoogleToken?
+  taskAbsences                          TaskAbsence[]
+  eventAbsences                         EventAbsence[]
+  eventAbsencesApproved                 EventAbsence[]                 @relation("EventAbsenceApprover")
+  pillarRequestsCreated                 PillarChangeRequest[]          @relation("UserPillarRequests")
+  pillarRequestsReviewed                PillarChangeRequest[]          @relation("ReviewerPillarRequests")
+  boardMember                           BoardMember?
+  greenScreenPhoto                      GreenScreenPhoto?
+  badges                                MemberBadge[]                  @relation("UserBadges")
+  badgesAwarded                         MemberBadge[]                  @relation("BadgeAwardedBy")
+  changeHistory                         MemberChangeHistory[]          @relation("UserChangeHistory")
+  changeHistoryMade                     MemberChangeHistory[]          @relation("ChangeHistoryAuthor")
+  verifiedSkills                        VerifiedSkill[]                @relation("UserVerifiedSkills")
+  verifiedSkillsAwarded                 VerifiedSkill[]                @relation("VerifiedSkillAwardedBy")
+  ideas                                 Idea[]                         @relation("UserIdeas") // stare pomysły projektowe
+  systemIdeas                           SystemIdea[]                   @relation("UserSystemIdeas") // nowe pomysły systemowe
+  papers_due_date                       DateTime?                      @db.Date
+  papers_submitted                      Boolean                        @default(false)
+  papers_submitted_at                   DateTime?                      @db.DateTime(0)
+  trial_end_date                        DateTime?                      @db.Date
+  trial_notes                           String?                        @db.Text
+  grantsResponsible                     Grant[]                        @relation("GrantResponsible")
+  grantsVerified                        Grant[]                        @relation("GrantVerifiedBy")
+  grantsCreated                         Grant[]                        @relation("GrantCreatedBy")
+  recruitmentsCreated                   GrantRecruitment[]             @relation("RecruitmentCreatedBy")
+  attendanceRecords                     AttendanceRecord[]             @relation("UserAttendanceRecords")
+  attendanceMeetingsMade                AttendanceMeeting[]            @relation("AttendanceMeetingCreator")
+  followUpQuestionsCreated              FollowUpQuestion[]             @relation("FollowUpQuestionCreator")
+  followUpResponses                     FollowUpQuestionResponse[]     @relation("FollowUpQuestionResponses")
+  contributionExemptionRequests         ContributionExemptionRequest[] @relation("UserContributionExemptionRequests")
+  contributionExemptionRequestsReviewed ContributionExemptionRequest[] @relation("ReviewerContributionExemptionRequests")
+  onboardingSurveyAnswers               OnboardingSurveyAnswer[]       @relation("OnboardingSurveyAnswers")
+  onboardingUserStates                  OnboardingUserState[]          @relation("OnboardingUserStates")
+  attendancePillarMembers               AttendancePillarMember[]
+  gameScores                            GameScore[]
+  gameProfile                           GameProfile?
+  gameAchievements                      GameAchievement[]
+
+  @@index([role_id], map: "idx_users_role_id")
+  @@index([status], map: "idx_users_status")
+  @@map("users")
+}
+
+model SocialMediaCreator {
+  id           Int      @id @default(autoincrement())
+  user_id      Int      @unique
+  availability String   @db.Text
+  experience   String   @default("none") @db.VarChar(50)
+  topics       String?  @db.LongText
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+  user         User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "idx_social_media_creators_user_id")
+  @@map("social_media_creators")
+}
+
+model Project {
+  id                     Int       @id @default(autoincrement())
+  name                   String    @db.VarChar(255)
+  description            String?   @db.Text
+  pillar                 String?   @db.VarChar(100)
+  coordinator_id         Int?
+  team                   String?   @db.Text
+  status                 String?   @default("planning") @db.VarChar(50)
+  estimated_end          DateTime? @db.Date
+  phase_deadlines        Json?
+  functional_roles       Json?
+  created_by_name        String?   @db.VarChar(150)
+  created_at_label       String?   @db.VarChar(150)
+  last_delay_notified_at DateTime? @db.DateTime(0)
+  created_at             DateTime  @default(now()) @db.Timestamp(0)
+  updated_at             DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+  is_active              Int?      @default(1) @db.TinyInt
+  users                  User?     @relation(fields: [coordinator_id], references: [id], onUpdate: Restrict, map: "projects_ibfk_1")
+  tasks                  Task[]
+
+  @@index([coordinator_id], map: "coordinator_id")
+  @@index([status], map: "idx_projects_status")
+  @@map("projects")
+}
+
+model Notification {
+  id                 Int                  @id @default(autoincrement())
+  user_id            Int
+  title              String               @db.VarChar(255)
+  message            String               @db.Text
+  type               String               @db.VarChar(50)
+  read               Boolean?             @default(false)
+  link               String?              @db.VarChar(255)
+  target             String?              @default("all") @db.VarChar(50)
+  created_at         DateTime             @default(now()) @db.Timestamp(0)
+  updated_at         DateTime             @default(now()) @db.Timestamp(0)
+  user               User                 @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "notifications_ibfk_1")
+  user_notifications user_notifications[]
+
+  @@index([created_at], map: "idx_notifications_created_at")
+  @@index([read], map: "idx_notifications_read")
+  @@index([user_id], map: "idx_notifications_user_id")
+  @@map("notifications")
+}
+
+model Task {
+  id                    Int                @id @default(autoincrement())
+  title                 String             @db.VarChar(255)
+  description           String             @db.Text
+  status                String?            @default("todo") @db.VarChar(50)
+  priority              tasks_priority     @default(medium)
+  assigned_to           Int
+  assigned_users        String?            @db.Text
+  created_by            Int
+  project_id            Int?
+  due_date              DateTime           @db.DateTime(0)
+  tags                  String?            @db.Text
+  attachments           String?            @db.Text
+  created_at            DateTime           @default(now()) @db.DateTime(0)
+  updated_at            DateTime           @default(now()) @updatedAt @db.DateTime(0)
+  requires_feedback     Boolean?           @default(false)
+  feedback_type         String?            @default("text") @db.VarChar(50)
+  feedback_text         String?            @db.Text
+  feedback_file         String?            @db.VarChar(500)
+  feedback_file_name    String?            @db.VarChar(255)
+  feedback_file_size    Int?
+  feedback_file_type    String?            @db.VarChar(100)
+  feedback_submitted_at DateTime?          @db.DateTime(0)
+  assigned_type         String?            @default("user") @db.VarChar(50)
+  assigned_group        String?            @db.VarChar(255)
+  is_recurring          Boolean?           @default(false)
+  recurrence_pattern    String?            @db.VarChar(50)
+  recurrence_end_date   DateTime?          @db.DateTime(0)
+  parent_task_id        Int?
+  rating                Int?
+  difficulty            Int?
+  rating_comment        String?            @db.Text
+  rated_at              DateTime?          @db.DateTime(0)
+  rated_by              Int?
+  pillar                String?            @db.VarChar(255)
+  rated_by_name         String?            @db.VarChar(255)
+  assignees             TaskAssignee[]
+  task_attachments      task_attachments[]
+  comments              TaskComment[]
+  assignedTo            User               @relation("assignedTasks", fields: [assigned_to], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "tasks_ibfk_1")
+  createdBy             User               @relation("createdTasks", fields: [created_by], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "tasks_ibfk_2")
+  project               Project?           @relation(fields: [project_id], references: [id], onUpdate: Restrict, map: "tasks_ibfk_3")
+  parentTask            Task?              @relation("TaskParent", fields: [parent_task_id], references: [id], onUpdate: Restrict, map: "tasks_ibfk_4")
+  childTasks            Task[]             @relation("TaskParent")
+  ratedBy               User?              @relation("TaskRatedBy", fields: [rated_by], references: [id])
+  taskAbsences          TaskAbsence[]
+
+  @@index([created_by], map: "created_by")
+  @@index([assigned_to], map: "idx_assigned_to")
+  @@index([created_at], map: "idx_created_at")
+  @@index([due_date], map: "idx_due_date")
+  @@index([priority], map: "idx_priority")
+  @@index([status], map: "idx_status")
+  @@index([assigned_group], map: "idx_tasks_assigned_group")
+  @@index([assigned_type], map: "idx_tasks_assigned_type")
+  @@index([difficulty], map: "idx_tasks_difficulty")
+  @@index([parent_task_id], map: "idx_tasks_parent_task_id")
+  @@index([project_id], map: "idx_tasks_project_id")
+  @@index([rated_at], map: "idx_tasks_rated_at")
+  @@index([rating], map: "idx_tasks_rating")
+  @@index([requires_feedback], map: "idx_tasks_requires_feedback")
+  @@map("tasks")
+}
+
+model TaskComment {
+  id         Int      @id @default(autoincrement())
+  task_id    Int
+  user_id    Int
+  content    String   @db.Text
+  created_at DateTime @default(now()) @db.DateTime(0)
+  task       Task     @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "task_comments_ibfk_1")
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "task_comments_ibfk_2")
+
+  @@index([created_at], map: "idx_created_at")
+  @@index([task_id], map: "idx_task_id")
+  @@index([user_id], map: "idx_user_id")
+  @@map("task_comments")
+}
+
+model Team {
+  id                       Int                   @id @default(autoincrement())
+  name                     String                @db.VarChar(100)
+  role                     String                @db.VarChar(100)
+  description              String?               @db.Text
+  icon                     String?               @default("Users") @db.VarChar(50)
+  status                   String?               @default("active") @db.VarChar(20)
+  parent_id                Int?
+  email                    String?               @db.VarChar(255)
+  created_at               DateTime              @default(now()) @db.Timestamp(0)
+  members                  TeamMember[]
+  parent                   Team?                 @relation("TeamParent", fields: [parent_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "teams_ibfk_1")
+  childTeams               Team[]                @relation("TeamParent")
+  pillarChangeRequestsFrom PillarChangeRequest[] @relation("FromPillar")
+  pillarChangeRequestsTo   PillarChangeRequest[] @relation("ToPillar")
+  attendancePillars        AttendancePillar[]
+  meetings                 AttendanceMeeting[]   @relation("MeetingSubteam") // ⬅️ NOWE
+
+  @@index([parent_id], map: "parent_id")
+  @@map("teams")
+}
+
+model TeamMember {
+  id         Int      @id @default(autoincrement())
+  team_id    Int
+  user_id    Int
+  role       String   @db.VarChar(100)
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  is_leader  Boolean? @default(false)
+  team       Team     @relation(fields: [team_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "team_members_ibfk_1")
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "team_members_ibfk_2")
+
+  @@unique([team_id, user_id], map: "unique_team_user")
+  @@index([user_id], map: "user_id")
+  @@map("team_members")
+}
+
+model guide {
+  id               Int      @id @default(autoincrement())
+  title            String   @db.VarChar(255)
+  description      String?  @db.Text
+  category         String?  @db.VarChar(50)
+  access           String?  @default("all") @db.VarChar(50)
+  author_id        Int?
+  content          String?  @db.LongText
+  created_at       DateTime @default(now()) @db.Timestamp(0)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamp(0)
+  is_published     Int?     @default(1) @db.TinyInt
+  attachments      String?  @db.LongText
+  functional_roles String?  @db.LongText
+  author           String?  @db.VarChar(255)
+  author_user      User?    @relation(fields: [author_id], references: [id], onUpdate: Restrict, map: "guides_ibfk_1")
+
+  @@index([author_id], map: "author_id")
+  @@index([created_at], map: "idx_guides_created_at")
+  @@map("guides")
+}
+
+model onboarding_data {
+  id                   Int      @id @default(autoincrement())
+  user_id              Int
+  first_name           String   @db.VarChar(100)
+  last_name            String   @db.VarChar(100)
+  email                String   @db.VarChar(255)
+  phone                String?  @db.VarChar(20)
+  province             String   @db.VarChar(100)
+  development_areas    String   @db.LongText
+  skills               String?  @db.LongText
+  experience           String?  @default("none") @db.VarChar(50)
+  availability         String?  @db.Text
+  description          String?  @db.Text
+  sala_contacts        String?  @db.LongText
+  mp_contacts          String?  @db.LongText
+  institution_contacts String?  @db.LongText
+  other_contacts       String?  @db.LongText
+  completed            Boolean? @default(false)
+  created_at           DateTime @default(now()) @db.Timestamp(0)
+  updated_at           DateTime @default(now()) @db.Timestamp(0)
+  users                User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "onboarding_data_ibfk_1")
+
+  @@index([completed], map: "idx_onboarding_completed")
+  @@index([user_id], map: "idx_onboarding_user_id")
+}
+
+model refresh_tokens {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  token      String   @db.VarChar(512)
+  expires_at DateTime @db.DateTime(0)
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  users      User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "refresh_tokens_ibfk_1")
+
+  @@index([user_id], map: "user_id")
+}
+
+model roles {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique(map: "name") @db.VarChar(50)
+  description String?  @db.Text
+  permissions String?  @db.LongText
+  created_at  DateTime @default(now()) @db.Timestamp(0)
+  updated_at  DateTime @default(now()) @db.Timestamp(0)
+  users       User[]
+
+  @@map("roles")
+}
+
+model user_notifications {
+  id              Int          @id @default(autoincrement())
+  user_id         Int
+  notification_id Int
+  read            Boolean?     @default(false)
+  read_at         DateTime?    @db.Timestamp(0)
+  created_at      DateTime     @default(now()) @db.Timestamp(0)
+  users           User         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "user_notifications_ibfk_1")
+  notifications   Notification @relation(fields: [notification_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "user_notifications_ibfk_2")
+
+  @@unique([user_id, notification_id], map: "unique_user_notification")
+  @@index([user_id, read], map: "idx_user_notifications_user_read")
+  @@index([notification_id], map: "notification_id")
+}
+
+model Vacancy {
+  id                            Int                  @id @default(autoincrement())
+  title                         String               @db.VarChar(255)
+  icon                          String?              @default("Briefcase") @db.VarChar(50)
+  description                   String               @db.Text
+  responsibilities              String?              @db.LongText
+  requirements                  String?              @db.LongText
+  nice_to_have                  String?              @db.LongText
+  team                          String?              @db.VarChar(100)
+  team_id                       String?              @db.VarChar(100)
+  pillar                        String?              @db.VarChar(100)
+  contact_person_id             Int?
+  status                        String?              @default("active") @db.VarChar(50)
+  recruitment_type              String?              @default("internal") @db.VarChar(50)
+  recruitment_deadline          DateTime?
+  recruitment_form_url          String?              @db.VarChar(500)
+  recruitment_messenger_contact String?              @db.VarChar(255)
+  is_active                     Boolean?             @default(true)
+  created_at                    DateTime             @default(now()) @db.Timestamp(0)
+  updated_at                    DateTime             @default(now()) @updatedAt @db.Timestamp(0)
+  contact_person                User?                @relation(fields: [contact_person_id], references: [id])
+  applications                  VacancyApplication[]
+  attachments                   VacancyAttachment[]
+  questions                     VacancyQuestion[]
+
+  @@index([contact_person_id], map: "vacancies_contact_person_id_fkey")
+  @@map("vacancies")
+}
+
+model VacancyQuestion {
+  id         Int             @id @default(autoincrement())
+  vacancy_id Int
+  question   String          @db.Text
+  type       String          @default("text") @db.VarChar(50)
+  required   Boolean?        @default(false)
+  options    String?         @db.LongText
+  order      Int?            @default(0)
+  answers    VacancyAnswer[]
+  vacancy    Vacancy         @relation(fields: [vacancy_id], references: [id], onDelete: Cascade)
+
+  @@index([vacancy_id], map: "vacancy_questions_vacancy_id_fkey")
+  @@map("vacancy_questions")
+}
+
+model VacancyApplication {
+  id         Int             @id @default(autoincrement())
+  vacancy_id Int
+  user_id    Int
+  message    String?         @db.Text
+  status     String?         @default("pending") @db.VarChar(50)
+  created_at DateTime        @default(now()) @db.Timestamp(0)
+  answers    VacancyAnswer[]
+  user       User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  vacancy    Vacancy         @relation(fields: [vacancy_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "vacancy_applications_user_id_fkey")
+  @@index([vacancy_id], map: "vacancy_applications_vacancy_id_fkey")
+  @@map("vacancy_applications")
+}
+
+model VacancyAnswer {
+  id             Int                @id @default(autoincrement())
+  application_id Int
+  question_id    Int
+  answer         String             @db.Text
+  application    VacancyApplication @relation(fields: [application_id], references: [id], onDelete: Cascade)
+  question       VacancyQuestion    @relation(fields: [question_id], references: [id], onDelete: Cascade)
+
+  @@index([application_id], map: "vacancy_answers_application_id_fkey")
+  @@index([question_id], map: "vacancy_answers_question_id_fkey")
+  @@map("vacancy_answers")
+}
+
+model VacancyAttachment {
+  id          Int      @id @default(autoincrement())
+  vacancy_id  Int
+  name        String   @db.VarChar(255)
+  url         String   @db.VarChar(500)
+  size        Int
+  type        String?  @db.VarChar(100)
+  uploaded_at DateTime @default(now()) @db.Timestamp(0)
+  vacancy     Vacancy  @relation(fields: [vacancy_id], references: [id], onDelete: Cascade)
+
+  @@index([vacancy_id], map: "vacancy_attachments_vacancy_id_fkey")
+  @@map("vacancy_attachments")
+}
+
+model Leave {
+  id                Int            @id @default(autoincrement())
+  user_id           Int
+  type              String         @default("vacation") @db.VarChar(50)
+  scope             String         @default("all") @db.VarChar(50)
+  affected_teams    String?        @db.LongText
+  start_date        DateTime       @db.Date
+  end_date          DateTime       @db.Date
+  reason            String?        @db.Text
+  reason_visibility String         @default("private") @db.VarChar(50)
+  status            String         @default("pending") @db.VarChar(50)
+  attachments       String?        @db.LongText
+  approved_by       String?        @db.VarChar(255)
+  approved_at       DateTime?
+  created_at        DateTime       @default(now()) @db.Timestamp(0)
+  updated_at        DateTime       @default(now()) @updatedAt @db.Timestamp(0)
+  comments          LeaveComment[]
+  user              User           @relation(fields: [user_id], references: [id])
+
+  @@index([user_id], map: "leaves_user_id_fkey")
+  @@map("leaves")
+}
+
+model LeaveComment {
+  id         Int      @id @default(autoincrement())
+  leave_id   Int
+  author_id  Int
+  content    String   @db.Text
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  author     User     @relation(fields: [author_id], references: [id])
+  leave      Leave    @relation(fields: [leave_id], references: [id])
+
+  @@index([author_id], map: "leave_comments_author_id_fkey")
+  @@index([leave_id], map: "leave_comments_leave_id_fkey")
+  @@map("leave_comments")
+}
+
+model Idea {
+  id          Int        @id @default(autoincrement())
+  title       String     @db.VarChar(255)
+  description String     @db.Text
+  pillar      String     @db.VarChar(50)
+  author_id   Int
+  author      User       @relation("UserIdeas", fields: [author_id], references: [id], onDelete: Cascade)
+  author_name String     @db.VarChar(100)
+  status      String     @default("pending") @db.VarChar(50)
+  is_active   Boolean    @default(true)
+  created_at  DateTime   @default(now()) @db.Timestamp(0)
+  updated_at  DateTime   @default(now()) @updatedAt @db.Timestamp(0)
+  votes       IdeaVote[]
+
+  @@index([is_active], map: "idx_ideas_active")
+  @@index([author_id], map: "idx_ideas_author")
+  @@index([created_at], map: "idx_ideas_created")
+  @@index([pillar], map: "idx_ideas_pillar")
+  @@index([status], map: "idx_ideas_status")
+  @@map("ideas")
+}
+
+model IdeaVote {
+  id         Int                  @id @default(autoincrement())
+  idea_id    Int
+  user_id    Int
+  vote_type  idea_votes_vote_type
+  created_at DateTime             @default(now()) @db.Timestamp(0)
+  updated_at DateTime             @default(now()) @updatedAt @db.Timestamp(0)
+  idea       Idea                 @relation(fields: [idea_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_idea_votes_idea")
+  user       User                 @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_idea_votes_user")
+
+  @@unique([idea_id, user_id], map: "unique_idea_user")
+  @@index([idea_id], map: "idx_idea_votes_idea")
+  @@index([user_id], map: "idx_idea_votes_user")
+  @@map("idea_votes")
+}
+
+model SocialMediaMember {
+  id         Int      @id @default(autoincrement())
+  user_id    Int      @unique
+  role       String
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "idx_social_members_user_id")
+  @@map("social_media_members")
+}
+
+model ContentCreator {
+  id           Int      @id @default(autoincrement())
+  user_id      Int      @unique
+  availability String
+  experience   String
+  topics       String
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+  user         User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "idx_content_creators_user_id")
+  @@map("content_creators")
+}
+
+model Publication {
+  id             Int      @id @default(autoincrement())
+  title          String
+  platform       String
+  type           String
+  responsible_id Int
+  due_date       DateTime
+  status         String
+  description    String?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+  responsible    User     @relation(fields: [responsible_id], references: [id])
+
+  @@index([responsible_id], map: "idx_publications_responsible")
+  @@map("publications")
+}
+
+model Material {
+  id             Int      @id @default(autoincrement())
+  name           String   @db.VarChar(255)
+  description    String?  @db.Text
+  responsible_id Int
+  deadline       DateTime @db.Date
+  priority       String   @default("medium") @db.VarChar(20)
+  stage          String   @default("ideas") @db.VarChar(50)
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+  is_active      Boolean  @default(true)
+  responsible    User     @relation(fields: [responsible_id], references: [id], onDelete: Cascade)
+
+  @@index([responsible_id], map: "idx_materials_responsible")
+  @@map("materials")
+}
+
+model SocialTask {
+  id             Int      @id @default(autoincrement())
+  name           String
+  description    String?
+  responsible_id Int
+  deadline       DateTime
+  status         String
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+  responsible    User     @relation(fields: [responsible_id], references: [id])
+
+  @@index([responsible_id], map: "idx_social_tasks_responsible")
+  @@map("social_tasks")
+}
+
+model MediaContact {
+  id             Int      @id @default(autoincrement())
+  name           String
+  channel        String
+  responsible_id Int
+  email          String?
+  phone          String?
+  notes          String?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+  responsible    User     @relation(fields: [responsible_id], references: [id])
+
+  @@index([responsible_id], map: "idx_media_contacts_responsible")
+  @@map("media_contacts")
+}
+
+model SystemLog {
+  id            Int      @id @default(autoincrement())
+  user_id       Int
+  user_name     String   @db.VarChar(100)
+  user_role     String   @db.VarChar(50)
+  action_type   String   @db.VarChar(50)
+  category      String   @db.VarChar(50)
+  endpoint      String   @db.VarChar(255)
+  method        String   @db.VarChar(10)
+  entity_id     String?  @db.VarChar(50)
+  entity_name   String?  @db.VarChar(255)
+  changes       String?  @db.LongText
+  ip_address    String?  @db.Text
+  user_agent    String?  @db.LongText
+  status        String?  @default("success") @db.VarChar(20)
+  error_message String?  @db.Text
+  created_at    DateTime @default(now())
+
+  @@index([user_id])
+  @@index([action_type])
+  @@index([category])
+  @@index([created_at])
+  @@map("system_logs")
+}
+
+model Contribution {
+  id         String             @id @default(cuid())
+  userId     Int
+  amount     Float              @default(0)
+  month      Int
+  year       Int
+  paidAt     DateTime?          @default(now())
+  status     ContributionStatus @default(PENDING)
+  monthsPaid Int                @default(1)
+  title      String?
+  externalId String?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, month, year])
+  @@index([userId])
+  @@index([paidAt])
+  @@index([status])
+  @@index([month, year])
+  @@map("Contribution") // <-- TO MUSI BYĆ!
+}
+
+model MemberAccess {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  access_name String   @db.VarChar(100)
+  created_at  DateTime @default(now()) @db.DateTime(0)
+  updated_at  DateTime @default(now()) @updatedAt @db.DateTime(0)
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_member_access_user")
+
+  @@unique([user_id, access_name], map: "unique_user_access")
+  @@index([access_name], map: "idx_member_access_access_name")
+  @@index([user_id], map: "idx_member_access_user_id")
+  @@map("member_access")
+}
+
+model MemberItem {
+  id         Int       @id @default(autoincrement())
+  user_id    Int
+  name       String    @db.VarChar(100)
+  value      Decimal?  @db.Decimal(10, 2)
+  notes      String?   @db.Text
+  created_at DateTime? @default(now()) @db.Timestamp(0)
+  updated_at DateTime? @default(now()) @updatedAt @db.Timestamp(0)
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_member_items_user_id")
+
+  @@index([name], map: "idx_member_items_name")
+  @@index([user_id], map: "idx_member_items_user_id")
+  @@map("member_items")
+}
+
+model TaskAssignee {
+  id           Int                    @id @default(autoincrement())
+  task_id      Int
+  user_id      Int
+  status       task_assignees_status? @default(todo)
+  started_at   DateTime?              @db.DateTime(0)
+  completed_at DateTime?              @db.DateTime(0)
+  updated_at   DateTime?              @default(now()) @updatedAt @db.DateTime(0)
+  created_at   DateTime?              @default(now()) @db.DateTime(0)
+  task         Task                   @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "task_assignees_ibfk_1")
+  user         User                   @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "task_assignees_ibfk_2")
+
+  @@unique([task_id, user_id], map: "unique_task_user")
+  @@index([user_id], map: "user_id")
+  @@map("task_assignees")
+}
+
+model task_attachments {
+  id          Int      @id @default(autoincrement())
+  task_id     Int
+  file_name   String   @db.VarChar(255)
+  file_path   String   @db.VarChar(500)
+  file_size   Int
+  mime_type   String   @db.VarChar(100)
+  uploaded_by Int
+  created_at  DateTime @default(now()) @db.DateTime(0)
+  tasks       Task     @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "task_attachments_ibfk_1")
+  users       User     @relation(fields: [uploaded_by], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "task_attachments_ibfk_2")
+
+  @@index([task_id], map: "idx_task_id")
+  @@index([uploaded_by], map: "idx_uploaded_by")
+}
+
+enum ContributionStatus {
+  PAID
+  PENDING
+  SUSPENDED
+  OVERDUE
+}
+
+enum idea_votes_vote_type {
+  up
+  down
+}
+
+enum task_assignees_status {
+  todo
+  in_progress
+  review
+  done
+}
+
+enum tasks_priority {
+  low
+  medium
+  high
+  urgent
+}
+
+enum OnboardingQuestionType {
+  TEXT
+  TEXTAREA
+  EMAIL
+  PHONE
+  NUMBER
+  SELECT
+  MULTISELECT
+  TAGS
+  BOOLEAN
+  DATE_YM
+}
+
+model OnboardingSection {
+  id          Int                  @id @default(autoincrement())
+  key         String               @unique @db.VarChar(100)
+  title       String               @db.VarChar(255)
+  description String?              @db.Text
+  icon        String?              @db.VarChar(50)
+  orderIndex  Int                  @default(0)
+  isActive    Boolean              @default(true)
+  createdAt   DateTime             @default(now()) @db.Timestamp(0)
+  updatedAt   DateTime             @default(now()) @updatedAt @db.Timestamp(0)
+  questions   OnboardingQuestion[]
+
+  @@index([orderIndex, isActive], map: "idx_onboarding_sections_order_active")
+  @@map("onboarding_sections")
+}
+
+model OnboardingQuestion {
+  id          Int                        @id @default(autoincrement())
+  sectionId   Int
+  section     OnboardingSection          @relation(fields: [sectionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  key         String                     @unique @db.VarChar(100)
+  label       String                     @db.VarChar(255)
+  placeholder String?                    @db.VarChar(255)
+  helpText    String?                    @db.Text
+  type        OnboardingQuestionType
+  isRequired  Boolean                    @default(false)
+  maxSelect   Int?
+  orderIndex  Int                        @default(0)
+  isActive    Boolean                    @default(true)
+  createdAt   DateTime                   @default(now()) @db.Timestamp(0)
+  updatedAt   DateTime                   @default(now()) @updatedAt @db.Timestamp(0)
+  options     OnboardingQuestionOption[]
+  answers     OnboardingAnswer[]
+
+  @@index([sectionId, orderIndex, isActive], map: "idx_onboarding_questions_sec_order")
+  @@map("onboarding_questions")
+}
+
+model OnboardingQuestionOption {
+  id         Int                @id @default(autoincrement())
+  questionId Int
+  question   OnboardingQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  value      String             @db.VarChar(191)
+  label      String             @db.VarChar(255)
+  icon       String?            @db.VarChar(50)
+  orderIndex Int                @default(0)
+  isActive   Boolean            @default(true)
+
+  @@index([questionId, orderIndex, isActive], map: "idx_onboarding_options_q_order")
+  @@map("onboarding_question_options")
+}
+
+model OnboardingAnswer {
+  id         Int                @id @default(autoincrement())
+  userId     Int
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  questionId Int
+  question   OnboardingQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  textValue  String?            @db.Text
+  numValue   Int?
+  boolValue  Boolean?
+  jsonValues String?            @db.LongText
+  updatedAt  DateTime           @default(now()) @updatedAt @db.Timestamp(0)
+
+  @@unique([userId, questionId], map: "unique_onboarding_user_question")
+  @@index([userId], map: "idx_onboarding_answers_user")
+  @@map("onboarding_answers")
+}
+
+model UserGroup {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  is_public   Boolean  @default(false)
+  created_by  Int
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  created_by_user User            @relation(fields: [created_by], references: [id])
+  users           UserGroupUser[]
+
+  @@map("user_groups")
+}
+
+model UserGroupUser {
+  id         Int      @id @default(autoincrement())
+  group_id   Int
+  user_id    Int
+  created_at DateTime @default(now())
+
+  group UserGroup @relation(fields: [group_id], references: [id], onDelete: Cascade)
+  user  User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([group_id, user_id])
+  @@map("user_group_users")
+}
+
+model GoogleToken {
+  id            Int       @id @default(autoincrement())
+  user_id       Int       @unique
+  access_token  String    @db.Text
+  refresh_token String?   @db.Text
+  expires_at    DateTime?
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "idx_google_tokens_user_id")
+  @@map("google_tokens")
+}
+
+model EventAbsence {
+  id          Int       @id @default(autoincrement())
+  event_id    String    @db.VarChar(255)
+  user_id     Int
+  event_title String    @db.VarChar(255)
+  event_date  DateTime  @db.DateTime(0)
+  reported_at DateTime  @default(now()) @db.DateTime(0)
+  status      String    @default("pending") @db.VarChar(50)
+  reason      String?   @db.Text
+  approved_by Int?
+  approved_at DateTime? @db.DateTime(0)
+  notes       String?   @db.Text
+  source      String    @default("system") @db.VarChar(50)
+  created_at  DateTime  @default(now()) @db.DateTime(0)
+  updated_at  DateTime  @updatedAt @db.DateTime(0)
+
+  user     User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  approver User? @relation("EventAbsenceApprover", fields: [approved_by], references: [id], onDelete: SetNull)
+
+  @@unique([event_id, user_id], map: "unique_event_user_absence")
+  @@index([event_id], map: "idx_event_absences_event_id")
+  @@index([user_id], map: "idx_event_absences_user_id")
+  @@index([status], map: "idx_event_absences_status")
+  @@index([event_date], map: "idx_event_absences_event_date")
+  @@map("event_absences")
+}
+
+model TaskAbsence {
+  id          Int      @id @default(autoincrement())
+  task_id     Int
+  user_id     Int
+  reported_at DateTime @default(now())
+  status      String   @default("pending")
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  task Task @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([task_id, user_id])
+  @@index([task_id])
+  @@index([user_id])
+  @@map("task_absences")
+}
+
+model FaqCategory {
+  id         Int       @id @default(autoincrement())
+  name       String    @db.VarChar(100)
+  order      Int       @default(0)
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+  items      FaqItem[]
+
+  @@map("faq_categories")
+}
+
+model FaqItem {
+  id          Int          @id @default(autoincrement())
+  question    String       @db.Text
+  answer      String       @db.LongText
+  category_id Int?
+  created_by  Int?
+  created_at  DateTime     @default(now())
+  updated_at  DateTime     @updatedAt
+  category    FaqCategory? @relation(fields: [category_id], references: [id], onDelete: SetNull)
+
+  @@index([category_id])
+  @@map("faq_items")
+}
+
+model PillarChangeRequest {
+  id             Int       @id @default(autoincrement())
+  user_id        Int
+  from_pillar_id Int?
+  to_pillar_id   Int
+  reason         String?   @db.Text
+  status         String    @default("pending")
+  reviewed_by    Int?
+  reviewed_at    DateTime?
+  review_comment String?   @db.Text
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  user       User  @relation("UserPillarRequests", fields: [user_id], references: [id])
+  reviewer   User? @relation("ReviewerPillarRequests", fields: [reviewed_by], references: [id])
+  fromPillar Team? @relation("FromPillar", fields: [from_pillar_id], references: [id])
+  toPillar   Team  @relation("ToPillar", fields: [to_pillar_id], references: [id])
+
+  @@map("pillar_change_requests")
+}
+
+model BoardMember {
+  id               Int      @id @default(autoincrement())
+  user_id          Int      @unique
+  role_title       String   @db.VarChar(100)
+  responsibilities String?  @db.Text
+  order            Int      @default(0)
+  is_active        Boolean  @default(true)
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([order])
+  @@map("board_members")
+}
+
+model GreenScreenPhoto {
+  id         Int       @id @default(autoincrement())
+  user_id    Int
+  photo_url  String?   @db.VarChar(500)
+  taken_at   DateTime? @db.DateTime(0)
+  notes      String?   @db.Text
+  is_active  Boolean   @default(true)
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id], map: "unique_green_screen_user")
+  @@index([is_active])
+  @@map("green_screen_photos")
+}
+
+model MemberBadge {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  title       String   @db.VarChar(255)
+  description String?  @db.Text
+  month       Int
+  year        Int
+  awarded_by  Int?
+  awarded_at  DateTime @default(now()) @db.DateTime(0)
+  created_at  DateTime @default(now()) @db.DateTime(0)
+  updated_at  DateTime @updatedAt @db.DateTime(0)
+
+  user      User  @relation("UserBadges", fields: [user_id], references: [id], onDelete: Cascade)
+  awardedBy User? @relation("BadgeAwardedBy", fields: [awarded_by], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([year, month])
+  @@map("member_badges")
+}
+
+model MemberChangeHistory {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  field      String   @db.VarChar(50)
+  old_value  String?  @db.Text
+  new_value  String?  @db.Text
+  changed_by Int?
+  changed_at DateTime @default(now()) @db.DateTime(0)
+
+  user      User  @relation("UserChangeHistory", fields: [user_id], references: [id], onDelete: Cascade)
+  changedBy User? @relation("ChangeHistoryAuthor", fields: [changed_by], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([field])
+  @@index([changed_at])
+  @@map("member_change_history")
+}
+
+model VerifiedSkill {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  skill_name  String   @db.VarChar(255)
+  category    String   @db.VarChar(100)
+  description String?  @db.Text
+  awarded_by  Int?
+  awarded_at  DateTime @default(now()) @db.DateTime(0)
+  created_at  DateTime @default(now()) @db.DateTime(0)
+  updated_at  DateTime @updatedAt @db.DateTime(0)
+
+  user      User  @relation("UserVerifiedSkills", fields: [user_id], references: [id], onDelete: Cascade)
+  awardedBy User? @relation("VerifiedSkillAwardedBy", fields: [awarded_by], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([category])
+  @@map("verified_skills")
+}
+
+model SystemIdea {
+  id          Int     @id @default(autoincrement())
+  title       String  @db.VarChar(200)
+  description String  @db.Text
+  category    String? @db.VarChar(100)
+  status      String  @default("pending") @db.VarChar(50)
+  // pending | planned | in_progress | done | rejected
+
+  author_id Int
+  author    User @relation("UserSystemIdeas", fields: [author_id], references: [id], onDelete: Cascade)
+
+  admin_note  String?   @db.Text
+  reviewed_by Int?
+  reviewed_at DateTime? @db.DateTime(0)
+
+  completed_at DateTime? @db.DateTime(0) // ⬅️ NOWE
+  completed_by Int? // ⬅️ NOWE (opcjonalnie)
+
+  created_at DateTime @default(now()) @db.DateTime(0)
+  updated_at DateTime @updatedAt @db.DateTime(0)
+
+  @@index([author_id])
+  @@index([status])
+  @@index([created_at])
+  @@map("system_ideas")
+}
+
+model Grant {
+  id          Int     @id @default(autoincrement())
+  name        String  @db.VarChar(255)
+  description String? @db.Text
+
+  // Kategoria główna
+  category String @default("current") @db.VarChar(50)
+  // upcoming | current | archived
+
+  // Status pracy nad wnioskiem
+  work_status String @default("analyzed") @db.VarChar(50)
+  // analyzed | in_preparation | submitted | accepted | rejected | no_application
+
+  // Kwoty
+  amount_min Decimal? @db.Decimal(12, 2)
+  amount_max Decimal? @db.Decimal(12, 2)
+
+  // Terminy
+  submission_deadline DateTime? @db.Date
+  project_start_date  DateTime? @db.Date
+  project_end_date    DateTime? @db.Date
+
+  // Linki (opcjonalne)
+  website_url          String? @db.VarChar(500)
+  regulations_url      String? @db.VarChar(500)
+  application_form_url String? @db.VarChar(500)
+
+  // Obszar tematyczny + wymagania
+  thematic_area       String? @db.VarChar(150)
+  requirements        String? @db.Text
+  own_contribution    String? @db.Text
+  eligible_costs      String? @db.Text
+  target_group        String? @db.Text
+  eligible_applicants String? @db.Text
+  required_partners   String? @db.Text
+  required_documents  String? @db.Text
+  project_results     String? @db.Text
+
+  // Odpowiedzialność za grant
+  responsible_user_id Int?
+  responsible_user    User? @relation("GrantResponsible", fields: [responsible_user_id], references: [id], onDelete: SetNull)
+
+  // Weryfikacja aktualności
+  last_verified_at      DateTime? @db.DateTime(0)
+  last_verified_by      Int?
+  last_verified_by_user User?     @relation("GrantVerifiedBy", fields: [last_verified_by], references: [id], onDelete: SetNull)
+
+  // Twórca
+  created_by      Int
+  created_by_user User @relation("GrantCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+
+  created_at DateTime @default(now()) @db.DateTime(0)
+  updated_at DateTime @updatedAt @db.DateTime(0)
+
+  recruitments GrantRecruitment[]
+
+  @@index([category])
+  @@index([work_status])
+  @@index([submission_deadline])
+  @@index([thematic_area])
+  @@index([responsible_user_id])
+  @@map("grants")
+}
+
+model GrantRecruitment {
+  id       Int   @id @default(autoincrement())
+  grant_id Int
+  grant    Grant @relation(fields: [grant_id], references: [id], onDelete: Cascade)
+
+  project_title       String  @db.VarChar(255)
+  project_description String? @db.Text
+
+  responsibilities String? @db.Text
+  required_skills  String? @db.Text
+
+  deadline DateTime? @db.Date
+  form_url String?   @db.VarChar(500)
+
+  status String @default("preparing") @db.VarChar(50)
+  // open | closed | preparing
+
+  created_by      Int
+  created_by_user User @relation("RecruitmentCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+
+  created_at DateTime @default(now()) @db.DateTime(0)
+  updated_at DateTime @updatedAt @db.DateTime(0)
+
+  @@index([grant_id])
+  @@index([status])
+  @@index([deadline])
+  @@map("grant_recruitments")
+}
+
+// ============================================
+// MODUŁ FREKWENCJI — integracja z SM_Frekwencja
+// ============================================
+model AttendancePillar {
+  id             Int      @id @default(autoincrement())
+  name           String   @db.VarChar(255)
+  teamId         Int?     @map("team_id")
+  sourcePillarId Int?     @unique @map("source_pillar_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  team     Team?                    @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  meetings AttendanceMeeting[]
+  members  AttendancePillarMember[]
+
+  @@index([teamId])
+  @@map("attendance_pillars")
+}
+
+// ⬅️ NOWY MODEL
+model AttendancePillarMember {
+  id        Int      @id @default(autoincrement())
+  pillarId  Int      @map("pillar_id")
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  pillar AttendancePillar @relation(fields: [pillarId], references: [id], onDelete: Cascade)
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pillarId, userId])
+  @@index([pillarId])
+  @@index([userId])
+  @@map("attendance_pillar_members")
+}
+
+model AttendanceMeeting {
+  id                   Int      @id @default(autoincrement())
+  title                String   @db.VarChar(255)
+  meetingDate          DateTime @map("meeting_date") @db.Date
+  pillarId             Int      @map("pillar_id")
+  subteamId            Int?     @map("subteam_id") // ⬅️ NOWE
+  createdBy            Int?     @map("created_by")
+  sourceMeetingId      Int?     @unique @map("source_meeting_id")
+  sourceCreatedByEmail String?  @map("source_created_by_email") @db.VarChar(255)
+  attendanceChecked    Boolean  @default(false) @map("attendance_checked")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  pillar  AttendancePillar   @relation(fields: [pillarId], references: [id])
+  subteam Team?              @relation("MeetingSubteam", fields: [subteamId], references: [id], onDelete: SetNull) // ⬅️ NOWE
+  creator User?              @relation("AttendanceMeetingCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  records AttendanceRecord[]
+
+  @@index([pillarId])
+  @@index([subteamId]) // ⬅️ NOWE
+  @@index([createdBy])
+  @@index([meetingDate])
+  @@map("attendance_meetings")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  EXCUSED
+}
+
+model AttendanceRecord {
+  id              Int              @id @default(autoincrement())
+  meetingId       Int              @map("meeting_id")
+  userId          Int              @map("user_id")
+  status          AttendanceStatus
+  isLate          Boolean          @default(false) @map("is_late") // ← DODAJ TĘ LINIĘ
+  note            String?          @map("note") @db.Text
+  sourceRecordId  Int?             @unique @map("source_record_id")
+  sourceUpdatedAt DateTime?        @map("source_updated_at")
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  meeting AttendanceMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User              @relation("UserAttendanceRecords", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@index([meetingId])
+  @@index([userId])
+  @@index([status])
+  @@map("attendance_records")
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================
+// MODUŁ NEWSLETTERA
+// ============================================
+
+model NewsletterSubscriber {
+  id              Int       @id @default(autoincrement())
+  email           String    @unique @db.VarChar(255)
+  status          String    @default("pending") @db.VarChar(20)
+  confirm_token   String?   @unique @db.VarChar(64)
+  unsub_token     String    @unique @db.VarChar(64)
+  consent_at      DateTime? @db.DateTime(0)
+  consent_ip      String?   @db.VarChar(45)
+  confirmed_at    DateTime? @db.DateTime(0) // ← DODAJ
+  unsubscribed_at DateTime? @db.DateTime(0) // ← DODAJ
+  created_at      DateTime  @default(now()) @db.DateTime(0)
+  updated_at      DateTime  @default(now()) @updatedAt @db.DateTime(0)
+
+  @@index([status])
+  @@index([created_at])
+  @@map("newsletter_subscribers")
+}
+
+model NewsletterCampaign {
+  id                Int       @id @default(autoincrement())
+  name              String    @db.VarChar(255)
+  subject           String    @db.VarChar(255)
+  preheader         String?   @db.VarChar(255)
+  html_content      String    @db.LongText
+  status            String    @default("draft") @db.VarChar(20)
+  brevo_campaign_id Int?
+  sent_at           DateTime? @db.DateTime(0)
+  sent_count        Int       @default(0)
+  created_by        Int?
+  created_at        DateTime  @default(now()) @db.DateTime(0)
+  updated_at        DateTime  @default(now()) @updatedAt @db.DateTime(0)
+
+  @@index([status])
+  @@index([created_at])
+  @@map("newsletter_campaigns")
+}
+
+enum FollowUpQuestionType {
+  TEXT
+  TEXTAREA
+  NUMBER
+  BOOLEAN
+  SINGLE_CHOICE
+  MULTI_CHOICE
+}
+
+enum FollowUpAudienceType {
+  ALL
+  USER
+  TEAM
+  ROLE
+  PILLAR
+}
+
+enum FollowUpResponseStatus {
+  SNOOZED
+  ANSWERED
+}
+
+model FollowUpQuestion {
+  id             Int                  @id @default(autoincrement())
+  created_by_id  Int
+  title          String?              @db.VarChar(255)
+  body           String               @db.Text
+  answer_type    FollowUpQuestionType @default(TEXT)
+  options_json   String?              @db.LongText // np. JSON z tablicą opcji dla SINGLE_CHOICE / MULTI_CHOICE
+  audience_type  FollowUpAudienceType @default(ALL)
+  audience_value String?              @db.VarChar(255) // np. user_id, team_id/nazwa, role_id/nazwa, pillar
+  batch_key      String?              @db.VarChar(100) // opcjonalny klucz serii pytań
+  batch_order    Int                  @default(0) // kolejność w serii
+  is_required    Boolean              @default(true)
+  is_active      Boolean              @default(true)
+  snooze_minutes Int                  @default(20)
+  expires_at     DateTime?            @db.DateTime(0)
+  created_at     DateTime             @default(now()) @db.DateTime(0)
+  updated_at     DateTime             @default(now()) @updatedAt @db.DateTime(0)
+
+  created_by User                       @relation("FollowUpQuestionCreator", fields: [created_by_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  responses  FollowUpQuestionResponse[]
+
+  @@index([is_active, expires_at], map: "idx_followup_q_active_expires")
+  @@index([audience_type, audience_value], map: "idx_followup_q_audience")
+  @@index([batch_key, batch_order], map: "idx_followup_q_batch")
+  @@index([created_by_id], map: "idx_followup_q_creator")
+  @@map("followup_questions")
+}
+
+model FollowUpQuestionResponse {
+  id            Int                    @id @default(autoincrement())
+  question_id   Int
+  user_id       Int
+  status        FollowUpResponseStatus @default(SNOOZED)
+  answer_text   String?                @db.LongText // odpowiedź (lub JSON dla MULTI_CHOICE)
+  answered_at   DateTime?              @db.DateTime(0) // null dopóki nie udzielono odpowiedzi
+  snoozed_until DateTime?              @db.DateTime(0) // np. now() + 20 min przy pominięciu
+  skip_count    Int                    @default(0)
+  last_seen_at  DateTime               @default(now()) @db.DateTime(0)
+  created_at    DateTime               @default(now()) @db.DateTime(0)
+  updated_at    DateTime               @default(now()) @updatedAt @db.DateTime(0)
+
+  question FollowUpQuestion @relation(fields: [question_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user     User             @relation("FollowUpQuestionResponses", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([question_id, user_id], map: "unique_followup_question_user")
+  @@index([user_id, status, snoozed_until], map: "idx_followup_r_user_status_snooze")
+  @@index([answered_at], map: "idx_followup_r_answered_at")
+  @@map("followup_question_responses")
+}
+
+model ContributionExemptionRequest {
+  id             Int       @id @default(autoincrement())
+  user_id        Int
+  period_type    String    @default("single") @db.VarChar(16)
+  start_year     Int
+  start_month    Int
+  end_year       Int
+  end_month      Int
+  reason         String?   @db.Text
+  status         String    @default("pending") @db.VarChar(16)
+  reviewed_by    Int?
+  reviewed_at    DateTime? @db.DateTime(0)
+  review_comment String?   @db.Text
+  created_at     DateTime  @default(now()) @db.Timestamp(0)
+  updated_at     DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+
+  user     User  @relation("UserContributionExemptionRequests", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reviewer User? @relation("ReviewerContributionExemptionRequests", fields: [reviewed_by], references: [id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@index([user_id, created_at], map: "idx_exemption_user_created")
+  @@index([status, created_at], map: "idx_exemption_status_created")
+  @@index([reviewed_by], map: "idx_exemption_reviewed_by")
+  @@map("contribution_exemption_requests")
+}
+
+enum OnboardingSurveyQuestionType {
+  TEXT
+  TEXTAREA
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  NUMBER
+  BOOLEAN
+  DATE
+  SCALE
+}
+
+model OnboardingSurvey {
+  id               Int      @id @default(autoincrement())
+  slug             String   @unique @db.VarChar(100)
+  title            String   @db.VarChar(255)
+  description      String?  @db.Text
+  is_active        Boolean  @default(false)
+  starts_at        DateTime @db.DateTime(0)
+  ends_at          DateTime @db.DateTime(0)
+  allow_skip       Boolean  @default(true)
+  max_skips        Int? // null = brak limitu, np. 3 = max 3 pominięcia
+  skip_snooze_mins Int      @default(20) // na ile minut blokuje po pominięciu
+  target_roles     String?  @db.LongText // opcjonalny JSON tablicy ról/grup
+  created_at       DateTime @default(now()) @db.Timestamp(0)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamp(0)
+
+  questions  OnboardingSurveyQuestion[]
+  userStates OnboardingUserState[]
+  answers    OnboardingSurveyAnswer[]
+
+  @@index([is_active, starts_at, ends_at], map: "idx_onboarding_survey_window")
+  @@map("onboarding_surveys")
+}
+
+model OnboardingSurveyQuestion {
+  id          Int                          @id @default(autoincrement())
+  survey_id   Int
+  prompt      String                       @db.Text
+  help_text   String?                      @db.VarChar(500)
+  type        OnboardingSurveyQuestionType @default(TEXT)
+  options     String?                      @db.LongText // JSON dla SINGLE_CHOICE / MULTIPLE_CHOICE / SCALE
+  is_required Boolean                      @default(true)
+  is_active   Boolean                      @default(true)
+  sort_order  Int                          @default(0)
+  created_at  DateTime                     @default(now()) @db.Timestamp(0)
+  updated_at  DateTime                     @default(now()) @updatedAt @db.Timestamp(0)
+
+  survey  OnboardingSurvey         @relation(fields: [survey_id], references: [id], onDelete: Cascade)
+  answers OnboardingSurveyAnswer[]
+
+  @@index([survey_id, is_active, sort_order], map: "idx_onboarding_survey_question_order")
+  @@map("onboarding_survey_questions")
+}
+
+model OnboardingSurveyAnswer {
+  id           Int      @id @default(autoincrement())
+  survey_id    Int
+  question_id  Int
+  user_id      Int
+  value_text   String?  @db.LongText // tekst, JSON z tablicą opcji, liczba/data jako string
+  submitted_at DateTime @default(now()) @db.DateTime(0)
+  updated_at   DateTime @default(now()) @updatedAt @db.DateTime(0)
+
+  survey   OnboardingSurvey         @relation(fields: [survey_id], references: [id], onDelete: Cascade)
+  question OnboardingSurveyQuestion @relation(fields: [question_id], references: [id], onDelete: Cascade)
+  user     User                     @relation("OnboardingSurveyAnswers", fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([survey_id, question_id, user_id], map: "unique_survey_question_user")
+  @@index([user_id, survey_id], map: "idx_survey_answer_user_survey")
+  @@map("onboarding_survey_answers")
+}
+
+model OnboardingUserState {
+  id              Int       @id @default(autoincrement())
+  survey_id       Int
+  user_id         Int
+  skip_count      Int       @default(0)
+  last_skipped_at DateTime? @db.DateTime(0)
+  snoozed_until   DateTime? @db.DateTime(0)
+  completed_at    DateTime? @db.DateTime(0)
+  created_at      DateTime  @default(now()) @db.Timestamp(0)
+  updated_at      DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+
+  survey OnboardingSurvey @relation(fields: [survey_id], references: [id], onDelete: Cascade)
+  user   User             @relation("OnboardingUserStates", fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([survey_id, user_id], map: "unique_onboarding_user_state")
+  @@index([survey_id, completed_at], map: "idx_onboarding_state_completed")
+  @@index([user_id, snoozed_until], map: "idx_onboarding_state_snooze")
+  @@map("onboarding_user_states")
+}
+
+model EmergencyAccessCode {
+  id         Int       @id @default(autoincrement())
+  code_hash  String    @unique @db.VarChar(255)
+  label      String?   @db.VarChar(100)
+  is_active  Boolean   @default(true)
+  expires_at DateTime? @db.DateTime(0)
+  used_at    DateTime? @db.DateTime(0)
+  created_at DateTime  @default(now()) @db.Timestamp(0)
+
+  @@index([is_active, expires_at], map: "idx_emergency_codes_active_exp")
+  @@map("emergency_access_codes")
+}
+
+enum GameMode {
+  campaign
+  infinite
+  survival
+  speedrun
+  treasure
+  boss
+}
+
+enum GameSkin {
+  classic
+  chef
+  shadow
+  gold
+}
+
+model GameScore {
+  id              Int      @id @default(autoincrement())
+  user_id         Int
+  mode            GameMode
+  score           Int
+  distance_meters Int      @default(0)
+  duration_sec    Float    @default(0)
+  bowls           Int      @default(0)
+  enemies         Int      @default(0)
+  victory         Boolean  @default(false)
+  verified        Boolean  @default(false)
+  nonce           String?  @unique(map: "unique_game_score_nonce") @db.VarChar(128)
+  created_at      DateTime @default(now()) @db.Timestamp(0)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_game_scores_user")
+
+  @@index([user_id], map: "idx_game_scores_user_id")
+  @@index([mode, score(sort: Desc)], map: "idx_game_scores_mode_score")
+  @@index([mode, duration_sec], map: "idx_game_scores_mode_duration")
+  @@index([created_at], map: "idx_game_scores_created_at")
+  @@map("game_scores")
+}
+
+model GameProfile {
+  id                     Int      @id @default(autoincrement())
+  user_id                Int      @unique(map: "unique_game_profile_user")
+  total_bowls            Int      @default(0)
+  total_enemies          Int      @default(0)
+  total_distance_km      Float    @default(0)
+  games_played           Int      @default(0)
+  best_score_campaign    Int      @default(0)
+  best_score_infinite    Int      @default(0)
+  best_score_survival    Int      @default(0)
+  best_score_speedrun    Int      @default(0)
+  best_score_treasure    Int      @default(0)
+  best_score_boss        Int      @default(0)
+  best_distance_infinite Int      @default(0)
+  best_speedrun_sec      Float?
+  selected_skin          GameSkin @default(classic)
+  unlocked_skins         Json?
+  updated_at             DateTime @default(now()) @updatedAt @db.Timestamp(0)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_game_profiles_user")
+
+  @@map("game_profiles")
+}
+
+model GameAchievement {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  code        String   @db.VarChar(64)
+  unlocked_at DateTime @default(now()) @db.Timestamp(0)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_game_achievements_user")
+
+  @@unique([user_id, code], map: "unique_game_user_achievement")
+  @@index([user_id], map: "idx_game_achievements_user_id")
+  @@map("game_achievements")
+}

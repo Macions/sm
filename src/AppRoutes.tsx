@@ -9,6 +9,7 @@ import NewsletterConfirm from "./pages/Newsletter/NewsletterConfirm";
 import NewsletterUnsubscribe from "./pages/Newsletter/NewsletterUnsubscribe";
 import Requests from "./pages/Requests/Requests";
 import NotFound from "@/pages/404";
+const RiceMarioGame = lazy(() => import("@/pages/Game/RiceMarioGame"));
 
 const DashboardLayout = lazy(() => import("@/layouts/DashboardLayout"));
 const Login = lazy(() => import("@/pages/Login/Login"));
@@ -212,6 +213,7 @@ function AppRoutes() {
 					<Route path="/attendance" element={<Attendance />} />
 					<Route path="/ideas" element={<Ideas />} />
 					<Route path="/grants" element={<Grants />} />
+					<Route path="/game" element={<RiceMarioGame />} />
 				</Route>
 				<Route path="*" element={<NotFound />} />
 			</Routes>

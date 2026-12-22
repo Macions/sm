@@ -14581,6 +14581,301 @@ app.get("/api/my-team", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się pobrać danych zespołu" });
 	}
 });
+// ═══════════════════════════════════════════════════════════
+// GRA — endpointy (/api/game/*)
+// ═══════════════════════════════════════════════════════════
+const GAME_MODES = new Set(["classic", "arcade", "time_attack"]);
+const GAME_SKINS = new Set(["default", "neon", "retro", "gold"]);
+
+function parseUnlockedSkins(raw: unknown): string[] {
+	if (Array.isArray(raw)) return raw.map(String);
+	if (typeof raw === "string" && raw.trim()) {
+		try {
+			const parsed = JSON.parse(raw);
+			if (Array.isArray(parsed)) return parsed.map(String);
+		} catch {
+			// fallback poniżej
+		}
+	}
+	return ["default"];
+}
+
+app.get("/api/game/leaderboard", authMiddleware, async (req: any, res) => {
+	try {
+		const mode = GAME_MODES.has(String(req.query.mode))
+			? String(req.query.mode)
+			: "classic";
+		const limit = Math.min(Math.max(Number(req.query.limit ?? 20) || 20, 1), 100);
+
+		const rows = await (prisma as any).gameScore.findMany({
+			where: { mode },
+			orderBy: [{ score: "desc" }, { created_at: "asc" }],
+			take: limit,
+			include: {
+				user: {
+					select: {
+						id: true,
+						first_name: true,
+						last_name: true,
+						team: true,
+					},
+				},
+			},
+		});
+
+		const userId = Number(req.user?.id);
+		const myBest =
+			userId > 0
+				? await (prisma as any).gameScore.findFirst({
+						where: { user_id: userId, mode },
+						orderBy: [{ score: "desc" }, { created_at: "asc" }],
+						select: { score: true },
+					})
+				: null;
+
+		let myRank: number | null = null;
+		if (myBest) {
+			const higherCount = await (prisma as any).gameScore.count({
+				where: { mode, score: { gt: myBest.score } },
+			});
+			myRank = higherCount + 1;
+		}
+
+		return res.json({ mode, items: rows, myBestScore: myBest?.score ?? null, myRank });
+	} catch (error) {
+		logger.error("[GAME] Błąd leaderboard:", error);
+		return res.status(500).json({ error: "Błąd pobierania rankingu" });
+	}
+});
+
+app.get("/api/game/scores/me", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		if (!userId || Number.isNaN(userId)) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+		const limit = Math.min(Math.max(Number(req.query.limit ?? 20) || 20, 1), 100);
+
+		const items = await (prisma as any).gameScore.findMany({
+			where: { user_id: userId },
+			orderBy: { created_at: "desc" },
+			take: limit,
+		});
+
+		return res.json({ items });
+	} catch (error) {
+		logger.error("[GAME] Błąd scores/me:", error);
+		return res.status(500).json({ error: "Błąd pobierania historii wyników" });
+	}
+});
+
+app.get("/api/game/profile", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		if (!userId || Number.isNaN(userId)) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+
+		let profile = await (prisma as any).gameProfile.findUnique({
+			where: { user_id: userId },
+		});
+
+		if (!profile) {
+			profile = await (prisma as any).gameProfile.create({
+				data: {
+					user_id: userId,
+					active_skin: "default",
+					unlocked_skins: ["default"],
+					best_score: 0,
+					games_played: 0,
+				},
+			});
+		}
+
+		return res.json({
+			profile: {
+				...profile,
+				unlocked_skins: parseUnlockedSkins(profile.unlocked_skins),
+			},
+		});
+	} catch (error) {
+		logger.error("[GAME] Błąd profile:", error);
+		return res.status(500).json({ error: "Błąd pobierania profilu gry" });
+	}
+});
+
+app.patch("/api/game/profile/skin", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		if (!userId || Number.isNaN(userId)) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+
+		const skin = String(req.body?.skin || "").trim();
+		if (!GAME_SKINS.has(skin)) {
+			return res.status(400).json({ error: "Nieprawidłowy skin" });
+		}
+
+		const profile = await (prisma as any).gameProfile.findUnique({
+			where: { user_id: userId },
+		});
+		const unlocked = new Set(parseUnlockedSkins(profile?.unlocked_skins));
+		unlocked.add("default");
+
+		if (!unlocked.has(skin)) {
+			return res.status(403).json({ error: "Skin nie jest odblokowany" });
+		}
+
+		const updated = await (prisma as any).gameProfile.upsert({
+			where: { user_id: userId },
+			create: {
+				user_id: userId,
+				active_skin: skin,
+				unlocked_skins: Array.from(unlocked),
+				best_score: 0,
+				games_played: 0,
+			},
+			update: { active_skin: skin },
+		});
+
+		return res.json({
+			profile: {
+				...updated,
+				unlocked_skins: parseUnlockedSkins(updated.unlocked_skins),
+			},
+		});
+	} catch (error) {
+		logger.error("[GAME] Błąd zmiany skina:", error);
+		return res.status(500).json({ error: "Błąd zmiany skina" });
+	}
+});
+
+app.get("/api/game/achievements", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		if (!userId || Number.isNaN(userId)) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+
+		const items = await (prisma as any).gameAchievement.findMany({
+			where: { user_id: userId },
+			orderBy: { unlocked_at: "desc" },
+		});
+
+		return res.json({ items });
+	} catch (error) {
+		logger.error("[GAME] Błąd achievements:", error);
+		return res.status(500).json({ error: "Błąd pobierania osiągnięć" });
+	}
+});
+
+app.post("/api/game/scores", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		if (!userId || Number.isNaN(userId)) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+
+		const mode = GAME_MODES.has(String(req.body?.mode))
+			? String(req.body.mode)
+			: "classic";
+		const score = Number(req.body?.score);
+		const level = Math.max(1, Math.min(9999, Math.floor(Number(req.body?.level ?? 1) || 1)));
+		const durationMs = Math.max(
+			0,
+			Math.min(86_400_000, Math.floor(Number(req.body?.durationMs ?? 0) || 0)),
+		);
+
+		if (!Number.isFinite(score) || score < 0 || score > 100_000_000) {
+			return res.status(400).json({ error: "Nieprawidłowy wynik" });
+		}
+
+		const intScore = Math.floor(score);
+
+		const result = await prisma.$transaction(async (tx: any) => {
+			const prevBest = await tx.gameScore.findFirst({
+				where: { user_id: userId, mode },
+				orderBy: { score: "desc" },
+				select: { score: true },
+			});
+
+			const created = await tx.gameScore.create({
+				data: {
+					user_id: userId,
+					mode,
+					score: intScore,
+					level,
+					duration_ms: durationMs,
+				},
+			});
+
+			const existingProfile = await tx.gameProfile.findUnique({
+				where: { user_id: userId },
+			});
+
+			const unlocked = new Set(parseUnlockedSkins(existingProfile?.unlocked_skins));
+			unlocked.add("default");
+
+			const unlockedAchievements: string[] = [];
+			const grantAchievement = async (code: string) => {
+				const exists = await tx.gameAchievement.findFirst({
+					where: { user_id: userId, code },
+					select: { id: true },
+				});
+				if (!exists) {
+					await tx.gameAchievement.create({
+						data: { user_id: userId, code },
+					});
+					unlockedAchievements.push(code);
+				}
+			};
+
+			await grantAchievement("first_game");
+			if (intScore >= 1000) {
+				await grantAchievement("score_1000");
+				unlocked.add("neon");
+			}
+			if (intScore >= 5000) {
+				await grantAchievement("score_5000");
+				unlocked.add("gold");
+			}
+
+			const nextBest = Math.max(existingProfile?.best_score ?? 0, intScore);
+			const nextGamesPlayed = (existingProfile?.games_played ?? 0) + 1;
+
+			const profile = await tx.gameProfile.upsert({
+				where: { user_id: userId },
+				create: {
+					user_id: userId,
+					active_skin: existingProfile?.active_skin || "default",
+					unlocked_skins: Array.from(unlocked),
+					best_score: nextBest,
+					games_played: nextGamesPlayed,
+				},
+				update: {
+					unlocked_skins: Array.from(unlocked),
+					best_score: nextBest,
+					games_played: nextGamesPlayed,
+				},
+			});
+
+			return {
+				score: created,
+				isNewBest: prevBest ? intScore > prevBest.score : true,
+				unlockedAchievements,
+				profile: {
+					...profile,
+					unlocked_skins: parseUnlockedSkins(profile.unlocked_skins),
+				},
+			};
+		});
+
+		return res.status(201).json(result);
+	} catch (error) {
+		logger.error("[GAME] Błąd zapisu wyniku:", error);
+		return res.status(500).json({ error: "Błąd zapisu wyniku" });
+	}
+});
 
 app.get(
 	"/api/my-team/member/:userId/tasks",
