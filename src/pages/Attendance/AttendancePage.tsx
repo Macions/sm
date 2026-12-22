@@ -35,6 +35,35 @@ interface AssignableUser {
 	functional_role?: string;
 }
 
+interface PillarMembersResponse {
+	memberIds?: number[];
+	members?: Array<{ id?: number; user_id?: number }>;
+	users?: AssignableUser[];
+}
+
+interface AttendanceApiExtended {
+	getPillars: typeof attendanceApi.getPillars;
+	getSubteams: typeof attendanceApi.getSubteams;
+	getMeetings: typeof attendanceApi.getMeetings;
+	getSummary: typeof attendanceApi.getSummary;
+	createMeeting: typeof attendanceApi.createMeeting;
+	getMeeting: typeof attendanceApi.getMeeting;
+	updateRecords: typeof attendanceApi.updateRecords;
+	getPillarMembers?: (pillarId: number) => Promise<PillarMembersResponse>;
+	createPillar?: (payload: {
+		name: string;
+		teamId: number | null;
+	}) => Promise<{
+		pillar?: { pillar_id?: number };
+		id?: number;
+		pillar_id?: number;
+	}>;
+	setPillarMembers?: (pillarId: number, memberIds: number[]) => Promise<void>;
+	remindLowAttendance?: (meetingId: number) => Promise<void>;
+}
+
+const apiExt = attendanceApi as unknown as AttendanceApiExtended;
+
 const LOW_ATTENDANCE_THRESHOLD = 35;
 
 const SECTION_TABS: Array<{
@@ -42,10 +71,27 @@ const SECTION_TABS: Array<{
 	label: string;
 	icon: React.ReactNode;
 }> = [
-	{ id: "current", label: "Aktualne", icon: <CalendarCheck size={15} /> },
-	{ id: "archive", label: "Archiwum", icon: <Archive size={15} /> },
-	{ id: "reports", label: "Raporty", icon: <BarChart3 size={15} /> },
+	{
+		id: "current",
+		label: "Aktualne",
+		icon: <CalendarCheck size={15} aria-hidden="true" />,
+	},
+	{
+		id: "archive",
+		label: "Archiwum",
+		icon: <Archive size={15} aria-hidden="true" />,
+	},
+	{
+		id: "reports",
+		label: "Raporty",
+		icon: <BarChart3 size={15} aria-hidden="true" />,
+	},
 ];
+
+function getApiError(err: unknown, fallback: string): string {
+	const axiosErr = err as { response?: { data?: { error?: string } } };
+	return axiosErr?.response?.data?.error || fallback;
+}
 
 function StatCard({
 	label,
@@ -57,11 +103,11 @@ function StatCard({
 	sub?: string;
 }) {
 	return (
-		<div className={styles.statCard}>
+		<article className={styles.statCard}>
 			<span className={styles.statLabel}>{label}</span>
 			<strong className={styles.statValue}>{value}</strong>
 			{sub && <span className={styles.statSub}>{sub}</span>}
-		</div>
+		</article>
 	);
 }
 
@@ -89,13 +135,11 @@ export default function AttendancePage() {
 	const [remindingMeetingIds, setRemindingMeetingIds] = useState<number[]>([]);
 	const [error, setError] = useState<string | null>(null);
 
-	// Nowy filar (zespół)
 	const [showCreatePillarModal, setShowCreatePillarModal] = useState(false);
 	const [newPillarName, setNewPillarName] = useState("");
 	const [newPillarTeamId, setNewPillarTeamId] = useState("");
 	const [creatingPillar, setCreatingPillar] = useState(false);
 
-	// Przypisywanie ludzi do filaru
 	const [showMembersModal, setShowMembersModal] = useState(false);
 	const [allUsers, setAllUsers] = useState<AssignableUser[]>([]);
 	const [selectedMemberIds, setSelectedMemberIds] = useState<number[]>([]);
@@ -108,7 +152,7 @@ export default function AttendancePage() {
 	const loadPillars = useCallback(() => {
 		setLoading(true);
 		setError(null);
-		return attendanceApi
+		return apiExt
 			.getPillars()
 			.then((data) => {
 				const list: Pillar[] = data.pillars || [];
@@ -125,8 +169,8 @@ export default function AttendancePage() {
 					});
 				}
 			})
-			.catch((e) =>
-				setError(e?.response?.data?.error || "Nie udało się pobrać filarów"),
+			.catch((err) =>
+				setError(getApiError(err, "Nie udało się pobrać filarów")),
 			)
 			.finally(() => setLoading(false));
 	}, []);
@@ -143,7 +187,7 @@ export default function AttendancePage() {
 			return;
 		}
 
-		attendanceApi
+		apiExt
 			.getSubteams(selectedPillarId)
 			.then((data) => {
 				setSubteams(data.subteams || []);
@@ -154,15 +198,15 @@ export default function AttendancePage() {
 				setSelectedSubteamId(null);
 			});
 
-		const apiAny = attendanceApi as any;
-		if (typeof apiAny.getPillarMembers === "function") {
-			apiAny
+		if (typeof apiExt.getPillarMembers === "function") {
+			apiExt
 				.getPillarMembers(selectedPillarId)
-				.then((res: any) => {
+				.then((res) => {
 					const ids: number[] =
 						res?.memberIds ||
-						(res?.members || []).map((m: any) => m.id ?? m.user_id) ||
-						[];
+						(res?.members || [])
+							.map((m) => m.id ?? m.user_id)
+							.filter((id): id is number => typeof id === "number");
 					setSelectedMemberIds(ids);
 					if (Array.isArray(res?.users)) {
 						setAllUsers(res.users);
@@ -177,15 +221,15 @@ export default function AttendancePage() {
 	const reloadMeetings = useCallback(() => {
 		if (!selectedPillarId || tab === "reports") return;
 		setMeetingsLoading(true);
-		attendanceApi
+		apiExt
 			.getMeetings({
 				pillarId: selectedPillarId,
 				subteamId: selectedSubteamId ?? undefined,
 				scope: tab === "current" ? "current" : "archive",
 			})
 			.then((data) => setMeetings(data.meetings || []))
-			.catch((e) =>
-				setError(e?.response?.data?.error || "Nie udało się pobrać spotkań"),
+			.catch((err) =>
+				setError(getApiError(err, "Nie udało się pobrać spotkań")),
 			)
 			.finally(() => setMeetingsLoading(false));
 	}, [selectedPillarId, selectedSubteamId, tab]);
@@ -200,6 +244,17 @@ export default function AttendancePage() {
 		tab,
 		reloadMeetings,
 	]);
+
+	useEffect(() => {
+		if (!showCreatePillarModal && !showMembersModal) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key !== "Escape") return;
+			if (showCreatePillarModal) setShowCreatePillarModal(false);
+			else if (showMembersModal) setShowMembersModal(false);
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [showCreatePillarModal, showMembersModal]);
 
 	const visiblePillars = useMemo(() => {
 		const q = pillarFilter.trim().toLowerCase();
@@ -259,8 +314,7 @@ export default function AttendancePage() {
 
 		setCreatingPillar(true);
 		try {
-			const apiAny = attendanceApi as any;
-			if (typeof apiAny.createPillar !== "function") {
+			if (typeof apiExt.createPillar !== "function") {
 				toast.error("Brak metody attendanceApi.createPillar w kliencie API");
 				return;
 			}
@@ -268,7 +322,7 @@ export default function AttendancePage() {
 			const rawTeamId = newPillarTeamId.trim();
 			const parsedTeamId = rawTeamId ? Number(rawTeamId) : null;
 
-			const created = await apiAny.createPillar({
+			const created = await apiExt.createPillar({
 				name: trimmed,
 				teamId:
 					parsedTeamId !== null &&
@@ -292,10 +346,8 @@ export default function AttendancePage() {
 					prev.includes(newId) ? prev : [...prev, newId],
 				);
 			}
-		} catch (err: any) {
-			toast.error(
-				err?.response?.data?.error || "Nie udało się utworzyć filaru",
-			);
+		} catch (err) {
+			toast.error(getApiError(err, "Nie udało się utworzyć filaru"));
 		} finally {
 			setCreatingPillar(false);
 		}
@@ -307,25 +359,23 @@ export default function AttendancePage() {
 		setMemberSearch("");
 		setMembersLoading(true);
 		try {
-			const apiAny = attendanceApi as any;
-			if (typeof apiAny.getPillarMembers !== "function") {
+			if (typeof apiExt.getPillarMembers !== "function") {
 				toast.error(
 					"Brak metody attendanceApi.getPillarMembers w kliencie API",
 				);
 				return;
 			}
 
-			const res = await apiAny.getPillarMembers(selectedPillarId);
+			const res = await apiExt.getPillarMembers(selectedPillarId);
 			setAllUsers(res?.users || []);
 			const initialIds: number[] =
 				res?.memberIds ||
-				(res?.members || []).map((m: any) => m.id ?? m.user_id) ||
-				[];
+				(res?.members || [])
+					.map((m) => m.id ?? m.user_id)
+					.filter((id): id is number => typeof id === "number");
 			setSelectedMemberIds(initialIds);
-		} catch (err: any) {
-			toast.error(
-				err?.response?.data?.error || "Nie udało się pobrać listy członków",
-			);
+		} catch (err) {
+			toast.error(getApiError(err, "Nie udało się pobrać listy członków"));
 		} finally {
 			setMembersLoading(false);
 		}
@@ -343,21 +393,18 @@ export default function AttendancePage() {
 		if (!selectedPillarId) return;
 		setSavingMembers(true);
 		try {
-			const apiAny = attendanceApi as any;
-			if (typeof apiAny.setPillarMembers !== "function") {
+			if (typeof apiExt.setPillarMembers !== "function") {
 				toast.error(
 					"Brak metody attendanceApi.setPillarMembers w kliencie API",
 				);
 				return;
 			}
-			await apiAny.setPillarMembers(selectedPillarId, selectedMemberIds);
+			await apiExt.setPillarMembers(selectedPillarId, selectedMemberIds);
 			toast.success("Zapisano przypisanie osób do filaru");
 			setShowMembersModal(false);
 			loadPillars();
-		} catch (err: any) {
-			toast.error(
-				err?.response?.data?.error || "Nie udało się zapisać członków",
-			);
+		} catch (err) {
+			toast.error(getApiError(err, "Nie udało się zapisać członków"));
 		} finally {
 			setSavingMembers(false);
 		}
@@ -411,15 +458,12 @@ export default function AttendancePage() {
 			prev.includes(meetingId) ? prev : [...prev, meetingId],
 		);
 		try {
-			const apiAny = attendanceApi as any;
-			if (typeof apiAny.remindLowAttendance === "function") {
-				await apiAny.remindLowAttendance(meetingId);
+			if (typeof apiExt.remindLowAttendance === "function") {
+				await apiExt.remindLowAttendance(meetingId);
 			}
 			toast.success("Wysłano przypomnienie o niskiej frekwencji");
-		} catch (e: any) {
-			toast.error(
-				e?.response?.data?.error || "Nie udało się wysłać przypomnienia",
-			);
+		} catch (err) {
+			toast.error(getApiError(err, "Nie udało się wysłać przypomnienia"));
 		} finally {
 			setRemindingMeetingIds((prev) => prev.filter((id) => id !== meetingId));
 		}
@@ -428,7 +472,9 @@ export default function AttendancePage() {
 	if (loading && pillars.length === 0) {
 		return (
 			<main className={styles.page}>
-				<div className={styles.stateBox}>Ładowanie filarów…</div>
+				<div className={styles.stateBox} role="status" aria-live="polite">
+					Ładowanie filarów…
+				</div>
 			</main>
 		);
 	}
@@ -436,7 +482,9 @@ export default function AttendancePage() {
 	if (error && pillars.length === 0) {
 		return (
 			<main className={styles.page}>
-				<div className={`${styles.stateBox} ${styles.stateError}`}>{error}</div>
+				<div className={`${styles.stateBox} ${styles.stateError}`} role="alert">
+					{error}
+				</div>
 			</main>
 		);
 	}
@@ -446,7 +494,7 @@ export default function AttendancePage() {
 
 	return (
 		<main className={styles.page}>
-			<div className={styles.topBar}>
+			<header className={styles.topBar}>
 				<div>
 					<h1 className={styles.title}>
 						{selectedPillar?.pillar_label || "Frekwencja"}
@@ -466,7 +514,7 @@ export default function AttendancePage() {
 						onClick={() => setShowCreatePillarModal(true)}
 						disabled={isPreview}
 					>
-						<FolderPlus size={16} />
+						<FolderPlus size={16} aria-hidden="true" />
 						Nowy filar
 					</button>
 
@@ -476,7 +524,7 @@ export default function AttendancePage() {
 						onClick={openMembersModal}
 						disabled={!selectedPillarId || isPreview}
 					>
-						<Users size={16} />
+						<Users size={16} aria-hidden="true" />
 						Członkowie ({selectedMemberIds.length || "zarządzaj"})
 					</button>
 
@@ -486,13 +534,8 @@ export default function AttendancePage() {
 							className={styles.primaryBtn}
 							onClick={() => setShowCreateModal(true)}
 							disabled={!selectedPillarId || isPreview}
-							title={
-								isPreview
-									? "Dodawanie spotkań jest chwilowo zablokowane (wersja poglądowa)"
-									: "Dodaj nowe spotkanie"
-							}
 						>
-							<Plus size={16} />
+							<Plus size={16} aria-hidden="true" />
 							Nowe spotkanie
 						</button>
 					)}
@@ -506,14 +549,17 @@ export default function AttendancePage() {
 						}}
 						disabled={loading || meetingsLoading}
 					>
-						<RefreshCw size={16} />
+						<RefreshCw size={16} aria-hidden="true" />
 						Odśwież
 					</button>
 				</div>
-			</div>
+			</header>
 
 			<div className={styles.layout}>
-				<section className={styles.detailStage}>
+				<section
+					className={styles.detailStage}
+					aria-label="Spotkania i raporty"
+				>
 					<div
 						key={`${selectedPillarId ?? "none"}-${tab}-${selectedMeetingId ?? "list"}`}
 						className={`${styles.detailPane} ${
@@ -522,21 +568,6 @@ export default function AttendancePage() {
 								: styles["detailPane--backward"]
 						}`}
 					>
-						{isPreview && (
-							<div className={styles.previewBanner}>
-								<span className={styles.previewBanner__badge}>Podgląd</span>
-								<div className={styles.previewBanner__content}>
-									<strong className={styles.previewBanner__title}>
-										Strona w trakcie budowy
-									</strong>
-									<span className={styles.previewBanner__text}>
-										Przeglądanie danych działa, ale dodawanie i edycja spotkań
-										są chwilowo zablokowane.
-									</span>
-								</div>
-							</div>
-						)}
-
 						{tab !== "reports" &&
 							!selectedMeetingId &&
 							lowAttendanceMeetings.length > 0 && (
@@ -547,7 +578,7 @@ export default function AttendancePage() {
 								>
 									<div className={styles.alertContent}>
 										<div className={styles.alertTitle}>
-											<AlertTriangle size={17} />
+											<AlertTriangle size={18} aria-hidden="true" />
 											<strong>
 												Spotkania poniżej {LOW_ATTENDANCE_THRESHOLD}%:{" "}
 												{lowAttendanceMeetings.length}
@@ -568,7 +599,7 @@ export default function AttendancePage() {
 												handleRemindMeeting(lowAttendanceMeetings[0].id)
 											}
 										>
-											<BellRing size={15} />
+											<BellRing size={15} aria-hidden="true" />
 											Wyślij upomnienie
 										</button>
 									</div>
@@ -686,25 +717,30 @@ export default function AttendancePage() {
 										{meetings.map((m) => {
 											const sending = remindingMeetingIds.includes(m.id);
 											return (
-												<div
-													key={m.id}
-													className={styles.attendanceRow}
-													onClick={() => setSelectedMeetingId(m.id)}
-												>
+												<div key={m.id} className={styles.attendanceRow}>
 													<div>
-														<div className={styles.avatarSmall}>
+														<div
+															className={styles.avatarSmall}
+															aria-hidden="true"
+														>
 															<CalendarCheck size={15} />
 														</div>
 													</div>
 													<div>
-														<div className={styles.memberName}>
-															{m.title}
-															{m.subteam_name && (
-																<span className={styles.leaderBadge}>
-																	{m.subteam_name}
-																</span>
-															)}
-														</div>
+														<button
+															type="button"
+															className={styles.rowSelectBtn}
+															onClick={() => setSelectedMeetingId(m.id)}
+														>
+															<span className={styles.memberName}>
+																{m.title}
+																{m.subteam_name && (
+																	<span className={styles.leaderBadge}>
+																		{m.subteam_name}
+																	</span>
+																)}
+															</span>
+														</button>
 													</div>
 													<div className={styles.mutedCell}>
 														{new Date(m.meeting_date).toLocaleDateString(
@@ -719,11 +755,13 @@ export default function AttendancePage() {
 													<div>
 														{m.attendance_checked ? (
 															<span className={styles.leastLoadedTag}>
-																<Check size={12} /> Sprawdzone
+																<Check size={12} aria-hidden="true" />{" "}
+																Sprawdzone
 															</span>
 														) : (
 															<span className={styles.tagWarn}>
-																<Clock size={12} /> Nie sprawdzone
+																<Clock size={12} aria-hidden="true" /> Nie
+																sprawdzone
 															</span>
 														)}
 													</div>
@@ -736,10 +774,7 @@ export default function AttendancePage() {
 													<div className={styles.excusedCell}>
 														{m.excused_count}
 													</div>
-													<div
-														className={styles.rowActions}
-														onClick={(e) => e.stopPropagation()}
-													>
+													<div className={styles.rowActions}>
 														<button
 															type="button"
 															className={
@@ -759,7 +794,7 @@ export default function AttendancePage() {
 																onClick={() => handleRemindMeeting(m.id)}
 																aria-label={`Upomnij dla ${m.title}`}
 															>
-																<BellRing size={14} />
+																<BellRing size={14} aria-hidden="true" />
 															</button>
 														)}
 													</div>
@@ -775,23 +810,25 @@ export default function AttendancePage() {
 
 				<aside className={styles.treePane} aria-label="Filary i sekcje">
 					{pillars.length > 1 && (
-						<div className={styles.sideSearch}>
-							<Search size={16} />
+						<label className={styles.sideSearch}>
+							<Search size={16} aria-hidden="true" />
 							<input
+								type="search"
 								value={pillarFilter}
 								onChange={(e) => setPillarFilter(e.target.value)}
-								placeholder="Filtruj filary..."
+								placeholder="Filtruj filary…"
 							/>
 							{pillarFilter && (
 								<button
 									type="button"
+									className={styles.iconClear}
 									onClick={() => setPillarFilter("")}
 									aria-label="Wyczyść filtr"
 								>
-									<X size={14} />
+									<X size={14} aria-hidden="true" />
 								</button>
 							)}
-						</div>
+						</label>
 					)}
 
 					<div className={styles.treeList}>
@@ -809,38 +846,47 @@ export default function AttendancePage() {
 													? styles["treeItem--parentActive"]
 													: ""
 										}`}
-										onClick={() => {
-											if (isSelected) {
-												toggleExpandPillar(pillar.pillar_id);
-											} else {
-												handleSelectPillar(pillar.pillar_id, "current");
-											}
-										}}
 									>
 										<button
 											type="button"
 											className={styles.caret}
-											onClick={(e) => {
-												e.stopPropagation();
-												toggleExpandPillar(pillar.pillar_id);
-											}}
-											aria-label={isExpanded ? "Zwiń" : "Rozwiń"}
+											onClick={() => toggleExpandPillar(pillar.pillar_id)}
+											aria-expanded={isExpanded}
+											aria-label={
+												isExpanded
+													? `Zwiń ${pillar.pillar_label}`
+													: `Rozwiń ${pillar.pillar_label}`
+											}
 										>
 											{isExpanded ? (
-												<ChevronDown size={18} />
+												<ChevronDown size={17} aria-hidden="true" />
 											) : (
-												<ChevronRight size={18} />
+												<ChevronRight size={17} aria-hidden="true" />
 											)}
 										</button>
-										<span className={styles.treeItem__icon}>
-											<Layers size={18} />
-										</span>
-										<span className={styles.treeItem__name}>
-											{pillar.pillar_label}
-										</span>
-										<span className={styles.sectionCount}>
-											{pillar.attendance_percentage.toFixed(0)}%
-										</span>
+
+										<button
+											type="button"
+											className={styles.treeItem__select}
+											aria-current={isSelected ? "true" : undefined}
+											onClick={() => {
+												if (isSelected) {
+													toggleExpandPillar(pillar.pillar_id);
+												} else {
+													handleSelectPillar(pillar.pillar_id, "current");
+												}
+											}}
+										>
+											<span className={styles.treeItem__icon}>
+												<Layers size={17} aria-hidden="true" />
+											</span>
+											<span className={styles.treeItem__name}>
+												{pillar.pillar_label}
+											</span>
+											<span className={styles.sectionCount}>
+												{pillar.attendance_percentage.toFixed(0)}%
+											</span>
+										</button>
 									</div>
 
 									{isExpanded && (
@@ -851,6 +897,7 @@ export default function AttendancePage() {
 													<button
 														key={section.id}
 														type="button"
+														aria-current={isTabActive ? "page" : undefined}
 														className={`${styles.subTabItem} ${
 															isTabActive ? styles["subTabItem--active"] : ""
 														}`}
@@ -890,56 +937,62 @@ export default function AttendancePage() {
 					className={styles.modalBackdrop}
 					role="dialog"
 					aria-modal="true"
-					aria-label="Nowy filar lub zespół"
+					aria-labelledby="create-pillar-title"
 					onClick={() => setShowCreatePillarModal(false)}
 				>
 					<form
-						className={styles.modalCard}
+						className={styles.modal}
 						onSubmit={handleCreatePillar}
 						onClick={(e) => e.stopPropagation()}
 					>
 						<div className={styles.modalHeader}>
-							<h2>Nowy filar / zespół</h2>
+							<h2 id="create-pillar-title" className={styles.modalTitle}>
+								Nowy filar / zespół
+							</h2>
 							<button
 								type="button"
+								className={styles.modalCloseBtn}
 								onClick={() => setShowCreatePillarModal(false)}
 								aria-label="Zamknij"
 							>
-								<X size={18} />
+								<X size={18} aria-hidden="true" />
 							</button>
 						</div>
 
-						<label className={styles.fieldLabel}>
-							Nazwa filaru / zespołu
-							<input
-								value={newPillarName}
-								onChange={(e) => setNewPillarName(e.target.value)}
-								placeholder="np. Zespół ds. Rozwoju"
-								required
-							/>
-						</label>
+						<div className={styles.modalForm}>
+							<label className={styles.modalField}>
+								<span>Nazwa filaru / zespołu</span>
+								<input
+									type="text"
+									value={newPillarName}
+									onChange={(e) => setNewPillarName(e.target.value)}
+									placeholder="np. Zespół ds. Rozwoju"
+									required
+								/>
+							</label>
 
-						<label className={styles.fieldLabel}>
-							ID powiązanego zespołu (opcjonalnie)
-							<input
-								type="number"
-								value={newPillarTeamId}
-								onChange={(e) => setNewPillarTeamId(e.target.value)}
-								placeholder="np. 12"
-							/>
-						</label>
+							<label className={styles.modalField}>
+								<span>ID powiązanego zespołu (opcjonalnie)</span>
+								<input
+									type="number"
+									value={newPillarTeamId}
+									onChange={(e) => setNewPillarTeamId(e.target.value)}
+									placeholder="np. 12"
+								/>
+							</label>
+						</div>
 
 						<div className={styles.modalActions}>
 							<button
 								type="button"
-								className={styles.secondaryBtn}
+								className={styles.cancelBtn}
 								onClick={() => setShowCreatePillarModal(false)}
 							>
 								Anuluj
 							</button>
 							<button
 								type="submit"
-								className={styles.primaryBtn}
+								className={styles.saveBtn}
 								disabled={creatingPillar}
 							>
 								{creatingPillar ? "Tworzenie…" : "Utwórz"}
@@ -954,33 +1007,33 @@ export default function AttendancePage() {
 					className={styles.modalBackdrop}
 					role="dialog"
 					aria-modal="true"
-					aria-label="Przypisanie osób do filaru"
+					aria-labelledby="pillar-members-title"
 					onClick={() => setShowMembersModal(false)}
 				>
-					<div
-						className={styles.modalCard}
-						onClick={(e) => e.stopPropagation()}
-					>
+					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 						<div className={styles.modalHeader}>
-							<h2>Członkowie: {selectedPillar.pillar_label}</h2>
+							<h2 id="pillar-members-title" className={styles.modalTitle}>
+								Członkowie: {selectedPillar.pillar_label}
+							</h2>
 							<button
 								type="button"
 								className={styles.modalCloseBtn}
 								onClick={() => setShowMembersModal(false)}
 								aria-label="Zamknij"
 							>
-								<X size={18} />
+								<X size={18} aria-hidden="true" />
 							</button>
 						</div>
 
-						<div className={styles.sideSearch}>
-							<Search size={16} />
+						<label className={styles.sideSearch}>
+							<Search size={16} aria-hidden="true" />
 							<input
+								type="search"
 								value={memberSearch}
 								onChange={(e) => setMemberSearch(e.target.value)}
-								placeholder="Szukaj po imieniu, nazwisku lub e-mailu..."
+								placeholder="Szukaj po imieniu, nazwisku lub e-mailu…"
 							/>
-						</div>
+						</label>
 
 						{membersLoading ? (
 							<div className={styles.stateBox}>Ładowanie osób…</div>
@@ -1015,14 +1068,14 @@ export default function AttendancePage() {
 						<div className={styles.modalActions}>
 							<button
 								type="button"
-								className={styles.secondaryBtn}
+								className={styles.cancelBtn}
 								onClick={() => setShowMembersModal(false)}
 							>
 								Anuluj
 							</button>
 							<button
 								type="button"
-								className={styles.primaryBtn}
+								className={styles.saveBtn}
 								disabled={savingMembers}
 								onClick={handleSaveMembers}
 							>

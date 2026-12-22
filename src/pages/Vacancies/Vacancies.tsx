@@ -139,9 +139,9 @@ const STATUS_CLASSES: Record<VacancyStatus, string> = {
 };
 
 const STATUS_ICONS: Record<VacancyStatus, React.ReactNode> = {
-	active: <CheckCircle size={14} />,
-	recruiting: <Clock size={14} />,
-	filled: <Check size={14} />,
+	active: <CheckCircle size={13} />,
+	recruiting: <Clock size={13} />,
+	filled: <Check size={13} />,
 };
 
 const APP_STATUS_LABELS: Record<Application["status"], string> = {
@@ -351,7 +351,7 @@ function VacancyCard({
 			} ${isFilled ? styles.cardFilled : ""}`}
 		>
 			<div className={styles.cardIconBox}>
-				<IconComponent size={26} />
+				<IconComponent size={20} />
 			</div>
 
 			<div className={styles.cardBody}>
@@ -393,7 +393,7 @@ function VacancyCard({
 				<div className={styles.cardFooter}>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
 						onClick={() => onView(vacancy)}
 					>
 						<Eye size={14} />
@@ -425,7 +425,7 @@ function VacancyCard({
 						{canApply && (
 							<button
 								type="button"
-								className={styles.primaryBtn}
+								className={`${styles.btn} ${styles.btnPrimary} ${styles.btnSm}`}
 								onClick={() => onApply(vacancy)}
 							>
 								<Send size={14} />
@@ -508,21 +508,26 @@ function ApplyModal({
 	};
 
 	return (
-		<div className={styles.overlay} onClick={onClose}>
+		<div className={styles.modalOverlay} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 				<div className={styles.modalHeader}>
 					<div className={styles.modalTitleWrap}>
-						<Briefcase size={20} />
-						<h2>Zgłoszenie: {vacancy.title}</h2>
+						<Briefcase size={18} />
+						<h2 className={styles.modalTitle}>Zgłoszenie: {vacancy.title}</h2>
 					</div>
-					<button type="button" className={styles.iconBtn} onClick={onClose}>
+					<button
+						type="button"
+						className={styles.modalClose}
+						onClick={onClose}
+						aria-label="Zamknij"
+					>
 						<X size={18} />
 					</button>
 				</div>
 
 				{isDeadlinePassed && (
 					<div className={styles.warningBanner}>
-						<AlertCircle size={18} />
+						<AlertCircle size={16} />
 						<span>Termin zgłoszeń już minął.</span>
 					</div>
 				)}
@@ -538,7 +543,7 @@ function ApplyModal({
 									href={rec.formUrl}
 									target="_blank"
 									rel="noopener noreferrer"
-									className={styles.primaryBtn}
+									className={`${styles.btn} ${styles.btnPrimary}`}
 								>
 									<Link2 size={15} />
 									Przejdź do formularza
@@ -559,13 +564,14 @@ function ApplyModal({
 							<>
 								{questions.map((q) => (
 									<div key={q.id} className={styles.field}>
-										<label>
+										<label className={styles.label}>
 											{q.question}
 											{q.required && <span className={styles.req}>*</span>}
 										</label>
 
 										{q.type === "textarea" ? (
 											<textarea
+												className={styles.textarea}
 												rows={3}
 												value={answers[q.id] || ""}
 												onChange={(e) => {
@@ -577,6 +583,7 @@ function ApplyModal({
 											/>
 										) : q.type === "select" ? (
 											<select
+												className={styles.select}
 												value={answers[q.id] || ""}
 												onChange={(e) => {
 													setAnswers((p) => ({ ...p, [q.id]: e.target.value }));
@@ -607,6 +614,7 @@ function ApplyModal({
 											</label>
 										) : (
 											<input
+												className={styles.input}
 												type={q.type === "number" ? "number" : "text"}
 												value={answers[q.id] || ""}
 												onChange={(e) => {
@@ -619,20 +627,23 @@ function ApplyModal({
 										)}
 
 										{errors[q.id] && (
-											<span className={styles.errorText}>{errors[q.id]}</span>
+											<span className={styles.error}>{errors[q.id]}</span>
 										)}
 									</div>
 								))}
 
-								<label className={styles.field}>
-									<span>Dodatkowa wiadomość (opcjonalnie)</span>
+								<div className={styles.field}>
+									<label className={styles.label}>
+										Dodatkowa wiadomość (opcjonalnie)
+									</label>
 									<textarea
+										className={styles.textarea}
 										rows={3}
 										value={message}
 										onChange={(e) => setMessage(e.target.value)}
 										placeholder="Napisz krótko o swojej motywacji..."
 									/>
-								</label>
+								</div>
 							</>
 						)}
 					</div>
@@ -640,7 +651,7 @@ function ApplyModal({
 					<div className={styles.modalFooter}>
 						<button
 							type="button"
-							className={styles.secondaryBtn}
+							className={`${styles.btn} ${styles.btnSecondary}`}
 							onClick={onClose}
 							disabled={submitting}
 						>
@@ -649,7 +660,7 @@ function ApplyModal({
 						{isInternal && (
 							<button
 								type="submit"
-								className={styles.primaryBtn}
+								className={`${styles.btn} ${styles.btnPrimary}`}
 								disabled={submitting}
 							>
 								<Send size={15} />
@@ -695,14 +706,19 @@ function VacancyDetailModal({
 	const vacancyApps = applications.filter((a) => a.vacancyId === vacancy.id);
 
 	return (
-		<div className={styles.overlay} onClick={onClose}>
+		<div className={styles.modalOverlay} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 				<div className={styles.modalHeader}>
 					<div className={styles.modalTitleWrap}>
-						<IconComponent size={22} />
-						<h2>{vacancy.title}</h2>
+						<IconComponent size={19} />
+						<h2 className={styles.modalTitle}>{vacancy.title}</h2>
 					</div>
-					<button type="button" className={styles.iconBtn} onClick={onClose}>
+					<button
+						type="button"
+						className={styles.modalClose}
+						onClick={onClose}
+						aria-label="Zamknij"
+					>
 						<X size={18} />
 					</button>
 				</div>
@@ -859,7 +875,7 @@ function VacancyDetailModal({
 													<div className={styles.cardActions}>
 														<button
 															type="button"
-															className={styles.secondaryBtn}
+															className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
 															onClick={() =>
 																onApplicationDecision(app.id, "accepted")
 															}
@@ -868,7 +884,7 @@ function VacancyDetailModal({
 														</button>
 														<button
 															type="button"
-															className={styles.dangerBtn}
+															className={`${styles.btn} ${styles.btnDanger} ${styles.btnSm}`}
 															onClick={() =>
 																onApplicationDecision(app.id, "rejected")
 															}
@@ -889,7 +905,7 @@ function VacancyDetailModal({
 				<div className={styles.modalFooter}>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnSecondary}`}
 						onClick={onClose}
 					>
 						Zamknij
@@ -897,7 +913,7 @@ function VacancyDetailModal({
 					{canApply && (
 						<button
 							type="button"
-							className={styles.primaryBtn}
+							className={`${styles.btn} ${styles.btnPrimary}`}
 							onClick={() => {
 								onClose();
 								onOpenApply(vacancy);
@@ -971,11 +987,13 @@ function QuestionEditor({
 
 			<div className={styles.inlineRow}>
 				<input
+					className={styles.input}
 					value={text}
 					onChange={(e) => setText(e.target.value)}
 					placeholder="Treść pytania..."
 				/>
 				<select
+					className={styles.select}
 					value={type}
 					onChange={(e) => setType(e.target.value as FormQuestion["type"])}
 				>
@@ -987,7 +1005,7 @@ function QuestionEditor({
 				</select>
 				<button
 					type="button"
-					className={styles.secondaryBtn}
+					className={`${styles.btn} ${styles.btnSecondary}`}
 					onClick={addQuestion}
 				>
 					<Plus size={14} /> Dodaj
@@ -996,6 +1014,7 @@ function QuestionEditor({
 
 			{type === "select" && (
 				<input
+					className={styles.input}
 					value={optionsRaw}
 					onChange={(e) => setOptionsRaw(e.target.value)}
 					placeholder="Opcje oddzielone przecinkami..."
@@ -1166,14 +1185,21 @@ function VacancyFormModal({
 	};
 
 	return (
-		<div className={styles.overlay} onClick={onClose}>
+		<div className={styles.modalOverlay} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 				<div className={styles.modalHeader}>
 					<div className={styles.modalTitleWrap}>
-						<Briefcase size={20} />
-						<h2>{isEdit ? "Edytuj wakat" : "Dodaj nowy wakat"}</h2>
+						<Briefcase size={18} />
+						<h2 className={styles.modalTitle}>
+							{isEdit ? "Edytuj wakat" : "Dodaj nowy wakat"}
+						</h2>
 					</div>
-					<button type="button" className={styles.iconBtn} onClick={onClose}>
+					<button
+						type="button"
+						className={styles.modalClose}
+						onClick={onClose}
+						aria-label="Zamknij"
+					>
 						<X size={18} />
 					</button>
 				</div>
@@ -1181,18 +1207,20 @@ function VacancyFormModal({
 				<form onSubmit={handleSubmit} className={styles.modalForm}>
 					<div className={styles.modalBody}>
 						<div className={styles.row2}>
-							<label className={styles.field}>
-								<span>Nazwa stanowiska *</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Nazwa stanowiska *</label>
 								<input
+									className={styles.input}
 									required
 									value={form.title || ""}
 									onChange={(e) => setForm({ ...form, title: e.target.value })}
 								/>
-							</label>
+							</div>
 
-							<label className={styles.field}>
-								<span>Ikona</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Ikona</label>
 								<select
+									className={styles.select}
 									value={form.icon || "Briefcase"}
 									onChange={(e) => setForm({ ...form, icon: e.target.value })}
 								>
@@ -1206,12 +1234,13 @@ function VacancyFormModal({
 										</optgroup>
 									))}
 								</select>
-							</label>
+							</div>
 						</div>
 
-						<label className={styles.field}>
-							<span>Opis stanowiska *</span>
+						<div className={styles.field}>
+							<label className={styles.label}>Opis stanowiska *</label>
 							<textarea
+								className={styles.textarea}
 								required
 								rows={3}
 								value={form.description || ""}
@@ -1219,12 +1248,13 @@ function VacancyFormModal({
 									setForm({ ...form, description: e.target.value })
 								}
 							/>
-						</label>
+						</div>
 
 						<div className={styles.row2}>
-							<label className={styles.field}>
-								<span>Zespół *</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Zespół *</label>
 								<select
+									className={styles.select}
 									value={form.team || ""}
 									onChange={(e) => setForm({ ...form, team: e.target.value })}
 								>
@@ -1236,11 +1266,12 @@ function VacancyFormModal({
 									))}
 									<option value="Inny">Inny</option>
 								</select>
-							</label>
+							</div>
 
-							<label className={styles.field}>
-								<span>Status</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Status</label>
 								<select
+									className={styles.select}
 									value={form.status || "active"}
 									onChange={(e) =>
 										setForm({
@@ -1253,13 +1284,14 @@ function VacancyFormModal({
 									<option value="recruiting">W trakcie rekrutacji</option>
 									<option value="filled">Obsadzony</option>
 								</select>
-							</label>
+							</div>
 						</div>
 
 						<div className={styles.row2}>
-							<label className={styles.field}>
-								<span>Osoba kontaktowa *</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Osoba kontaktowa *</label>
 								<input
+									className={styles.input}
 									list="vacancy-members"
 									required
 									value={form.contactPerson?.name || ""}
@@ -1281,11 +1313,12 @@ function VacancyFormModal({
 										<option key={m.id} value={m.name} />
 									))}
 								</datalist>
-							</label>
+							</div>
 
-							<label className={styles.field}>
-								<span>Email kontaktowy *</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Email kontaktowy *</label>
 								<input
+									className={styles.input}
 									type="email"
 									required
 									value={form.contactPerson?.email || ""}
@@ -1300,7 +1333,7 @@ function VacancyFormModal({
 										})
 									}
 								/>
-							</label>
+							</div>
 						</div>
 
 						{(
@@ -1311,9 +1344,10 @@ function VacancyFormModal({
 							] as const
 						).map(([key, label, val, setVal]) => (
 							<div key={key} className={styles.field}>
-								<span>{label}</span>
+								<label className={styles.label}>{label}</label>
 								<div className={styles.inlineRow}>
 									<input
+										className={styles.input}
 										value={val}
 										onChange={(e) => setVal(e.target.value)}
 										placeholder={`Dodaj pozycję (${label.toLowerCase()})...`}
@@ -1326,7 +1360,7 @@ function VacancyFormModal({
 									/>
 									<button
 										type="button"
-										className={styles.secondaryBtn}
+										className={`${styles.btn} ${styles.btnSecondary}`}
 										onClick={() => addTag(key, val, setVal)}
 									>
 										Dodaj
@@ -1354,9 +1388,10 @@ function VacancyFormModal({
 						))}
 
 						<div className={styles.row2}>
-							<label className={styles.field}>
-								<span>Typ rekrutacji</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Typ rekrutacji</label>
 								<select
+									className={styles.select}
 									value={form.recruitment?.type || "internal"}
 									onChange={(e) =>
 										setForm({
@@ -1372,11 +1407,12 @@ function VacancyFormModal({
 									<option value="form">Link do formularza</option>
 									<option value="messenger">Messenger</option>
 								</select>
-							</label>
+							</div>
 
-							<label className={styles.field}>
-								<span>Termin zgłoszeń</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Termin zgłoszeń</label>
 								<input
+									className={styles.input}
 									type="datetime-local"
 									value={form.recruitment?.deadline || ""}
 									onChange={(e) =>
@@ -1389,13 +1425,14 @@ function VacancyFormModal({
 										})
 									}
 								/>
-							</label>
+							</div>
 						</div>
 
 						{form.recruitment?.type === "form" && (
-							<label className={styles.field}>
-								<span>Link do formularza</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Link do formularza</label>
 								<input
+									className={styles.input}
 									type="url"
 									value={form.recruitment.formUrl || ""}
 									onChange={(e) =>
@@ -1408,13 +1445,14 @@ function VacancyFormModal({
 										})
 									}
 								/>
-							</label>
+							</div>
 						)}
 
 						{form.recruitment?.type === "messenger" && (
-							<label className={styles.field}>
-								<span>Kontakt na Messengerze</span>
+							<div className={styles.field}>
+								<label className={styles.label}>Kontakt na Messengerze</label>
 								<input
+									className={styles.input}
 									value={form.recruitment.messengerContact || ""}
 									onChange={(e) =>
 										setForm({
@@ -1426,12 +1464,12 @@ function VacancyFormModal({
 										})
 									}
 								/>
-							</label>
+							</div>
 						)}
 
 						{form.recruitment?.type === "internal" && (
 							<div className={styles.field}>
-								<span>Pytania rekrutacyjne</span>
+								<label className={styles.label}>Pytania rekrutacyjne</label>
 								<QuestionEditor
 									questions={form.recruitment.questions || []}
 									onChange={(next) =>
@@ -1448,7 +1486,7 @@ function VacancyFormModal({
 						)}
 
 						<div className={styles.field}>
-							<span>Załączniki</span>
+							<label className={styles.label}>Załączniki</label>
 							<input type="file" onChange={handleFile} />
 							{attachments.length > 0 && (
 								<div className={styles.attachmentsList}>
@@ -1478,7 +1516,7 @@ function VacancyFormModal({
 					<div className={styles.modalFooter}>
 						<button
 							type="button"
-							className={styles.secondaryBtn}
+							className={`${styles.btn} ${styles.btnSecondary}`}
 							onClick={onClose}
 							disabled={saving}
 						>
@@ -1486,7 +1524,7 @@ function VacancyFormModal({
 						</button>
 						<button
 							type="submit"
-							className={styles.primaryBtn}
+							className={`${styles.btn} ${styles.btnPrimary}`}
 							disabled={saving}
 						>
 							{saving
@@ -1818,7 +1856,7 @@ export default function Vacancies({ title }: { title?: string }) {
 	if (loading) {
 		return (
 			<div className={styles.page}>
-				<div className={styles.loadingBox}>
+				<div className={styles.empty}>
 					<div className={styles.spinner} />
 					<span>Ładowanie wakatów...</span>
 				</div>
@@ -1829,38 +1867,32 @@ export default function Vacancies({ title }: { title?: string }) {
 	return (
 		<div className={styles.page}>
 			<header className={styles.header}>
-				<div className={styles.titleWrap}>
-					<span className={styles.titleIcon}>
-						<Briefcase size={22} />
-					</span>
-					<div>
-						<h1 className={styles.title}>
-							{title ?? "Wolne stanowiska w Sile Młodych"}
-						</h1>
-						<p className={styles.subtitle}>
-							Sprawdź aktualne funkcje i dołącz do zespołów, w których możesz
-							rozwijać swoje umiejętności.
-						</p>
-					</div>
+				<div className={styles.titleBlock}>
+					<h1 className={styles.title}>
+						{title ?? "Wolne stanowiska w Sile Młodych"}
+					</h1>
+					<p className={styles.subtitle}>
+						Aktualne funkcje i rekrutacje w zespołach.
+					</p>
 				</div>
 
 				<div className={styles.headerActions}>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnGhost}`}
 						onClick={() => fetchData(true)}
 						disabled={refreshing}
 					>
 						<RefreshCw
 							size={15}
-							className={refreshing ? styles.spin : undefined}
+							className={refreshing ? styles.spinIcon : undefined}
 						/>
 						Odśwież
 					</button>
 					{canManage && (
 						<button
 							type="button"
-							className={styles.primaryBtn}
+							className={`${styles.btn} ${styles.btnPrimary}`}
 							onClick={() => {
 								setEditingVacancy(null);
 								setIsFormOpen(true);
@@ -1873,24 +1905,23 @@ export default function Vacancies({ title }: { title?: string }) {
 				</div>
 			</header>
 
-			<section className={styles.kpiRow}>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Wszystkie</span>
-					<strong className={styles.kpiValue}>{vacancies.length}</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Aktywne</span>
-					<strong className={styles.kpiValue}>{stats.active}</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>W rekrutacji</span>
-					<strong className={styles.kpiValue}>{stats.recruiting}</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Obsadzone</span>
-					<strong className={styles.kpiValue}>{stats.filled}</strong>
-				</div>
-			</section>
+			<div className={styles.metaStrip}>
+				<span>
+					Wszystkie: <strong>{vacancies.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Aktywne: <strong>{stats.active}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					W rekrutacji: <strong>{stats.recruiting}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Obsadzone: <strong>{stats.filled}</strong>
+				</span>
+			</div>
 
 			<section className={styles.panel}>
 				<div className={styles.tabsBar}>
@@ -1947,8 +1978,9 @@ export default function Vacancies({ title }: { title?: string }) {
 
 				<div className={styles.toolbar}>
 					<div className={styles.searchBox}>
-						<Search size={17} className={styles.searchIcon} />
+						<Search size={16} className={styles.searchIcon} />
 						<input
+							className={styles.searchInput}
 							value={searchTerm}
 							onChange={(e) => setSearchTerm(e.target.value)}
 							placeholder="Szukaj wakatów, zespołów, wymagań..."
@@ -1958,6 +1990,7 @@ export default function Vacancies({ title }: { title?: string }) {
 								type="button"
 								className={styles.searchClear}
 								onClick={() => setSearchTerm("")}
+								aria-label="Wyczyść wyszukiwanie"
 							>
 								<X size={14} />
 							</button>
@@ -1982,7 +2015,7 @@ export default function Vacancies({ title }: { title?: string }) {
 						selectedStatus !== "all") && (
 						<button
 							type="button"
-							className={styles.secondaryBtn}
+							className={`${styles.btn} ${styles.btnGhost} ${styles.btnSm}`}
 							onClick={() => {
 								setSearchTerm("");
 								setSelectedTeam("all");
@@ -1996,7 +2029,7 @@ export default function Vacancies({ title }: { title?: string }) {
 
 				{filteredVacancies.length === 0 ? (
 					<div className={styles.empty}>
-						<Briefcase size={42} />
+						<Briefcase size={28} strokeWidth={1.6} />
 						<h3>Brak wakatów</h3>
 						<p>
 							{searchTerm || selectedTeam !== "all" || selectedStatus !== "all"
@@ -2006,7 +2039,7 @@ export default function Vacancies({ title }: { title?: string }) {
 						{canManage && vacancies.length === 0 && (
 							<button
 								type="button"
-								className={styles.primaryBtn}
+								className={`${styles.btn} ${styles.btnPrimary}`}
 								onClick={() => {
 									setEditingVacancy(null);
 									setIsFormOpen(true);

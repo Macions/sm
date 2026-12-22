@@ -277,9 +277,9 @@ function LeaveCard({
 	};
 
 	return (
-		<article className={styles.leaveCard}>
-			<div className={styles.leaveCard__header}>
-				<div className={styles.leaveCard__user}>
+		<article className={styles.card}>
+			<div className={styles.cardHeader}>
+				<div className={styles.cardUser}>
 					{canManage && leave.status === "pending" && (
 						<input
 							type="checkbox"
@@ -288,255 +288,251 @@ function LeaveCard({
 							aria-label={`Zaznacz wniosek: ${leave.userName}`}
 						/>
 					)}
-					<div className={styles.leaveCard__avatar}>
+					<div className={styles.avatar}>
 						{leave.userAvatar || leave.userName?.[0]?.toUpperCase() || "?"}
 					</div>
-					<div className={styles.leaveCard__userInfo}>
-						<h3 className={styles.leaveCard__userName}>{leave.userName}</h3>
-						<span className={styles.leaveCard__userTeam}>
+					<div className={styles.cardUserInfo}>
+						<h3 className={styles.cardUserName}>{leave.userName}</h3>
+						<span className={styles.cardUserMeta}>
 							<Users size={12} />
 							{leave.userTeam}
 						</span>
 					</div>
 				</div>
 
-				<div className={styles.leaveCard__badges}>
+				<div className={styles.cardBadges}>
 					<span
-						className={`${styles.leaveCard__status} ${
+						className={`${styles.statusBadge} ${
 							active ? styles.statusActive : STATUS_CLASSES[leave.status]
 						}`}
 					>
-						{active ? <CheckCircle size={14} /> : <Clock size={14} />}
+						{active ? <CheckCircle size={13} /> : <Clock size={13} />}
 						{active ? "Aktywny" : STATUS_LABELS[leave.status]}
 					</span>
-					<span className={styles.leaveCard__type}>
-						<Umbrella size={14} />
+					<span className={styles.typeBadge}>
+						<Umbrella size={13} />
 						{TYPE_LABELS[leave.type]}
 					</span>
 				</div>
 			</div>
 
-			<div className={styles.leaveCard__body}>
-				<div className={styles.leaveCard__dates}>
-					<div className={styles.leaveCard__dateRange}>
-						<Calendar size={14} />
-						<span>
-							{formatDate(leave.startDate)} – {formatDate(leave.endDate)}
-						</span>
-						<span className={styles.leaveCard__days}>
-							({daysCount} {daysCount === 1 ? "dzień" : "dni"})
-						</span>
-					</div>
-				</div>
-
-				<div className={styles.leaveCard__scope}>
-					<span>
-						<strong>Zakres:</strong> {SCOPE_LABELS[leave.scope]}
+			<div className={styles.cardMetaRow}>
+				<span className={styles.dateRange}>
+					<Calendar size={14} />
+					<strong>
+						{formatDate(leave.startDate)} – {formatDate(leave.endDate)}
+					</strong>
+					<span className={styles.muted}>
+						({daysCount} {daysCount === 1 ? "dzień" : "dni"})
 					</span>
+				</span>
+				<span className={styles.scopeText}>
+					<strong>Zakres:</strong> {SCOPE_LABELS[leave.scope]}
 					{leave.scope === "team" && Boolean(leave.affectedTeams?.length) && (
-						<span className={styles.leaveCard__scopeTeams}>
-							{leave.affectedTeams!.join(", ")}
+						<span className={styles.muted}>
+							{" "}
+							· {leave.affectedTeams!.join(", ")}
 						</span>
 					)}
+				</span>
+			</div>
+
+			{leave.reason && canSeeReason && (
+				<p className={styles.reasonText}>{leave.reason}</p>
+			)}
+			{leave.reason && !canSeeReason && (
+				<p className={styles.reasonPrivate}>
+					<EyeOff size={14} />
+					Powód ukryty ze względów prywatności
+				</p>
+			)}
+
+			{leave.approvedBy && (
+				<div
+					className={`${styles.approvalNote} ${
+						leave.status === "approved"
+							? styles.approvalApproved
+							: leave.status === "rejected"
+								? styles.approvalRejected
+								: ""
+					}`}
+				>
+					<span>
+						{leave.status === "approved" ? "Zatwierdził" : "Odrzucił"}:{" "}
+						<strong>{leave.approvedBy}</strong>
+						{leave.approvedAt && ` (${formatDateTime(leave.approvedAt)})`}
+					</span>
 				</div>
+			)}
 
-				{leave.reason && canSeeReason && (
-					<p className={styles.leaveCard__reason}>{leave.reason}</p>
-				)}
-				{leave.reason && !canSeeReason && (
-					<p className={styles.leaveCard__reasonPrivate}>
-						<EyeOff size={14} />
-						Powód ukryty ze względów prywatności
-					</p>
-				)}
-
-				{leave.approvedBy && (
-					<div
-						className={`${styles.leaveCard__approval} ${
-							leave.status === "approved"
-								? styles.leaveCard__approvalApproved
-								: leave.status === "rejected"
-									? styles.leaveCard__approvalRejected
-									: ""
-						}`}
-					>
-						<span>
-							{leave.status === "approved" ? "Zatwierdził" : "Odrzucił"}:{" "}
-							<strong>{leave.approvedBy}</strong>
-							{leave.approvedAt && ` (${formatDateTime(leave.approvedAt)})`}
-						</span>
+			{noteOpen && canManage && leave.status === "pending" && (
+				<div className={styles.decisionBox}>
+					<textarea
+						className={styles.textarea}
+						rows={2}
+						value={noteText}
+						onChange={(e) => setNoteText(e.target.value)}
+						placeholder="Komentarz dla wnioskodawcy (opcjonalnie)..."
+					/>
+					<div className={styles.decisionActions}>
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnApprove} ${styles.btnSm}`}
+							onClick={() => submitDecision("approved")}
+						>
+							<CheckCircle size={14} /> Zatwierdź
+						</button>
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnDanger} ${styles.btnSm}`}
+							onClick={() => submitDecision("rejected")}
+						>
+							<X size={14} /> Odrzuć
+						</button>
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+							onClick={() => setNoteOpen(false)}
+						>
+							Anuluj
+						</button>
 					</div>
-				)}
+				</div>
+			)}
 
-				{noteOpen && canManage && leave.status === "pending" && (
-					<div className={styles.decisionBox}>
-						<textarea
-							className={styles.modal__textarea}
-							rows={2}
-							value={noteText}
-							onChange={(e) => setNoteText(e.target.value)}
-							placeholder="Komentarz dla wnioskodawcy (opcjonalnie)..."
-						/>
-						<div className={styles.decisionActions}>
-							<button
-								type="button"
-								className={styles.approveBtn}
-								onClick={() => submitDecision("approved")}
-							>
-								<CheckCircle size={14} /> Zatwierdź
-							</button>
-							<button
-								type="button"
-								className={styles.rejectBtn}
-								onClick={() => submitDecision("rejected")}
-							>
-								<X size={14} /> Odrzuć
-							</button>
-							<button
-								type="button"
-								className={styles.secondaryBtn}
-								onClick={() => setNoteOpen(false)}
-							>
-								Anuluj
-							</button>
+			{isExpanded && hasExtra && (
+				<div className={styles.cardDetails}>
+					{leave.decisionNote && (
+						<div className={styles.commentBox}>
+							<strong>Komentarz decyzyjny:</strong>
+							<p>{leave.decisionNote}</p>
 						</div>
-					</div>
-				)}
-
-				{isExpanded && hasExtra && (
-					<div className={styles.leaveCard__details}>
-						{leave.decisionNote && (
-							<div className={styles.leaveCard__comment}>
-								<strong>Komentarz decyzyjny:</strong>
-								<p>{leave.decisionNote}</p>
-							</div>
-						)}
-						{leave.comments?.map((comment) => (
-							<div key={comment.id} className={styles.leaveCard__comment}>
+					)}
+					{leave.comments?.map((comment) => (
+						<div key={comment.id} className={styles.commentBox}>
+							<div className={styles.commentMeta}>
 								<strong>{comment.author}</strong>
-								<span className={styles.leaveCard__commentDate}>
+								<span className={styles.muted}>
 									{formatDateTime(comment.createdAt)}
 								</span>
-								<p>{comment.content}</p>
 							</div>
-						))}
-						{Boolean(leave.attachments?.length) && (
-							<ul className={styles.leaveCard__attachmentsList}>
-								{leave.attachments!.map((file) => (
-									<li key={file.name} className={styles.leaveCard__attachment}>
-										<FileText size={14} />
-										<span>{file.name}</span>
-										<span className={styles.leaveCard__attachmentSize}>
-											{file.size}
-										</span>
-										{file.url && (
-											<a
-												href={file.url}
-												target="_blank"
-												rel="noreferrer"
-												className={styles.leaveCard__downloadBtn}
-												aria-label={`Pobierz ${file.name}`}
-											>
-												<Download size={14} />
-											</a>
-										)}
-									</li>
-								))}
-							</ul>
+							<p>{comment.content}</p>
+						</div>
+					))}
+					{Boolean(leave.attachments?.length) && (
+						<ul className={styles.attachmentsList}>
+							{leave.attachments!.map((file) => (
+								<li key={file.name} className={styles.attachmentItem}>
+									<FileText size={14} />
+									<span>{file.name}</span>
+									<span className={styles.muted}>{file.size}</span>
+									{file.url && (
+										<a
+											href={file.url}
+											target="_blank"
+											rel="noreferrer"
+											className={styles.iconBtn}
+											aria-label={`Pobierz ${file.name}`}
+										>
+											<Download size={14} />
+										</a>
+									)}
+								</li>
+							))}
+						</ul>
+					)}
+				</div>
+			)}
+
+			<div className={styles.cardFooter}>
+				{hasExtra ? (
+					<button
+						type="button"
+						className={styles.expandBtn}
+						onClick={() => setIsExpanded((prev) => !prev)}
+					>
+						{isExpanded ? (
+							<ChevronDown size={15} />
+						) : (
+							<ChevronRight size={15} />
 						)}
-					</div>
+						{isExpanded ? "Zwiń szczegóły" : "Pokaż szczegóły"}
+					</button>
+				) : (
+					<span />
 				)}
 
-				<div className={styles.leaveCard__actions}>
-					{hasExtra ? (
-						<button
-							type="button"
-							className={styles.leaveCard__expandBtn}
-							onClick={() => setIsExpanded((prev) => !prev)}
-						>
-							{isExpanded ? (
-								<ChevronDown size={16} />
-							) : (
-								<ChevronRight size={16} />
-							)}
-							{isExpanded ? "Zwiń szczegóły" : "Pokaż szczegóły"}
-						</button>
-					) : (
-						<span />
+				<div className={styles.cardActionButtons}>
+					<button
+						type="button"
+						className={styles.iconBtn}
+						onClick={() => onView(leave)}
+						title="Podgląd"
+					>
+						<EyeIcon size={15} />
+					</button>
+
+					{canManage && leave.status === "pending" && (
+						<>
+							<button
+								type="button"
+								className={`${styles.iconBtn} ${styles.iconBtnApprove}`}
+								onClick={() => onStatusChange(leave.id, "approved")}
+								title="Szybka akceptacja"
+							>
+								<CheckCircle size={15} />
+							</button>
+							<button
+								type="button"
+								className={styles.iconBtn}
+								onClick={() => setNoteOpen((prev) => !prev)}
+								title="Decyzja z komentarzem"
+							>
+								<FileText size={15} />
+							</button>
+							<button
+								type="button"
+								className={`${styles.iconBtn} ${styles.iconBtnReject}`}
+								onClick={() => onStatusChange(leave.id, "rejected")}
+								title="Odrzuć"
+							>
+								<X size={15} />
+							</button>
+						</>
 					)}
 
-					<div className={styles.leaveCard__actionButtons}>
+					{canManage && active && (
 						<button
 							type="button"
-							className={styles.leaveCard__actionBtn}
-							onClick={() => onView(leave)}
-							title="Podgląd"
+							className={`${styles.iconBtn} ${styles.iconBtnReject}`}
+							onClick={() => onCancelActive(leave.id)}
+							title="Anuluj aktywny urlop"
 						>
-							<EyeIcon size={16} />
+							<X size={15} />
 						</button>
+					)}
 
-						{canManage && leave.status === "pending" && (
-							<>
-								<button
-									type="button"
-									className={`${styles.leaveCard__actionBtn} ${styles.leaveCard__actionBtnApprove}`}
-									onClick={() => onStatusChange(leave.id, "approved")}
-									title="Szybka akceptacja"
-								>
-									<CheckCircle size={16} />
-								</button>
-								<button
-									type="button"
-									className={styles.leaveCard__actionBtn}
-									onClick={() => setNoteOpen((prev) => !prev)}
-									title="Decyzja z komentarzem"
-								>
-									<FileText size={16} />
-								</button>
-								<button
-									type="button"
-									className={`${styles.leaveCard__actionBtn} ${styles.leaveCard__actionBtnReject}`}
-									onClick={() => onStatusChange(leave.id, "rejected")}
-									title="Odrzuć"
-								>
-									<X size={16} />
-								</button>
-							</>
-						)}
+					{canManage && leave.status === "rejected" && (
+						<button
+							type="button"
+							className={styles.iconBtn}
+							onClick={() => onStatusChange(leave.id, "pending")}
+							title="Przywróć do oczekujących"
+						>
+							<Clock size={15} />
+						</button>
+					)}
 
-						{canManage && active && (
-							<button
-								type="button"
-								className={`${styles.leaveCard__actionBtn} ${styles.leaveCard__actionBtnCancel}`}
-								onClick={() => onCancelActive(leave.id)}
-								title="Anuluj aktywny urlop"
-							>
-								<X size={16} />
-							</button>
-						)}
-
-						{canManage && leave.status === "rejected" && (
-							<button
-								type="button"
-								className={`${styles.leaveCard__actionBtn} ${styles.leaveCard__actionBtnRestore}`}
-								onClick={() => onStatusChange(leave.id, "pending")}
-								title="Przywróć do oczekujących"
-							>
-								<Clock size={16} />
-							</button>
-						)}
-
-						{canManage && (
-							<button
-								type="button"
-								className={`${styles.leaveCard__actionBtn} ${styles.leaveCard__actionBtnDanger}`}
-								onClick={() => onDelete(leave.id)}
-								title="Usuń"
-							>
-								<Trash2 size={16} />
-							</button>
-						)}
-					</div>
+					{canManage && (
+						<button
+							type="button"
+							className={`${styles.iconBtn} ${styles.iconBtnReject}`}
+							onClick={() => onDelete(leave.id)}
+							title="Usuń"
+						>
+							<Trash2 size={15} />
+						</button>
+					)}
 				</div>
 			</div>
 		</article>
@@ -565,7 +561,7 @@ function CalendarView({ leaves }: { leaves: LeaveRequest[] }) {
 
 	return (
 		<div className={styles.calendar}>
-			<div className={styles.calendar__header}>
+			<div className={styles.calendarHeader}>
 				<button
 					type="button"
 					onClick={() =>
@@ -577,11 +573,11 @@ function CalendarView({ leaves }: { leaves: LeaveRequest[] }) {
 							),
 						)
 					}
-					className={styles.calendar__nav}
+					className={styles.calendarNav}
 				>
 					←
 				</button>
-				<h3 className={styles.calendar__title}>{monthName}</h3>
+				<h3 className={styles.calendarTitle}>{monthName}</h3>
 				<button
 					type="button"
 					onClick={() =>
@@ -593,62 +589,56 @@ function CalendarView({ leaves }: { leaves: LeaveRequest[] }) {
 							),
 						)
 					}
-					className={styles.calendar__nav}
+					className={styles.calendarNav}
 				>
 					→
 				</button>
 			</div>
 
-			<div className={styles.calendar__grid}>
-				<div className={styles.calendar__weekdays}>
-					{["Pn", "Wt", "Śr", "Cz", "Pt", "Sb", "Nd"].map((day) => (
-						<div key={day} className={styles.calendar__weekday}>
-							{day}
+			<div className={styles.calendarWeekdays}>
+				{["Pn", "Wt", "Śr", "Cz", "Pt", "Sb", "Nd"].map((day) => (
+					<div key={day} className={styles.calendarWeekday}>
+						{day}
+					</div>
+				))}
+			</div>
+
+			<div className={styles.calendarDays}>
+				{days.map((day) => {
+					const dayLeaves = leaves.filter((leave) => {
+						const start = parseDateSafe(leave.startDate);
+						const end = parseDateSafe(leave.endDate);
+						if (!start || !end) return false;
+						start.setHours(0, 0, 0, 0);
+						end.setHours(0, 0, 0, 0);
+						return day >= start && day <= end;
+					});
+
+					return (
+						<div
+							key={day.toISOString()}
+							className={`${styles.calendarDay} ${
+								day.toDateString() === todayKey ? styles.calendarDayToday : ""
+							}`}
+						>
+							<span className={styles.calendarDayNumber}>{day.getDate()}</span>
+							{dayLeaves.length > 0 && (
+								<div className={styles.calendarDayLeaves}>
+									{dayLeaves.slice(0, 2).map((leave) => (
+										<div key={leave.id} className={styles.calendarDayLeave}>
+											{leave.userName}
+										</div>
+									))}
+									{dayLeaves.length > 2 && (
+										<div className={styles.calendarDayMore}>
+											+{dayLeaves.length - 2} więcej
+										</div>
+									)}
+								</div>
+							)}
 						</div>
-					))}
-				</div>
-
-				<div className={styles.calendar__days}>
-					{days.map((day) => {
-						const dayLeaves = leaves.filter((leave) => {
-							const start = parseDateSafe(leave.startDate);
-							const end = parseDateSafe(leave.endDate);
-							if (!start || !end) return false;
-							start.setHours(0, 0, 0, 0);
-							end.setHours(0, 0, 0, 0);
-							return day >= start && day <= end;
-						});
-
-						return (
-							<div
-								key={day.toISOString()}
-								className={`${styles.calendar__day} ${
-									day.toDateString() === todayKey
-										? styles.calendar__dayToday
-										: ""
-								}`}
-							>
-								<span className={styles.calendar__dayNumber}>
-									{day.getDate()}
-								</span>
-								{dayLeaves.length > 0 && (
-									<div className={styles.calendar__dayLeaves}>
-										{dayLeaves.slice(0, 2).map((leave) => (
-											<div key={leave.id} className={styles.calendar__dayLeave}>
-												{leave.userName}
-											</div>
-										))}
-										{dayLeaves.length > 2 && (
-											<div className={styles.calendar__dayLeaveMore}>
-												+{dayLeaves.length - 2} więcej
-											</div>
-										)}
-									</div>
-								)}
-							</div>
-						);
-					})}
-				</div>
+					);
+				})}
 			</div>
 		</div>
 	);
@@ -768,8 +758,8 @@ function LeaveModal({
 	return (
 		<div className={styles.modalOverlay} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>
+				<div className={styles.modalHeader}>
+					<h2 className={styles.modalTitle}>
 						{isViewOnly
 							? "Podgląd wniosku"
 							: leave
@@ -778,7 +768,7 @@ function LeaveModal({
 					</h2>
 					<button
 						type="button"
-						className={styles.modal__close}
+						className={styles.modalClose}
 						onClick={onClose}
 						aria-label="Zamknij"
 					>
@@ -786,148 +776,156 @@ function LeaveModal({
 					</button>
 				</div>
 
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Zakres urlopu</label>
-							<select
-								className={styles.modal__select}
-								value={formData.scope || "all"}
-								disabled={isViewOnly}
-								onChange={(e) =>
-									setFormData((p) => ({
-										...p,
-										scope: e.target.value as LeaveScope,
-									}))
-								}
-							>
-								<option value="all">Cała organizacja SM</option>
-								<option value="team">Konkretny zespół/filar</option>
-							</select>
+				<form onSubmit={handleSubmit} className={styles.modalForm}>
+					<div className={styles.modalBody}>
+						<div className={styles.modalRow}>
+							<div className={styles.field}>
+								<label className={styles.label}>Zakres urlopu</label>
+								<select
+									className={styles.select}
+									value={formData.scope || "all"}
+									disabled={isViewOnly}
+									onChange={(e) =>
+										setFormData((p) => ({
+											...p,
+											scope: e.target.value as LeaveScope,
+										}))
+									}
+								>
+									<option value="all">Cała organizacja SM</option>
+									<option value="team">Konkretny zespół/filar</option>
+								</select>
+							</div>
+
+							<div className={styles.field}>
+								<label className={styles.label}>Widoczność powodu</label>
+								<select
+									className={styles.select}
+									value={formData.reasonVisibility || "private"}
+									disabled={isViewOnly}
+									onChange={(e) =>
+										setFormData((p) => ({
+											...p,
+											reasonVisibility: e.target.value as ReasonVisibility,
+										}))
+									}
+								>
+									<option value="private">Tylko dla mnie / admina</option>
+									<option value="coordinators">Dla koordynatorów</option>
+								</select>
+							</div>
 						</div>
 
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Widoczność powodu</label>
-							<select
-								className={styles.modal__select}
-								value={formData.reasonVisibility || "private"}
-								disabled={isViewOnly}
-								onChange={(e) =>
-									setFormData((p) => ({
-										...p,
-										reasonVisibility: e.target.value as ReasonVisibility,
-									}))
-								}
-							>
-								<option value="private">Tylko dla mnie / admina</option>
-								<option value="coordinators">Dla koordynatorów</option>
-							</select>
-						</div>
-					</div>
+						{formData.scope === "team" && (
+							<div className={styles.field}>
+								<label className={styles.label}>Zespoły</label>
+								{loadingTeams ? (
+									<span className={styles.muted}>Ładowanie zespołów...</span>
+								) : userTeams.length === 0 ? (
+									<span className={styles.muted}>
+										Brak przypisanych zespołów
+									</span>
+								) : (
+									<div className={styles.teamsGrid}>
+										{userTeams.map((team) => {
+											const checked = (formData.affectedTeams || []).includes(
+												team,
+											);
+											return (
+												<label key={team} className={styles.teamCheckbox}>
+													<input
+														type="checkbox"
+														checked={checked}
+														disabled={isViewOnly}
+														onChange={() => {
+															const next = checked
+																? (formData.affectedTeams || []).filter(
+																		(t) => t !== team,
+																	)
+																: [...(formData.affectedTeams || []), team];
+															setFormData((p) => ({
+																...p,
+																affectedTeams: next,
+															}));
+														}}
+													/>
+													{team}
+												</label>
+											);
+										})}
+									</div>
+								)}
+							</div>
+						)}
 
-					{formData.scope === "team" && (
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Zespoły</label>
-							{loadingTeams ? (
-								<span className={styles.muted}>Ładowanie zespołów...</span>
-							) : userTeams.length === 0 ? (
-								<span className={styles.muted}>Brak przypisanych zespołów</span>
+						<div className={styles.modalRow}>
+							<div className={styles.field}>
+								<label className={styles.label}>Data rozpoczęcia *</label>
+								<input
+									type="date"
+									className={styles.input}
+									value={toIsoDateInput(formData.startDate)}
+									disabled={isViewOnly}
+									required
+									onChange={(e) =>
+										setFormData((p) => ({ ...p, startDate: e.target.value }))
+									}
+								/>
+							</div>
+							<div className={styles.field}>
+								<label className={styles.label}>Data zakończenia *</label>
+								<input
+									type="date"
+									className={styles.input}
+									value={toIsoDateInput(formData.endDate)}
+									disabled={isViewOnly}
+									required
+									min={toIsoDateInput(formData.startDate) || undefined}
+									onChange={(e) =>
+										setFormData((p) => ({ ...p, endDate: e.target.value }))
+									}
+								/>
+							</div>
+						</div>
+
+						<div className={styles.field}>
+							<label className={styles.label}>Powód</label>
+							{isViewOnly ? (
+								canSeeReason && formData.reason ? (
+									<div className={styles.reasonBox}>{formData.reason}</div>
+								) : (
+									<div className={styles.reasonPrivate}>
+										<EyeOff size={15} />
+										<span>Powód ukryty</span>
+									</div>
+								)
 							) : (
-								<div className={styles.modal__teams}>
-									{userTeams.map((team) => {
-										const checked = (formData.affectedTeams || []).includes(
-											team,
-										);
-										return (
-											<label key={team} className={styles.modal__teamCheckbox}>
-												<input
-													type="checkbox"
-													checked={checked}
-													disabled={isViewOnly}
-													onChange={() => {
-														const next = checked
-															? (formData.affectedTeams || []).filter(
-																	(t) => t !== team,
-																)
-															: [...(formData.affectedTeams || []), team];
-														setFormData((p) => ({ ...p, affectedTeams: next }));
-													}}
-												/>
-												{team}
-											</label>
-										);
-									})}
-								</div>
+								<textarea
+									className={styles.textarea}
+									rows={3}
+									value={formData.reason || ""}
+									onChange={(e) =>
+										setFormData((p) => ({ ...p, reason: e.target.value }))
+									}
+									placeholder="Opcjonalny powód wniosku..."
+								/>
 							)}
 						</div>
-					)}
-
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Data rozpoczęcia *</label>
-							<input
-								type="date"
-								className={styles.modal__input}
-								value={toIsoDateInput(formData.startDate)}
-								disabled={isViewOnly}
-								required
-								onChange={(e) =>
-									setFormData((p) => ({ ...p, startDate: e.target.value }))
-								}
-							/>
-						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Data zakończenia *</label>
-							<input
-								type="date"
-								className={styles.modal__input}
-								value={toIsoDateInput(formData.endDate)}
-								disabled={isViewOnly}
-								required
-								min={toIsoDateInput(formData.startDate) || undefined}
-								onChange={(e) =>
-									setFormData((p) => ({ ...p, endDate: e.target.value }))
-								}
-							/>
-						</div>
 					</div>
 
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Powód</label>
-						{isViewOnly ? (
-							canSeeReason && formData.reason ? (
-								<div className={styles.modal__reasonView}>
-									{formData.reason}
-								</div>
-							) : (
-								<div className={styles.modal__reasonHidden}>
-									<EyeOff size={15} />
-									<span>Powód ukryty</span>
-								</div>
-							)
-						) : (
-							<textarea
-								className={styles.modal__textarea}
-								rows={3}
-								value={formData.reason || ""}
-								onChange={(e) =>
-									setFormData((p) => ({ ...p, reason: e.target.value }))
-								}
-								placeholder="Opcjonalny powód wniosku..."
-							/>
-						)}
-					</div>
-
-					<div className={styles.modal__actions}>
+					<div className={styles.modalFooter}>
 						<button
 							type="button"
-							className={styles.modal__btnCancel}
+							className={`${styles.btn} ${styles.btnSecondary}`}
 							onClick={onClose}
 						>
 							{isViewOnly ? "Zamknij" : "Anuluj"}
 						</button>
 						{!isViewOnly && (
-							<button type="submit" className={styles.modal__btnSave}>
+							<button
+								type="submit"
+								className={`${styles.btn} ${styles.btnPrimary}`}
+							>
 								{leave ? "Zapisz zmiany" : "Wyślij wniosek"}
 							</button>
 						)}
@@ -1018,7 +1016,7 @@ export default function Leave({ title }: { title?: string }) {
 		loadData(false);
 	}, [loadData]);
 
-	const kpis = useMemo(() => {
+	const stats = useMemo(() => {
 		const pending = leaves.filter((l) => l.status === "pending").length;
 		const active = leaves.filter(isLeaveActive).length;
 		const approved = leaves.filter((l) => l.status === "approved").length;
@@ -1196,9 +1194,7 @@ export default function Leave({ title }: { title?: string }) {
 
 	if (loading) {
 		return (
-			<div className={styles.page}>
-				<div className={styles.stateBox}>Ładowanie wniosków urlopowych…</div>
-			</div>
+			<div className={styles.stateBox}>Ładowanie wniosków urlopowych…</div>
 		);
 	}
 
@@ -1209,13 +1205,11 @@ export default function Leave({ title }: { title?: string }) {
 	};
 
 	return (
-		<div className={styles.page}>
-			<header className={styles.toolbarCard}>
-				<div>
-					<h1 className={styles.pageTitle}>
-						{title ?? "Urlopy i nieobecności"}
-					</h1>
-					<p className={styles.pageSubtitle}>
+		<div className={styles.wrapper}>
+			<div className={styles.topBar}>
+				<div className={styles.headerText}>
+					<h2 className={styles.title}>{title ?? "Urlopy i nieobecności"}</h2>
+					<p className={styles.subtitle}>
 						{canManage
 							? "Panel zarządzania: akceptuj wnioski, filtruj aktywne nieobecności i eksportuj raporty."
 							: "Zgłaszaj wnioski urlopowe i sprawdzaj status swoich nieobecności."}
@@ -1225,64 +1219,78 @@ export default function Leave({ title }: { title?: string }) {
 				<div className={styles.toolbarActions}>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnGhost}`}
 						onClick={() => loadData(true)}
 						disabled={refreshing}
 					>
-						<RefreshCw size={15} /> Odśwież
+						<RefreshCw
+							size={15}
+							className={refreshing ? styles.spinIcon : undefined}
+						/>{" "}
+						Odśwież
 					</button>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnSecondary}`}
 						onClick={exportCsv}
 					>
 						<Download size={15} /> Eksport CSV
 					</button>
 					<button
 						type="button"
-						className={styles.primaryBtn}
+						className={`${styles.btn} ${styles.btnPrimary}`}
 						onClick={() => {
 							setEditingLeave(null);
 							setIsModalOpen(true);
 						}}
 					>
-						<Plus size={16} /> Nowy wniosek
+						<Plus size={15} /> Nowy wniosek
 					</button>
 				</div>
-			</header>
+			</div>
 
-			<section className={styles.kpiGrid}>
-				<div className={styles.kpiBox}>
-					<span>Oczekujące</span>
-					<strong>{kpis.pending}</strong>
-				</div>
-				<div className={styles.kpiBox}>
-					<span>Aktywne dziś</span>
-					<strong>{kpis.active}</strong>
-				</div>
-				<div className={styles.kpiBox}>
-					<span>Zaakceptowane</span>
-					<strong>{kpis.approved}</strong>
-				</div>
-				<div className={styles.kpiBox}>
-					<span>Odrzucone</span>
-					<strong>{kpis.rejected}</strong>
-				</div>
-			</section>
+			<div className={styles.metaStrip}>
+				<span>
+					Oczekujące: <strong>{stats.pending}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Aktywne dziś: <strong>{stats.active}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Zaakceptowane: <strong>{stats.approved}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Odrzucone: <strong>{stats.rejected}</strong>
+				</span>
+			</div>
 
-			<section className={styles.filtersCard}>
-				<div className={styles.searchWrap}>
-					<Search size={16} />
-					<input
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-						placeholder="Szukaj po osobie, zespole lub powodzie..."
-					/>
-				</div>
+			<section className={styles.panel}>
+				<div className={styles.toolbar}>
+					<div className={styles.searchBox}>
+						<Search size={16} className={styles.searchIcon} />
+						<input
+							className={styles.searchInput}
+							value={searchTerm}
+							onChange={(e) => setSearchTerm(e.target.value)}
+							placeholder="Szukaj po osobie, zespole lub powodzie..."
+						/>
+						{searchTerm && (
+							<button
+								type="button"
+								className={styles.searchClear}
+								onClick={() => setSearchTerm("")}
+								aria-label="Wyczyść wyszukiwanie"
+							>
+								<X size={14} />
+							</button>
+						)}
+					</div>
 
-				<div className={styles.filterControls}>
 					<select
-						className={styles.modal__select}
+						className={styles.select}
 						value={selectedStatus}
 						onChange={(e) =>
 							setSelectedStatus(e.target.value as LeaveStatus | "all")
@@ -1296,7 +1304,7 @@ export default function Leave({ title }: { title?: string }) {
 					</select>
 
 					<select
-						className={styles.modal__select}
+						className={styles.select}
 						value={leaveFilter}
 						onChange={(e) =>
 							setLeaveFilter(e.target.value as "all" | "active" | "archived")
@@ -1310,8 +1318,10 @@ export default function Leave({ title }: { title?: string }) {
 					{canManage && (
 						<button
 							type="button"
-							className={`${styles.secondaryBtn} ${
-								onlyPendingForReview ? styles.chipActive : ""
+							className={`${styles.btn} ${
+								onlyPendingForReview
+									? styles.btnActiveFilter
+									: styles.btnSecondary
 							}`}
 							onClick={() => setOnlyPendingForReview((p) => !p)}
 						>
@@ -1322,9 +1332,9 @@ export default function Leave({ title }: { title?: string }) {
 					<div className={styles.viewSwitch}>
 						<button
 							type="button"
-							className={
-								viewMode === "list" ? styles.chipActive : styles.secondaryBtn
-							}
+							className={`${styles.viewBtn} ${
+								viewMode === "list" ? styles.viewBtnActive : ""
+							}`}
 							onClick={() => setViewMode("list")}
 							aria-label="Widok listy"
 						>
@@ -1332,11 +1342,9 @@ export default function Leave({ title }: { title?: string }) {
 						</button>
 						<button
 							type="button"
-							className={
-								viewMode === "calendar"
-									? styles.chipActive
-									: styles.secondaryBtn
-							}
+							className={`${styles.viewBtn} ${
+								viewMode === "calendar" ? styles.viewBtnActive : ""
+							}`}
 							onClick={() => setViewMode("calendar")}
 							aria-label="Widok kalendarza"
 						>
@@ -1344,73 +1352,73 @@ export default function Leave({ title }: { title?: string }) {
 						</button>
 					</div>
 				</div>
-			</section>
 
-			{canManage && selectedIds.length > 0 && (
-				<section className={styles.bulkBar}>
-					<span>
-						<AlertCircle size={16} /> Zaznaczono:{" "}
-						<strong>{selectedIds.length}</strong>
-					</span>
-					<div className={styles.decisionActions}>
-						<button
-							type="button"
-							className={styles.approveBtn}
-							onClick={() => handleBulkStatus("approved")}
-						>
-							Zatwierdź zaznaczone
-						</button>
-						<button
-							type="button"
-							className={styles.rejectBtn}
-							onClick={() => handleBulkStatus("rejected")}
-						>
-							Odrzuć zaznaczone
-						</button>
-						<button
-							type="button"
-							className={styles.secondaryBtn}
-							onClick={() => setSelectedIds([])}
-						>
-							Odznacz
-						</button>
+				{canManage && selectedIds.length > 0 && (
+					<div className={styles.bulkBar}>
+						<span>
+							<AlertCircle size={15} /> Zaznaczono:{" "}
+							<strong>{selectedIds.length}</strong>
+						</span>
+						<div className={styles.decisionActions}>
+							<button
+								type="button"
+								className={`${styles.btn} ${styles.btnApprove} ${styles.btnSm}`}
+								onClick={() => handleBulkStatus("approved")}
+							>
+								Zatwierdź zaznaczone
+							</button>
+							<button
+								type="button"
+								className={`${styles.btn} ${styles.btnDanger} ${styles.btnSm}`}
+								onClick={() => handleBulkStatus("rejected")}
+							>
+								Odrzuć zaznaczone
+							</button>
+							<button
+								type="button"
+								className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+								onClick={() => setSelectedIds([])}
+							>
+								Odznacz
+							</button>
+						</div>
 					</div>
-				</section>
-			)}
+				)}
 
-			{viewMode === "calendar" ? (
-				<CalendarView leaves={filteredLeaves} />
-			) : filteredLeaves.length === 0 ? (
-				<div className={styles.stateBox}>
-					Brak wniosków spełniających wybrane kryteria.
-				</div>
-			) : (
-				<section className={styles.cardsStack}>
-					{filteredLeaves.map((leave) => (
-						<LeaveCard
-							key={leave.id}
-							leave={leave}
-							currentUser={activeUser}
-							selected={selectedIds.includes(leave.id)}
-							canManage={canManage}
-							onToggleSelect={(id) =>
-								setSelectedIds((prev) =>
-									prev.includes(id)
-										? prev.filter((item) => item !== id)
-										: [...prev, id],
-								)
-							}
-							onView={(item) => {
-								setViewingLeave(item);
-								setIsViewModalOpen(true);
-							}}
-							onDelete={handleDelete}
-							onStatusChange={handleStatusChange}
-							onCancelActive={(id) => handleStatusChange(id, "cancelled")}
-						/>
-					))}
-				</section>
-			)}
+				{viewMode === "calendar" ? (
+					<CalendarView leaves={filteredLeaves} />
+				) : filteredLeaves.length === 0 ? (
+					<div className={styles.stateBox}>
+						Brak wniosków spełniających wybrane kryteria.
+					</div>
+				) : (
+					<div className={styles.cardsList}>
+						{filteredLeaves.map((leave) => (
+							<LeaveCard
+								key={leave.id}
+								leave={leave}
+								currentUser={activeUser}
+								selected={selectedIds.includes(leave.id)}
+								canManage={canManage}
+								onToggleSelect={(id) =>
+									setSelectedIds((prev) =>
+										prev.includes(id)
+											? prev.filter((item) => item !== id)
+											: [...prev, id],
+									)
+								}
+								onView={(item) => {
+									setViewingLeave(item);
+									setIsViewModalOpen(true);
+								}}
+								onDelete={handleDelete}
+								onStatusChange={handleStatusChange}
+								onCancelActive={(id) => handleStatusChange(id, "cancelled")}
+							/>
+						))}
+					</div>
+				)}
+			</section>
 
 			<LeaveModal
 				isOpen={isModalOpen}

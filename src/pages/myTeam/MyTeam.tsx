@@ -222,7 +222,6 @@ interface RemindAttendanceResponse {
 }
 
 type FollowupAnswerType = "TEXT" | "NUMBER" | "SINGLE_CHOICE" | "MULTI_CHOICE";
-
 type FollowupAudienceType = "ALL" | "USER" | "TEAM";
 
 interface FollowupQuestionStats {
@@ -285,14 +284,30 @@ const SECTION_TABS: Array<{
 	label: string;
 	icon: React.ReactNode;
 }> = [
-	{ id: "overview", label: "Przegląd", icon: <Sparkles size={15} /> },
-	{ id: "members", label: "Członkowie", icon: <Users size={15} /> },
-	{ id: "projects", label: "Projekty", icon: <FolderKanban size={15} /> },
-	{ id: "attendance", label: "Frekwencja", icon: <CalendarCheck size={15} /> },
+	{
+		id: "overview",
+		label: "Przegląd",
+		icon: <Sparkles size={15} aria-hidden="true" />,
+	},
+	{
+		id: "members",
+		label: "Członkowie",
+		icon: <Users size={15} aria-hidden="true" />,
+	},
+	{
+		id: "projects",
+		label: "Projekty",
+		icon: <FolderKanban size={15} aria-hidden="true" />,
+	},
+	{
+		id: "attendance",
+		label: "Frekwencja",
+		icon: <CalendarCheck size={15} aria-hidden="true" />,
+	},
 	{
 		id: "followups",
 		label: "Pytania dodatkowe",
-		icon: <MessageSquarePlus size={15} />,
+		icon: <MessageSquarePlus size={15} aria-hidden="true" />,
 	},
 ];
 
@@ -305,6 +320,10 @@ const PRIORITY_LABEL: Record<string, string> = {
 	urgent: "Pilny",
 };
 
+function getErrorMessage(err: unknown, fallback: string): string {
+	return err instanceof Error && err.message ? err.message : fallback;
+}
+
 function getToken(): string | null {
 	return (
 		localStorage.getItem("token") ||
@@ -314,9 +333,10 @@ function getToken(): string | null {
 	);
 }
 
-async function apiFetch<T>(url: string): Promise<T> {
+async function apiFetch<T>(url: string, signal?: AbortSignal): Promise<T> {
 	const token = getToken();
 	const res = await fetch(url, {
+		signal,
 		headers: {
 			"Content-Type": "application/json",
 			...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -346,7 +366,10 @@ async function apiRequest<T>(
 		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
 	});
 	if (!res.ok) {
-		const data = await res.json().catch(() => null);
+		const data = (await res.json().catch(() => null)) as {
+			error?: string;
+			message?: string;
+		} | null;
 		const msg =
 			data?.error || data?.message || `HTTP ${res.status} ${res.statusText}`;
 		throw new Error(msg);
@@ -444,10 +467,10 @@ function fmtTaskPeriod(task: MemberTask): string {
 	return `${startLabel} - ${endLabel}`;
 }
 
-function pctColor(pct: number): string {
-	if (pct >= 80) return "#15803d";
-	if (pct >= 50) return "#a16207";
-	return "#b91c1c";
+function pctClass(pct: number): string {
+	if (pct >= 80) return styles.pctGood;
+	if (pct >= 50) return styles.pctWarn;
+	return styles.pctBad;
 }
 
 function isLowAttendance(member: MemberWithAttendance): boolean {
@@ -468,11 +491,11 @@ function StatCard({
 	sub?: string;
 }) {
 	return (
-		<div className={styles.statCard}>
+		<article className={styles.statCard}>
 			<span className={styles.statLabel}>{label}</span>
 			<strong className={styles.statValue}>{value}</strong>
 			{sub && <span className={styles.statSub}>{sub}</span>}
-		</div>
+		</article>
 	);
 }
 
@@ -508,7 +531,6 @@ export default function MyTeam() {
 	const [hasAttendance, setHasAttendance] = useState(false);
 	const [remindingUserIds, setRemindingUserIds] = useState<number[]>([]);
 
-	// Pytania dodatkowe — dla koordynatora i administratora w obrębie wybranego zespołu
 	const [followupQuestions, setFollowupQuestions] = useState<
 		FollowupQuestionItem[]
 	>([]);
@@ -590,96 +612,113 @@ export default function MyTeam() {
 		}
 	}, [user, authLoading, navigate]);
 
-	const loadTeam = useCallback(async (teamId?: number | null) => {
-		setLoading(true);
-		setError(null);
-		try {
-			const qs = teamId ? `?teamId=${teamId}` : "";
-			const json = await apiFetch<MyTeamResponse>(`${API_BASE}/my-team${qs}`);
-			setData(json);
-			const nextTeamId = json.team?.id ?? null;
-			setSelectedTeamId(nextTeamId);
-			if (nextTeamId) {
-				setExpandedTeamIds((prev) =>
-					prev.includes(nextTeamId) ? prev : [...prev, nextTeamId],
+	const loadTeam = useCallback(
+		async (teamId?: number | null, signal?: AbortSignal) => {
+			setLoading(true);
+			setError(null);
+			try {
+				const qs = teamId ? `?teamId=${teamId}` : "";
+				const json = await apiFetch<MyTeamResponse>(
+					`${API_BASE}/my-team${qs}`,
+					signal,
 				);
+				setData(json);
+				const nextTeamId = json.team?.id ?? null;
+				setSelectedTeamId(nextTeamId);
+				if (nextTeamId) {
+					setExpandedTeamIds((prev) =>
+						prev.includes(nextTeamId) ? prev : [...prev, nextTeamId],
+					);
+				}
+			} catch (err) {
+				if (err instanceof Error && err.name === "AbortError") return;
+				setError(
+					getErrorMessage(err, "Nie udało się załadować danych zespołu."),
+				);
+			} finally {
+				if (!signal?.aborted) setLoading(false);
 			}
-		} catch (e: any) {
-			setError(e?.message || "Nie udało się załadować danych zespołu.");
-		} finally {
-			setLoading(false);
-		}
-	}, []);
+		},
+		[],
+	);
 
 	useEffect(() => {
-		loadTeam();
+		const controller = new AbortController();
+		loadTeam(null, controller.signal);
+		return () => controller.abort();
 	}, [loadTeam]);
 
 	useEffect(() => {
 		if (!selectedTeamId) return;
-		let cancelled = false;
+		const controller = new AbortController();
 		setAttendanceLoading(true);
 		apiFetch<AttendanceResponse>(
 			`${API_BASE}/my-team/attendance?teamId=${selectedTeamId}`,
+			controller.signal,
 		)
 			.then((json) => {
-				if (cancelled) return;
 				setAttendanceData(json.members || []);
 				setHasAttendance(json.has_attendance || false);
 			})
-			.catch(() => {
-				if (cancelled) return;
+			.catch((err) => {
+				if (err instanceof Error && err.name === "AbortError") return;
 				setAttendanceData([]);
 				setHasAttendance(false);
 			})
 			.finally(() => {
-				if (!cancelled) setAttendanceLoading(false);
+				if (!controller.signal.aborted) setAttendanceLoading(false);
 			});
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	}, [selectedTeamId]);
 
 	useEffect(() => {
 		if (!selectedTeamId) return;
-		let cancelled = false;
-		apiFetch<TeamLeavesResponse>(`${API_BASE}/my-team/${selectedTeamId}/leaves`)
-			.then((json) => {
-				if (!cancelled) setTeamLeaves(json);
-			})
-			.catch(() => {
-				if (!cancelled) setTeamLeaves(null);
+		const controller = new AbortController();
+		apiFetch<TeamLeavesResponse>(
+			`${API_BASE}/my-team/${selectedTeamId}/leaves`,
+			controller.signal,
+		)
+			.then((json) => setTeamLeaves(json))
+			.catch((err) => {
+				if (err instanceof Error && err.name === "AbortError") return;
+				setTeamLeaves(null);
 			});
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	}, [selectedTeamId]);
 
-	const fetchTeamFollowups = useCallback(async (teamId: number) => {
-		try {
-			setFollowupLoading(true);
-			const json = await apiFetch<{ questions?: FollowupQuestionItem[] }>(
-				`${API_BASE}/followup-questions/coordinator?teamId=${teamId}`,
-			);
-			setFollowupQuestions(
-				Array.isArray(json?.questions) ? json.questions : [],
-			);
-		} catch (e: any) {
-			toast.error(e?.message || "Nie udało się pobrać pytań dodatkowych");
-			setFollowupQuestions([]);
-		} finally {
-			setFollowupLoading(false);
-		}
-	}, []);
+	const fetchTeamFollowups = useCallback(
+		async (teamId: number, signal?: AbortSignal) => {
+			try {
+				setFollowupLoading(true);
+				const json = await apiFetch<{ questions?: FollowupQuestionItem[] }>(
+					`${API_BASE}/followup-questions/coordinator?teamId=${teamId}`,
+					signal,
+				);
+				setFollowupQuestions(
+					Array.isArray(json?.questions) ? json.questions : [],
+				);
+			} catch (err) {
+				if (err instanceof Error && err.name === "AbortError") return;
+				toast.error(
+					getErrorMessage(err, "Nie udało się pobrać pytań dodatkowych"),
+				);
+				setFollowupQuestions([]);
+			} finally {
+				if (!signal?.aborted) setFollowupLoading(false);
+			}
+		},
+		[],
+	);
 
 	useEffect(() => {
 		if (!selectedTeamId || !canManageFollowups) {
 			setFollowupQuestions([]);
 			return;
 		}
-		if (activeTab === "followups") {
-			fetchTeamFollowups(selectedTeamId);
-		}
+		if (activeTab !== "followups") return;
+		const controller = new AbortController();
+		fetchTeamFollowups(selectedTeamId, controller.signal);
+		return () => controller.abort();
 	}, [selectedTeamId, canManageFollowups, activeTab, fetchTeamFollowups]);
 
 	const fetchFollowupResponsesPage = useCallback(
@@ -689,6 +728,7 @@ export default function MyTeam() {
 			statusFilter: "ALL" | "ANSWERED" | "SNOOZED" | "PENDING",
 			search: string,
 			pageNum: number,
+			signal?: AbortSignal,
 		) => {
 			try {
 				setResponsesLoading(true);
@@ -701,12 +741,14 @@ export default function MyTeam() {
 				if (search.trim()) params.set("search", search.trim());
 				const json = await apiFetch<FollowupResponsesPayload>(
 					`${API_BASE}/followup-questions/coordinator/${questionId}/responses?${params.toString()}`,
+					signal,
 				);
 				setResponsesData(json);
-			} catch (e: any) {
-				toast.error(e?.message || "Nie udało się pobrać odpowiedzi");
+			} catch (err) {
+				if (err instanceof Error && err.name === "AbortError") return;
+				toast.error(getErrorMessage(err, "Nie udało się pobrać odpowiedzi"));
 			} finally {
-				setResponsesLoading(false);
+				if (!signal?.aborted) setResponsesLoading(false);
 			}
 		},
 		[],
@@ -715,6 +757,7 @@ export default function MyTeam() {
 	useEffect(() => {
 		if (!responsesModalQuestion || !selectedTeamId || !canManageFollowups)
 			return;
+		const controller = new AbortController();
 		const timer = setTimeout(() => {
 			fetchFollowupResponsesPage(
 				selectedTeamId,
@@ -722,9 +765,13 @@ export default function MyTeam() {
 				responsesStatus,
 				responsesSearch,
 				responsesPage,
+				controller.signal,
 			);
 		}, 200);
-		return () => clearTimeout(timer);
+		return () => {
+			clearTimeout(timer);
+			controller.abort();
+		};
 	}, [
 		responsesModalQuestion,
 		selectedTeamId,
@@ -734,6 +781,28 @@ export default function MyTeam() {
 		responsesPage,
 		fetchFollowupResponsesPage,
 	]);
+
+	useEffect(() => {
+		const hasModal =
+			followupEditorOpen || Boolean(responsesModalQuestion) || historyOpen;
+		if (!hasModal) return;
+
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			if (followupEditorOpen) setFollowupEditorOpen(false);
+			else if (responsesModalQuestion) setResponsesModalQuestion(null);
+			else if (historyOpen) {
+				setHistoryOpen(false);
+				setHistoryMember(null);
+				setHistoryData(null);
+				setLeavesData(null);
+				setHistoryError(null);
+			}
+		};
+
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
+	}, [followupEditorOpen, responsesModalQuestion, historyOpen]);
 
 	const openFollowupResponsesModal = (q: FollowupQuestionItem) => {
 		if (!canManageFollowups || !selectedTeamId) return;
@@ -852,8 +921,8 @@ export default function MyTeam() {
 			);
 			setFollowupEditorOpen(false);
 			await fetchTeamFollowups(selectedTeamId);
-		} catch (err: any) {
-			toast.error(err?.message || "Nie udało się zapisać pytania");
+		} catch (err) {
+			toast.error(getErrorMessage(err, "Nie udało się zapisać pytania"));
 		} finally {
 			setSavingFollowup(false);
 		}
@@ -869,8 +938,10 @@ export default function MyTeam() {
 			);
 			toast.success(!q.is_active ? "Pytanie włączone" : "Pytanie wyłączone");
 			await fetchTeamFollowups(selectedTeamId);
-		} catch (e: any) {
-			toast.error(e?.message || "Nie udało się zmienić statusu pytania");
+		} catch (err) {
+			toast.error(
+				getErrorMessage(err, "Nie udało się zmienić statusu pytania"),
+			);
 		}
 	};
 
@@ -885,8 +956,8 @@ export default function MyTeam() {
 			toast.success("Pytanie usunięte");
 			if (responsesModalQuestion?.id === q.id) setResponsesModalQuestion(null);
 			await fetchTeamFollowups(selectedTeamId);
-		} catch (e: any) {
-			toast.error(e?.message || "Nie udało się usunąć pytania");
+		} catch (err) {
+			toast.error(getErrorMessage(err, "Nie udało się usunąć pytania"));
 		}
 	};
 
@@ -909,8 +980,8 @@ export default function MyTeam() {
 				responsesPage,
 			);
 			await fetchTeamFollowups(selectedTeamId);
-		} catch (e: any) {
-			toast.error(e?.message || "Nie udało się zresetować odłożenia");
+		} catch (err) {
+			toast.error(getErrorMessage(err, "Nie udało się zresetować odłożenia"));
 		}
 	};
 
@@ -1066,8 +1137,8 @@ export default function MyTeam() {
 						? "Wysłano upomnienie za niską frekwencję"
 						: `Wysłano upomnienia (${uniqueIds.length})`,
 				);
-			} catch (e: any) {
-				toast.error(e?.message || "Nie udało się wysłać upomnienia");
+			} catch (err) {
+				toast.error(getErrorMessage(err, "Nie udało się wysłać upomnienia"));
 			} finally {
 				setRemindingUserIds((prev) =>
 					prev.filter((id) => !uniqueIds.includes(id)),
@@ -1143,8 +1214,10 @@ export default function MyTeam() {
 			]);
 			setHistoryData(tasksJson);
 			setLeavesData(leavesJson);
-		} catch (e: any) {
-			setHistoryError(e?.message || "Nie udało się załadować historii zadań.");
+		} catch (err) {
+			setHistoryError(
+				getErrorMessage(err, "Nie udało się załadować historii zadań."),
+			);
 		} finally {
 			setHistoryLoading(false);
 		}
@@ -1161,7 +1234,9 @@ export default function MyTeam() {
 	if (authLoading || (loading && !data)) {
 		return (
 			<div className={styles.page}>
-				<div className={styles.stateBox}>Ładowanie danych zespołu...</div>
+				<div className={styles.stateBox} role="status" aria-live="polite">
+					Ładowanie danych zespołu…
+				</div>
 			</div>
 		);
 	}
@@ -1169,7 +1244,9 @@ export default function MyTeam() {
 	if (error && !data) {
 		return (
 			<div className={styles.page}>
-				<div className={`${styles.stateBox} ${styles.stateError}`}>{error}</div>
+				<div className={`${styles.stateBox} ${styles.stateError}`} role="alert">
+					{error}
+				</div>
 			</div>
 		);
 	}
@@ -1246,7 +1323,7 @@ export default function MyTeam() {
 
 	return (
 		<main className={styles.page}>
-			<div className={styles.topBar}>
+			<header className={styles.topBar}>
 				<div>
 					<h1 className={styles.title}>{data.team?.name || "Mój zespół"}</h1>
 					<p className={styles.meta}>
@@ -1271,14 +1348,14 @@ export default function MyTeam() {
 						}}
 						disabled={loading || followupLoading}
 					>
-						<RefreshCw size={16} />
+						<RefreshCw size={16} aria-hidden="true" />
 						Odśwież
 					</button>
 				</div>
-			</div>
+			</header>
 
 			<div className={styles.layout}>
-				<main className={styles.detailStage}>
+				<section className={styles.detailStage} aria-label="Zawartość zespołu">
 					<div
 						key={`${selectedTeamId ?? "none"}-${activeTab}`}
 						className={`${styles.detailPane} ${
@@ -1295,7 +1372,7 @@ export default function MyTeam() {
 							>
 								<div className={styles.alertContent}>
 									<div className={styles.alertTitle}>
-										<AlertTriangle size={17} />
+										<AlertTriangle size={18} aria-hidden="true" />
 										<strong>
 											Frekwencja poniżej {LOW_ATTENDANCE_THRESHOLD}%:{" "}
 											{lowAttendanceMembers.length}{" "}
@@ -1334,9 +1411,9 @@ export default function MyTeam() {
 										disabled={allLowSending}
 										onClick={() => sendAttendanceReminders(lowAttendanceIds)}
 									>
-										<BellRing size={15} />
+										<BellRing size={15} aria-hidden="true" />
 										{allLowSending
-											? "Wysyłanie..."
+											? "Wysyłanie…"
 											: `Wyślij upomnienie wszystkim (${lowAttendanceIds.length})`}
 									</button>
 								</div>
@@ -1412,17 +1489,29 @@ export default function MyTeam() {
 										</div>
 
 										<div className={styles.recommendActions}>
-											<div className={styles.segmented} role="group">
+											<div
+												className={styles.segmented}
+												role="group"
+												aria-label="Tryb obciążenia"
+											>
 												<button
 													type="button"
-													className={`${styles.segmentedBtn} ${workloadMode === "active" ? styles.segmentedBtnActive : ""}`}
+													className={`${styles.segmentedBtn} ${
+														workloadMode === "active"
+															? styles.segmentedBtnActive
+															: ""
+													}`}
 													onClick={() => setWorkloadMode("active")}
 												>
 													Aktywne
 												</button>
 												<button
 													type="button"
-													className={`${styles.segmentedBtn} ${workloadMode === "total" ? styles.segmentedBtnActive : ""}`}
+													className={`${styles.segmentedBtn} ${
+														workloadMode === "total"
+															? styles.segmentedBtnActive
+															: ""
+													}`}
 													onClick={() => setWorkloadMode("total")}
 												>
 													Wszystkie
@@ -1436,9 +1525,9 @@ export default function MyTeam() {
 												disabled={selectedSuggestionMembers.length === 0}
 											>
 												{copiedSuggestion ? (
-													<Check size={15} />
+													<Check size={15} aria-hidden="true" />
 												) : (
-													<Copy size={15} />
+													<Copy size={15} aria-hidden="true" />
 												)}
 												{copiedSuggestion ? "Skopiowano" : "Kopiuj"}
 											</button>
@@ -1463,11 +1552,16 @@ export default function MyTeam() {
 												return (
 													<div
 														key={m.id}
-														className={`${styles.recommendItem} ${isPicked ? styles.recommendItemPicked : ""}`}
+														className={`${styles.recommendItem} ${
+															isPicked ? styles.recommendItemPicked : ""
+														}`}
 													>
 														<div className={styles.recommendItemHead}>
 															<span className={styles.rankTag}>#{idx + 1}</span>
-															<div className={styles.avatarSmall}>
+															<div
+																className={styles.avatarSmall}
+																aria-hidden="true"
+															>
 																{initials(m.first_name, m.last_name)}
 															</div>
 															<div className={styles.personMeta}>
@@ -1485,6 +1579,7 @@ export default function MyTeam() {
 																type="checkbox"
 																className={styles.checkbox}
 																checked={isPicked}
+																aria-label={`Uwzględnij ${fullName(m)} w rekomendacji`}
 																onChange={() => togglePicked(m.id)}
 															/>
 														</div>
@@ -1504,7 +1599,7 @@ export default function MyTeam() {
 
 														{onLeave && (
 															<div className={styles.leaveNote}>
-																Aktualnie na urlopie - sprawdź dostępność
+																Aktualnie na urlopie — sprawdź dostępność
 															</div>
 														)}
 													</div>
@@ -1520,7 +1615,7 @@ export default function MyTeam() {
 										<div className={styles.cardsGrid}>
 											{data.coordinators.map((c) => (
 												<div key={c.id} className={styles.coordinatorCard}>
-													<div className={styles.avatar}>
+													<div className={styles.avatar} aria-hidden="true">
 														{initials(c.first_name, c.last_name)}
 													</div>
 													<div className={styles.personMeta}>
@@ -1537,7 +1632,7 @@ export default function MyTeam() {
 															className={styles.iconLink}
 															aria-label={`Wyślij e-mail do ${fullName(c)}`}
 														>
-															<Mail size={16} />
+															<Mail size={16} aria-hidden="true" />
 														</a>
 													)}
 												</div>
@@ -1558,12 +1653,12 @@ export default function MyTeam() {
 										</span>
 									</h2>
 
-									<div className={styles.searchBox}>
-										<Search size={15} />
+									<label className={styles.searchBox}>
+										<Search size={16} aria-hidden="true" />
 										<input
 											type="search"
 											className={styles.searchInput}
-											placeholder="Szukaj po imieniu, roli lub e-mailu..."
+											placeholder="Szukaj po imieniu, roli lub e-mailu…"
 											value={memberSearch}
 											onChange={(e) => setMemberSearch(e.target.value)}
 										/>
@@ -1574,10 +1669,10 @@ export default function MyTeam() {
 												onClick={() => setMemberSearch("")}
 												aria-label="Wyczyść wyszukiwanie"
 											>
-												<X size={14} />
+												<X size={14} aria-hidden="true" />
 											</button>
 										)}
-									</div>
+									</label>
 								</div>
 
 								{filteredMembers.length === 0 ? (
@@ -1607,7 +1702,10 @@ export default function MyTeam() {
 											return (
 												<div key={m.id} className={styles.tableRow}>
 													<div>
-														<div className={styles.avatarSmall}>
+														<div
+															className={styles.avatarSmall}
+															aria-hidden="true"
+														>
 															{initials(m.first_name, m.last_name)}
 														</div>
 													</div>
@@ -1647,7 +1745,7 @@ export default function MyTeam() {
 													<div className={styles.ratingCell}>
 														{m.tasks.average_rating !== null ? (
 															<>
-																<Star size={14} />
+																<Star size={14} aria-hidden="true" />
 																{fmtNumber(m.tasks.average_rating)}
 															</>
 														) : (
@@ -1666,7 +1764,7 @@ export default function MyTeam() {
 																className={styles.iconLink}
 																aria-label={`E-mail do ${fullName(m)}`}
 															>
-																<Mail size={15} />
+																<Mail size={15} aria-hidden="true" />
 															</a>
 														)}
 														<button
@@ -1707,7 +1805,7 @@ export default function MyTeam() {
 														)
 													: 0;
 											return (
-												<div key={p.id} className={styles.projectCard}>
+												<article key={p.id} className={styles.projectCard}>
 													<div className={styles.infoCardTop}>
 														<span className={styles.infoCardTitle}>
 															{p.name}
@@ -1735,7 +1833,7 @@ export default function MyTeam() {
 															style={{ width: `${pct}%` }}
 														/>
 													</div>
-												</div>
+												</article>
 											);
 										})}
 									</div>
@@ -1837,18 +1935,16 @@ export default function MyTeam() {
 													sendAttendanceReminders(lowAttendanceIds)
 												}
 											>
-												<BellRing size={15} />
+												<BellRing size={15} aria-hidden="true" />
 												{allLowSending
-													? "Wysyłanie..."
+													? "Wysyłanie…"
 													: `Upomnij wszystkich < ${LOW_ATTENDANCE_THRESHOLD}% (${lowAttendanceIds.length})`}
 											</button>
 										)}
 									</div>
 
 									{attendanceLoading ? (
-										<div className={styles.stateBox}>
-											Ładowanie frekwencji...
-										</div>
+										<div className={styles.stateBox}>Ładowanie frekwencji…</div>
 									) : !hasAttendance || attendanceData.length === 0 ? (
 										<div className={styles.stateBox}>
 											Brak danych frekwencji dla tego zespołu.
@@ -1885,7 +1981,10 @@ export default function MyTeam() {
 														}`}
 													>
 														<div>
-															<div className={styles.avatarSmall}>
+															<div
+																className={styles.avatarSmall}
+																aria-hidden="true"
+															>
 																{initials(m.first_name, m.last_name)}
 															</div>
 														</div>
@@ -1924,8 +2023,9 @@ export default function MyTeam() {
 															{a?.excused_count ?? "-"}
 														</div>
 														<div
-															className={styles.pctCell}
-															style={{ color: a ? pctColor(pct) : "#6b5e8e" }}
+															className={`${styles.pctCell} ${
+																a ? pctClass(pct) : styles.mutedCell
+															}`}
 														>
 															{a ? `${pct.toFixed(1)}%` : "-"}
 														</div>
@@ -1951,8 +2051,8 @@ export default function MyTeam() {
 																		sendAttendanceReminders([m.id])
 																	}
 																>
-																	<BellRing size={14} />
-																	{sending ? "Wysyłanie..." : "Upomnij"}
+																	<BellRing size={14} aria-hidden="true" />
+																	{sending ? "Wysyłanie…" : "Upomnij"}
 																</button>
 															) : (
 																"-"
@@ -1993,7 +2093,7 @@ export default function MyTeam() {
 											}
 											disabled={followupLoading || !selectedTeamId}
 										>
-											<RefreshCw size={15} />
+											<RefreshCw size={15} aria-hidden="true" />
 											Odśwież
 										</button>
 										{canManageFollowups && (
@@ -2003,7 +2103,7 @@ export default function MyTeam() {
 												onClick={openCreateFollowupModal}
 												disabled={!selectedTeamId}
 											>
-												<Plus size={15} />
+												<Plus size={15} aria-hidden="true" />
 												Nowe pytanie
 											</button>
 										)}
@@ -2012,7 +2112,7 @@ export default function MyTeam() {
 
 								{followupLoading ? (
 									<div className={styles.stateBox}>
-										Ładowanie pytań dodatkowych...
+										Ładowanie pytań dodatkowych…
 									</div>
 								) : followupQuestions.length === 0 ? (
 									<div className={styles.stateBox}>
@@ -2025,7 +2125,7 @@ export default function MyTeam() {
 											const answered = stats?.answeredCount ?? 0;
 											const total = stats?.audienceTotal ?? 0;
 											return (
-												<div key={q.id} className={styles.infoCard}>
+												<article key={q.id} className={styles.infoCard}>
 													<div className={styles.infoCardTop}>
 														<div>
 															<div className={styles.memberName}>
@@ -2063,7 +2163,7 @@ export default function MyTeam() {
 																	onClick={() => openEditFollowupModal(q)}
 																	aria-label={`Edytuj ${q.title}`}
 																>
-																	<Edit size={14} />
+																	<Edit size={14} aria-hidden="true" />
 																</button>
 																<button
 																	type="button"
@@ -2075,7 +2175,7 @@ export default function MyTeam() {
 																			: `Włącz ${q.title}`
 																	}
 																>
-																	<Power size={14} />
+																	<Power size={14} aria-hidden="true" />
 																</button>
 																<button
 																	type="button"
@@ -2083,7 +2183,7 @@ export default function MyTeam() {
 																	onClick={() => handleDeleteFollowup(q)}
 																	aria-label={`Usuń ${q.title}`}
 																>
-																	<Trash2 size={14} />
+																	<Trash2 size={14} aria-hidden="true" />
 																</button>
 															</div>
 														)}
@@ -2109,12 +2209,12 @@ export default function MyTeam() {
 																className={styles.secondaryBtn}
 																onClick={() => openFollowupResponsesModal(q)}
 															>
-																<Eye size={14} />
+																<Eye size={14} aria-hidden="true" />
 																Odpowiedzi i statusy
 															</button>
 														)}
 													</div>
-												</div>
+												</article>
 											);
 										})}
 									</div>
@@ -2122,28 +2222,31 @@ export default function MyTeam() {
 							</section>
 						)}
 					</div>
-				</main>
+				</section>
 
 				<aside className={styles.treePane} aria-label="Zespoły i sekcje">
 					{(data.isAdmin || data.isBoard) && sidebarTeams.length > 1 && (
-						<div className={styles.sideSearch}>
-							<Search size={16} />
+						<label className={styles.sideSearch}>
+							<Search size={16} aria-hidden="true" />
 							<input
+								type="search"
 								value={teamFilter}
 								onChange={(e) => setTeamFilter(e.target.value)}
-								placeholder="Filtruj zespoły..."
+								placeholder="Filtruj zespoły…"
 							/>
 							{teamFilter && (
 								<button
 									type="button"
+									className={styles.iconClear}
 									onClick={() => setTeamFilter("")}
 									aria-label="Wyczyść filtr"
 								>
-									<X size={14} />
+									<X size={14} aria-hidden="true" />
 								</button>
 							)}
-						</div>
+						</label>
 					)}
+
 					<div
 						className={styles.segmented}
 						role="group"
@@ -2151,21 +2254,27 @@ export default function MyTeam() {
 					>
 						<button
 							type="button"
-							className={`${styles.segmentedBtn} ${teamScope === "all" ? styles.segmentedBtnActive : ""}`}
+							className={`${styles.segmentedBtn} ${
+								teamScope === "all" ? styles.segmentedBtnActive : ""
+							}`}
 							onClick={() => setTeamScope("all")}
 						>
 							Wszystkie
 						</button>
 						<button
 							type="button"
-							className={`${styles.segmentedBtn} ${teamScope === "pillars" ? styles.segmentedBtnActive : ""}`}
+							className={`${styles.segmentedBtn} ${
+								teamScope === "pillars" ? styles.segmentedBtnActive : ""
+							}`}
 							onClick={() => setTeamScope("pillars")}
 						>
 							Filary
 						</button>
 						<button
 							type="button"
-							className={`${styles.segmentedBtn} ${teamScope === "teams" ? styles.segmentedBtnActive : ""}`}
+							className={`${styles.segmentedBtn} ${
+								teamScope === "teams" ? styles.segmentedBtnActive : ""
+							}`}
 							onClick={() => setTeamScope("teams")}
 						>
 							Zespoły
@@ -2187,33 +2296,40 @@ export default function MyTeam() {
 													? styles["treeItem--parentActive"]
 													: ""
 										}`}
-										onClick={() => {
-											if (isSelectedTeam) {
-												toggleExpandTeam(team.id);
-											} else {
-												handleSelectTeam(team.id, "overview");
-											}
-										}}
 									>
 										<button
 											type="button"
 											className={styles.caret}
-											onClick={(e) => {
-												e.stopPropagation();
-												toggleExpandTeam(team.id);
-											}}
-											aria-label={isExpanded ? "Zwiń" : "Rozwiń"}
+											onClick={() => toggleExpandTeam(team.id)}
+											aria-expanded={isExpanded}
+											aria-label={
+												isExpanded ? `Zwiń ${team.name}` : `Rozwiń ${team.name}`
+											}
 										>
 											{isExpanded ? (
-												<ChevronDown size={18} />
+												<ChevronDown size={17} aria-hidden="true" />
 											) : (
-												<ChevronRight size={18} />
+												<ChevronRight size={17} aria-hidden="true" />
 											)}
 										</button>
-										<span className={styles.treeItem__icon}>
-											<Layers size={18} />
-										</span>
-										<span className={styles.treeItem__name}>{team.name}</span>
+
+										<button
+											type="button"
+											className={styles.treeItem__select}
+											aria-current={isSelectedTeam ? "true" : undefined}
+											onClick={() => {
+												if (isSelectedTeam) {
+													toggleExpandTeam(team.id);
+												} else {
+													handleSelectTeam(team.id, "overview");
+												}
+											}}
+										>
+											<span className={styles.treeItem__icon}>
+												<Layers size={17} aria-hidden="true" />
+											</span>
+											<span className={styles.treeItem__name}>{team.name}</span>
+										</button>
 									</div>
 
 									{isExpanded && (
@@ -2225,6 +2341,7 @@ export default function MyTeam() {
 													<button
 														key={tab.id}
 														type="button"
+														aria-current={isTabActive ? "page" : undefined}
 														className={`${styles.subTabItem} ${
 															isTabActive ? styles["subTabItem--active"] : ""
 														}`}
@@ -2249,6 +2366,7 @@ export default function MyTeam() {
 					className={styles.modalOverlay}
 					role="dialog"
 					aria-modal="true"
+					aria-labelledby="followup-editor-title"
 					onClick={() => setFollowupEditorOpen(false)}
 				>
 					<form
@@ -2258,11 +2376,11 @@ export default function MyTeam() {
 					>
 						<div className={styles.modalHeader}>
 							<div>
-								<h3 className={styles.modalTitle}>
+								<h2 id="followup-editor-title" className={styles.modalTitle}>
 									{editingFollowup
 										? "Edytuj pytanie dodatkowe"
 										: "Nowe pytanie dodatkowe"}
-								</h3>
+								</h2>
 								<div className={styles.modalSubtitle}>
 									Zespół: {data.team?.name || `#${selectedTeamId}`}
 								</div>
@@ -2273,15 +2391,18 @@ export default function MyTeam() {
 								onClick={() => setFollowupEditorOpen(false)}
 								aria-label="Zamknij"
 							>
-								<X size={18} />
+								<X size={18} aria-hidden="true" />
 							</button>
 						</div>
 
 						<div className={styles.modalBody}>
 							<div className={styles.modalBlock}>
-								<label>Tytuł *</label>
+								<label className={styles.fieldLabel} htmlFor="fu-title">
+									Tytuł *
+								</label>
 								<input
-									className={styles.searchInput}
+									id="fu-title"
+									className={styles.fieldInput}
 									required
 									value={followupForm.title}
 									onChange={(e) =>
@@ -2291,8 +2412,12 @@ export default function MyTeam() {
 							</div>
 
 							<div className={styles.modalBlock}>
-								<label>Treść pytania *</label>
+								<label className={styles.fieldLabel} htmlFor="fu-body">
+									Treść pytania *
+								</label>
 								<textarea
+									id="fu-body"
+									className={styles.fieldTextarea}
 									rows={3}
 									required
 									value={followupForm.body}
@@ -2304,8 +2429,12 @@ export default function MyTeam() {
 
 							<div className={styles.modalStats}>
 								<div className={styles.modalStat}>
-									<label>Typ odpowiedzi</label>
+									<label className={styles.fieldLabel} htmlFor="fu-type">
+										Typ odpowiedzi
+									</label>
 									<select
+										id="fu-type"
+										className={styles.fieldSelect}
 										value={followupForm.answer_type}
 										onChange={(e) =>
 											setFollowupForm({
@@ -2322,8 +2451,12 @@ export default function MyTeam() {
 								</div>
 
 								<div className={styles.modalStat}>
-									<label>Odłożenie (min)</label>
+									<label className={styles.fieldLabel} htmlFor="fu-snooze">
+										Odłożenie (min)
+									</label>
 									<input
+										id="fu-snooze"
+										className={styles.fieldInput}
 										type="number"
 										min={1}
 										value={followupForm.snooze_minutes}
@@ -2340,8 +2473,12 @@ export default function MyTeam() {
 							{(followupForm.answer_type === "SINGLE_CHOICE" ||
 								followupForm.answer_type === "MULTI_CHOICE") && (
 								<div className={styles.modalBlock}>
-									<label>Opcje (każda w nowej linii lub po przecinku)</label>
+									<label className={styles.fieldLabel} htmlFor="fu-options">
+										Opcje (każda w nowej linii lub po przecinku)
+									</label>
 									<textarea
+										id="fu-options"
+										className={styles.fieldTextarea}
 										rows={3}
 										value={followupForm.optionsText}
 										onChange={(e) =>
@@ -2356,8 +2493,12 @@ export default function MyTeam() {
 
 							<div className={styles.modalStats}>
 								<div className={styles.modalStat}>
-									<label>Odbiorcy w zespole</label>
+									<label className={styles.fieldLabel} htmlFor="fu-audience">
+										Odbiorcy w zespole
+									</label>
 									<select
+										id="fu-audience"
+										className={styles.fieldSelect}
 										value={followupForm.audience_type}
 										onChange={(e) =>
 											setFollowupForm({
@@ -2374,8 +2515,12 @@ export default function MyTeam() {
 
 								{followupForm.audience_type === "USER" && (
 									<div className={styles.modalStat}>
-										<label>Członek zespołu *</label>
+										<label className={styles.fieldLabel} htmlFor="fu-member">
+											Członek zespołu *
+										</label>
 										<select
+											id="fu-member"
+											className={styles.fieldSelect}
 											value={followupForm.audience_value}
 											onChange={(e) =>
 												setFollowupForm({
@@ -2397,8 +2542,12 @@ export default function MyTeam() {
 
 							<div className={styles.modalStats}>
 								<div className={styles.modalStat}>
-									<label>Klucz serii</label>
+									<label className={styles.fieldLabel} htmlFor="fu-batch">
+										Klucz serii
+									</label>
 									<input
+										id="fu-batch"
+										className={styles.fieldInput}
 										value={followupForm.batch_key}
 										onChange={(e) =>
 											setFollowupForm({
@@ -2409,8 +2558,12 @@ export default function MyTeam() {
 									/>
 								</div>
 								<div className={styles.modalStat}>
-									<label>Kolejność</label>
+									<label className={styles.fieldLabel} htmlFor="fu-order">
+										Kolejność
+									</label>
 									<input
+										id="fu-order"
+										className={styles.fieldInput}
 										type="number"
 										value={followupForm.batch_order}
 										onChange={(e) =>
@@ -2424,8 +2577,12 @@ export default function MyTeam() {
 							</div>
 
 							<div className={styles.modalBlock}>
-								<label>Wygasa</label>
+								<label className={styles.fieldLabel} htmlFor="fu-expires">
+									Wygasa
+								</label>
 								<input
+									id="fu-expires"
+									className={styles.fieldInput}
 									type="datetime-local"
 									value={followupForm.expires_at}
 									onChange={(e) =>
@@ -2437,8 +2594,8 @@ export default function MyTeam() {
 								/>
 							</div>
 
-							<div className={styles.rowActions}>
-								<label>
+							<div className={styles.checkRow}>
+								<label className={styles.checkLabel}>
 									<input
 										type="checkbox"
 										checked={followupForm.is_required}
@@ -2448,10 +2605,10 @@ export default function MyTeam() {
 												is_required: e.target.checked,
 											})
 										}
-									/>{" "}
-									Wymagane
+									/>
+									<span>Wymagane</span>
 								</label>
-								<label>
+								<label className={styles.checkLabel}>
 									<input
 										type="checkbox"
 										checked={followupForm.is_active}
@@ -2461,13 +2618,13 @@ export default function MyTeam() {
 												is_active: e.target.checked,
 											})
 										}
-									/>{" "}
-									Aktywne od razu
+									/>
+									<span>Aktywne od razu</span>
 								</label>
 							</div>
 						</div>
 
-						<div className={styles.rowActions}>
+						<footer className={styles.modalFooter}>
 							<button
 								type="button"
 								className={styles.secondaryBtn}
@@ -2480,10 +2637,10 @@ export default function MyTeam() {
 								className={styles.primaryBtn}
 								disabled={savingFollowup}
 							>
-								<Save size={15} />
-								{savingFollowup ? "Zapisywanie..." : "Zapisz"}
+								<Save size={15} aria-hidden="true" />
+								{savingFollowup ? "Zapisywanie…" : "Zapisz"}
 							</button>
-						</div>
+						</footer>
 					</form>
 				</div>
 			)}
@@ -2493,14 +2650,15 @@ export default function MyTeam() {
 					className={styles.modalOverlay}
 					role="dialog"
 					aria-modal="true"
+					aria-labelledby="followup-responses-title"
 					onClick={() => setResponsesModalQuestion(null)}
 				>
 					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 						<div className={styles.modalHeader}>
 							<div>
-								<h3 className={styles.modalTitle}>
+								<h2 id="followup-responses-title" className={styles.modalTitle}>
 									{responsesModalQuestion.title}
-								</h3>
+								</h2>
 								<div className={styles.modalSubtitle}>
 									Podgląd statusów · {data.team?.name || `#${selectedTeamId}`}
 								</div>
@@ -2511,7 +2669,7 @@ export default function MyTeam() {
 								onClick={() => setResponsesModalQuestion(null)}
 								aria-label="Zamknij"
 							>
-								<X size={18} />
+								<X size={18} aria-hidden="true" />
 							</button>
 						</div>
 
@@ -2545,10 +2703,10 @@ export default function MyTeam() {
 								</div>
 							)}
 
-							<div className={styles.sectionHeaderRow}>
+							<div className={styles.filterToolbar}>
 								<input
-									className={styles.searchInput}
-									placeholder="Szukaj osoby lub e-maila..."
+									className={styles.fieldInput}
+									placeholder="Szukaj osoby lub e-maila…"
 									value={responsesSearch}
 									onChange={(e) => {
 										setResponsesSearch(e.target.value);
@@ -2556,6 +2714,7 @@ export default function MyTeam() {
 									}}
 								/>
 								<select
+									className={styles.fieldSelect}
 									value={responsesStatus}
 									onChange={(e) => {
 										setResponsesStatus(
@@ -2576,7 +2735,7 @@ export default function MyTeam() {
 							</div>
 
 							{responsesLoading ? (
-								<div className={styles.stateBox}>Ładowanie wpisów...</div>
+								<div className={styles.stateBox}>Ładowanie wpisów…</div>
 							) : !responsesData || responsesData.items.length === 0 ? (
 								<div className={styles.stateBox}>
 									Brak wpisów dla wybranego filtra.
@@ -2610,7 +2769,7 @@ export default function MyTeam() {
 																	)
 																}
 															>
-																<RotateCcw size={13} />
+																<RotateCcw size={13} aria-hidden="true" />
 																Cofnij snooze
 															</button>
 														)}
@@ -2624,7 +2783,7 @@ export default function MyTeam() {
 									</div>
 
 									<div className={styles.sectionHeaderRow}>
-										<span>
+										<span className={styles.mutedCell}>
 											Strona {responsesData.page} z {responsesData.totalPages} (
 											{responsesData.total} wyników)
 										</span>
@@ -2665,9 +2824,9 @@ export default function MyTeam() {
 					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 						<div className={styles.modalHeader}>
 							<div>
-								<h3 id="member-history-title" className={styles.modalTitle}>
+								<h2 id="member-history-title" className={styles.modalTitle}>
 									Historia zadań i urlopów
-								</h3>
+								</h2>
 								<div className={styles.modalSubtitle}>
 									{historyMember ? fullName(historyMember) : ""}
 								</div>
@@ -2678,13 +2837,13 @@ export default function MyTeam() {
 								onClick={closeHistory}
 								aria-label="Zamknij okno historii"
 							>
-								<X size={18} />
+								<X size={18} aria-hidden="true" />
 							</button>
 						</div>
 
 						<div className={styles.modalBody}>
 							{historyLoading && (
-								<div className={styles.stateBox}>Ładowanie historii...</div>
+								<div className={styles.stateBox}>Ładowanie historii…</div>
 							)}
 
 							{historyError && !historyLoading && (
@@ -2726,7 +2885,7 @@ export default function MyTeam() {
 										(leavesData.active.length > 0 ||
 											leavesData.history.length > 0) && (
 											<div className={styles.modalBlock}>
-												<h4>Urlopy</h4>
+												<h3 className={styles.modalSectionTitle}>Urlopy</h3>
 												{[...leavesData.active, ...leavesData.history].map(
 													(lv) => (
 														<div key={lv.id} className={styles.taskCard}>
@@ -2752,7 +2911,9 @@ export default function MyTeam() {
 										)}
 
 									<div className={styles.modalBlock}>
-										<h4>Zadania ({historyData.tasks.length})</h4>
+										<h3 className={styles.modalSectionTitle}>
+											Zadania ({historyData.tasks.length})
+										</h3>
 										{historyData.tasks.length === 0 ? (
 											<div className={styles.stateBox}>Brak zadań.</div>
 										) : (

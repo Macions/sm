@@ -105,12 +105,16 @@ function isManagerRole(role?: string): boolean {
 	return role === "admin" || role === "board" || role === "zarząd";
 }
 
-function fullName(p?: { first_name?: string; last_name?: string } | null): string {
+function fullName(
+	p?: { first_name?: string; last_name?: string } | null,
+): string {
 	if (!p) return "—";
 	return `${p.first_name || ""} ${p.last_name || ""}`.trim() || "—";
 }
 
-function initials(p?: { first_name?: string; last_name?: string } | null): string {
+function initials(
+	p?: { first_name?: string; last_name?: string } | null,
+): string {
 	const a = p?.first_name?.[0] || "";
 	const b = p?.last_name?.[0] || "";
 	return `${a}${b}`.toUpperCase() || "?";
@@ -155,7 +159,11 @@ interface ExemptionCardProps {
 	compact: boolean;
 	onToggleSelect: (id: number) => void;
 	onView: (request: ExemptionRequest) => void;
-	onStatusChange: (id: number, status: ExemptionStatus, comment?: string) => void;
+	onStatusChange: (
+		id: number,
+		status: ExemptionStatus,
+		comment?: string,
+	) => void;
 	onRequestCancel: (id: number) => void;
 }
 
@@ -189,8 +197,8 @@ function ExemptionCard({
 
 	return (
 		<article className={`${styles.card} ${compact ? styles.cardCompact : ""}`}>
-			<div className={styles.card__header}>
-				<div className={styles.card__user}>
+			<div className={styles.cardHeader}>
+				<div className={styles.cardUser}>
 					{canManage && request.status === "pending" && (
 						<input
 							type="checkbox"
@@ -199,196 +207,187 @@ function ExemptionCard({
 							aria-label={`Zaznacz wniosek: ${fullName(request.user)}`}
 						/>
 					)}
-					<div className={styles.card__avatar}>{initials(request.user)}</div>
-					<div className={styles.card__userInfo}>
-						<h3 className={styles.card__userName}>{fullName(request.user)}</h3>
-						<span className={styles.card__userMeta}>
+					<div className={styles.avatar}>{initials(request.user)}</div>
+					<div className={styles.cardUserInfo}>
+						<h3 className={styles.cardUserName}>{fullName(request.user)}</h3>
+						<span className={styles.cardUserMeta}>
 							<Users size={12} />
 							{request.user?.team || request.user?.email || "Członek SM"}
 						</span>
 					</div>
 				</div>
 
-				<div className={styles.card__badges}>
+				<div className={styles.cardBadges}>
 					<span
-						className={`${styles.card__status} ${
+						className={`${styles.statusBadge} ${
 							STATUS_CLASSES[request.status] || ""
 						}`}
 					>
 						{request.status === "approved" ? (
-							<CheckCircle size={14} />
+							<CheckCircle size={13} />
 						) : request.status === "rejected" ? (
-							<XCircle size={14} />
+							<XCircle size={13} />
 						) : (
-							<Clock size={14} />
+							<Clock size={13} />
 						)}
 						{STATUS_LABELS[request.status] || request.status}
 					</span>
-					<span className={styles.card__type}>
-						<Receipt size={14} />
+					<span className={styles.typeBadge}>
+						<Receipt size={13} />
 						Zwolnienie ze składek
 					</span>
 				</div>
 			</div>
 
-			<div className={styles.card__body}>
-				<div className={styles.card__metaRow}>
-					<span className={styles.card__period}>
-						<Calendar size={14} />
-						<strong>{formatPeriod(request)}</strong>
-						<span className={styles.card__muted}>
-							({monthsCount}{" "}
-							{monthsCount === 1
-								? "miesiąc"
-								: monthsCount < 5
-									? "miesiące"
-									: "miesięcy"}
-							)
-						</span>
+			<div className={styles.cardMetaRow}>
+				<span className={styles.periodText}>
+					<Calendar size={14} />
+					<strong>{formatPeriod(request)}</strong>
+					<span className={styles.muted}>
+						({monthsCount}{" "}
+						{monthsCount === 1
+							? "miesiąc"
+							: monthsCount < 5
+								? "miesiące"
+								: "miesięcy"}
+						)
 					</span>
-					<span className={styles.card__muted}>
-						Złożono: {formatDateTime(request.created_at)}
+				</span>
+				<span className={styles.muted}>
+					Złożono: {formatDateTime(request.created_at)}
+				</span>
+			</div>
+
+			{!compact && request.reason && (
+				<p className={styles.reasonText}>
+					<strong>Uzasadnienie:</strong> {request.reason}
+				</p>
+			)}
+
+			{request.reviewer && request.status !== "pending" && (
+				<div
+					className={`${styles.approvalNote} ${
+						request.status === "approved"
+							? styles.approvalApproved
+							: styles.approvalRejected
+					}`}
+				>
+					<span>
+						{request.status === "approved" ? "Zatwierdził" : "Odrzucił"}:{" "}
+						<strong>{fullName(request.reviewer)}</strong>
+						{request.reviewed_at && ` (${formatDateTime(request.reviewed_at)})`}
 					</span>
 				</div>
+			)}
 
-				{!compact && request.reason && (
-					<p className={styles.card__reason}>
-						<strong>Uzasadnienie:</strong> {request.reason}
-					</p>
-				)}
-
-				{request.reviewer && request.status !== "pending" && (
-					<div
-						className={`${styles.card__approval} ${
-							request.status === "approved"
-								? styles.card__approvalApproved
-								: request.status === "rejected"
-									? styles.card__approvalRejected
-									: ""
-						}`}
-					>
-						<span>
-							{request.status === "approved" ? "Zatwierdził" : "Odrzucił"}:{" "}
-							<strong>{fullName(request.reviewer)}</strong>
-							{request.reviewed_at &&
-								` (${formatDateTime(request.reviewed_at)})`}
-						</span>
-					</div>
-				)}
-
-				{decisionOpen && canManage && request.status === "pending" && (
-					<div className={styles.decisionBox}>
-						<textarea
-							className={styles.textarea}
-							rows={2}
-							value={comment}
-							onChange={(e) => setComment(e.target.value)}
-							placeholder="Komentarz zarządu (opcjonalnie)..."
-						/>
-						<div className={styles.decisionActions}>
-							<button
-								type="button"
-								className={styles.approveBtn}
-								onClick={() => submitDecision("approved")}
-							>
-								<CheckCircle size={14} /> Zatwierdź
-							</button>
-							<button
-								type="button"
-								className={styles.rejectBtn}
-								onClick={() => submitDecision("rejected")}
-							>
-								<XCircle size={14} /> Odrzuć
-							</button>
-							<button
-								type="button"
-								className={styles.secondaryBtn}
-								onClick={() => setDecisionOpen(false)}
-							>
-								Anuluj
-							</button>
-						</div>
-					</div>
-				)}
-
-				{expanded && hasExtra && (
-					<div className={styles.card__details}>
-						{request.review_comment && (
-							<div className={styles.card__comment}>
-								<strong>Komentarz decyzyjny:</strong>
-								<p>{request.review_comment}</p>
-							</div>
-						)}
-					</div>
-				)}
-
-				<div className={styles.card__actions}>
-					{hasExtra ? (
+			{decisionOpen && canManage && request.status === "pending" && (
+				<div className={styles.decisionBox}>
+					<textarea
+						className={styles.textarea}
+						rows={2}
+						value={comment}
+						onChange={(e) => setComment(e.target.value)}
+						placeholder="Komentarz zarządu (opcjonalnie)..."
+					/>
+					<div className={styles.decisionActions}>
 						<button
 							type="button"
-							className={styles.card__expandBtn}
-							onClick={() => setExpanded((prev) => !prev)}
+							className={`${styles.btn} ${styles.btnApprove} ${styles.btnSm}`}
+							onClick={() => submitDecision("approved")}
 						>
-							{expanded ? (
-								<ChevronDown size={16} />
-							) : (
-								<ChevronRight size={16} />
-							)}
-							{expanded ? "Zwiń szczegóły" : "Pokaż szczegóły"}
+							<CheckCircle size={14} /> Zatwierdź
 						</button>
-					) : (
-						<span />
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnDanger} ${styles.btnSm}`}
+							onClick={() => submitDecision("rejected")}
+						>
+							<XCircle size={14} /> Odrzuć
+						</button>
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+							onClick={() => setDecisionOpen(false)}
+						>
+							Anuluj
+						</button>
+					</div>
+				</div>
+			)}
+
+			{expanded && hasExtra && (
+				<div className={styles.cardDetails}>
+					{request.review_comment && (
+						<div className={styles.commentBox}>
+							<strong>Komentarz decyzyjny:</strong>
+							<p>{request.review_comment}</p>
+						</div>
+					)}
+				</div>
+			)}
+
+			<div className={styles.cardFooter}>
+				{hasExtra ? (
+					<button
+						type="button"
+						className={styles.expandBtn}
+						onClick={() => setExpanded((prev) => !prev)}
+					>
+						{expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+						{expanded ? "Zwiń szczegóły" : "Pokaż szczegóły"}
+					</button>
+				) : (
+					<span />
+				)}
+
+				<div className={styles.cardActionButtons}>
+					<button
+						type="button"
+						className={styles.iconBtn}
+						onClick={() => onView(request)}
+						title="Podgląd"
+					>
+						<Eye size={15} />
+					</button>
+
+					{canManage && request.status === "pending" && (
+						<>
+							<button
+								type="button"
+								className={`${styles.iconBtn} ${styles.iconBtnApprove}`}
+								onClick={() => onStatusChange(request.id, "approved")}
+								title="Szybka akceptacja"
+							>
+								<CheckCircle size={15} />
+							</button>
+							<button
+								type="button"
+								className={styles.iconBtn}
+								onClick={() => setDecisionOpen((prev) => !prev)}
+								title="Decyzja z komentarzem"
+							>
+								<FileText size={15} />
+							</button>
+							<button
+								type="button"
+								className={`${styles.iconBtn} ${styles.iconBtnReject}`}
+								onClick={() => onStatusChange(request.id, "rejected")}
+								title="Odrzuć"
+							>
+								<XCircle size={15} />
+							</button>
+						</>
 					)}
 
-					<div className={styles.card__actionButtons}>
+					{isOwnerPending && (
 						<button
 							type="button"
-							className={styles.iconBtn}
-							onClick={() => onView(request)}
-							title="Podgląd"
+							className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+							onClick={() => onRequestCancel(request.id)}
 						>
-							<Eye size={16} />
+							Anuluj wniosek
 						</button>
-
-						{canManage && request.status === "pending" && (
-							<>
-								<button
-									type="button"
-									className={`${styles.iconBtn} ${styles.iconBtnApprove}`}
-									onClick={() => onStatusChange(request.id, "approved")}
-									title="Szybka akceptacja"
-								>
-									<CheckCircle size={16} />
-								</button>
-								<button
-									type="button"
-									className={styles.iconBtn}
-									onClick={() => setDecisionOpen((prev) => !prev)}
-									title="Decyzja z komentarzem"
-								>
-									<FileText size={16} />
-								</button>
-								<button
-									type="button"
-									className={`${styles.iconBtn} ${styles.iconBtnReject}`}
-									onClick={() => onStatusChange(request.id, "rejected")}
-									title="Odrzuć"
-								>
-									<XCircle size={16} />
-								</button>
-							</>
-						)}
-
-						{isOwnerPending && (
-							<button
-								type="button"
-								className={styles.secondaryBtn}
-								onClick={() => onRequestCancel(request.id)}
-							>
-								Anuluj wniosek
-							</button>
-						)}
-					</div>
+					)}
 				</div>
 			</div>
 		</article>
@@ -466,13 +465,13 @@ function ExemptionFormModal({
 	return (
 		<div className={styles.modalOverlay} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>
+				<div className={styles.modalHeader}>
+					<h2 className={styles.modalTitle}>
 						Nowy wniosek o zwolnienie ze składek
 					</h2>
 					<button
 						type="button"
-						className={styles.closeBtn}
+						className={styles.modalClose}
 						onClick={onClose}
 						aria-label="Zamknij"
 					>
@@ -480,116 +479,122 @@ function ExemptionFormModal({
 					</button>
 				</div>
 
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modeSwitch}>
-						<button
-							type="button"
-							className={`${styles.modeBtn} ${
-								periodType === "single" ? styles.modeBtnActive : ""
-							}`}
-							onClick={() => setPeriodType("single")}
-						>
-							Pojedynczy miesiąc
-						</button>
-						<button
-							type="button"
-							className={`${styles.modeBtn} ${
-								periodType === "range" ? styles.modeBtnActive : ""
-							}`}
-							onClick={() => setPeriodType("range")}
-						>
-							Zakres miesięcy
-						</button>
-					</div>
-
-					<div className={styles.periodGrid}>
-						<label className={styles.label}>
-							{periodType === "single" ? "Miesiąc" : "Od (miesiąc)"}
-							<select
-								className={styles.select}
-								value={startMonth}
-								onChange={(e) => setStartMonth(Number(e.target.value))}
+				<form onSubmit={handleSubmit} className={styles.modalForm}>
+					<div className={styles.modalBody}>
+						<div className={styles.modeSwitch}>
+							<button
+								type="button"
+								className={`${styles.modeBtn} ${
+									periodType === "single" ? styles.modeBtnActive : ""
+								}`}
+								onClick={() => setPeriodType("single")}
 							>
-								{MONTHS.map((m, idx) => (
-									<option key={m} value={idx + 1}>
-										{m}
-									</option>
-								))}
-							</select>
-						</label>
-
-						<label className={styles.label}>
-							{periodType === "single" ? "Rok" : "Od (rok)"}
-							<select
-								className={styles.select}
-								value={startYear}
-								onChange={(e) => setStartYear(Number(e.target.value))}
+								Pojedynczy miesiąc
+							</button>
+							<button
+								type="button"
+								className={`${styles.modeBtn} ${
+									periodType === "range" ? styles.modeBtnActive : ""
+								}`}
+								onClick={() => setPeriodType("range")}
 							>
-								{years.map((y) => (
-									<option key={y} value={y}>
-										{y}
-									</option>
-								))}
-							</select>
-						</label>
+								Zakres miesięcy
+							</button>
+						</div>
 
-						{periodType === "range" && (
-							<>
+						<div className={styles.periodGrid}>
+							<div className={styles.field}>
 								<label className={styles.label}>
-									Do (miesiąc)
-									<select
-										className={styles.select}
-										value={endMonth}
-										onChange={(e) => setEndMonth(Number(e.target.value))}
-									>
-										{MONTHS.map((m, idx) => (
-											<option key={m} value={idx + 1}>
-												{m}
-											</option>
-										))}
-									</select>
+									{periodType === "single" ? "Miesiąc" : "Od (miesiąc)"}
 								</label>
+								<select
+									className={styles.select}
+									value={startMonth}
+									onChange={(e) => setStartMonth(Number(e.target.value))}
+								>
+									{MONTHS.map((m, idx) => (
+										<option key={m} value={idx + 1}>
+											{m}
+										</option>
+									))}
+								</select>
+							</div>
 
+							<div className={styles.field}>
 								<label className={styles.label}>
-									Do (rok)
-									<select
-										className={styles.select}
-										value={endYear}
-										onChange={(e) => setEndYear(Number(e.target.value))}
-									>
-										{years.map((y) => (
-											<option key={y} value={y}>
-												{y}
-											</option>
-										))}
-									</select>
+									{periodType === "single" ? "Rok" : "Od (rok)"}
 								</label>
-							</>
+								<select
+									className={styles.select}
+									value={startYear}
+									onChange={(e) => setStartYear(Number(e.target.value))}
+								>
+									{years.map((y) => (
+										<option key={y} value={y}>
+											{y}
+										</option>
+									))}
+								</select>
+							</div>
+
+							{periodType === "range" && (
+								<>
+									<div className={styles.field}>
+										<label className={styles.label}>Do (miesiąc)</label>
+										<select
+											className={styles.select}
+											value={endMonth}
+											onChange={(e) => setEndMonth(Number(e.target.value))}
+										>
+											{MONTHS.map((m, idx) => (
+												<option key={m} value={idx + 1}>
+													{m}
+												</option>
+											))}
+										</select>
+									</div>
+
+									<div className={styles.field}>
+										<label className={styles.label}>Do (rok)</label>
+										<select
+											className={styles.select}
+											value={endYear}
+											onChange={(e) => setEndYear(Number(e.target.value))}
+										>
+											{years.map((y) => (
+												<option key={y} value={y}>
+													{y}
+												</option>
+											))}
+										</select>
+									</div>
+								</>
+							)}
+						</div>
+
+						<div className={styles.field}>
+							<label className={styles.label}>Uzasadnienie (opcjonalnie)</label>
+							<textarea
+								className={styles.textarea}
+								rows={3}
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+								placeholder="Krótki powód prośby o zwolnienie ze składek..."
+							/>
+						</div>
+
+						{error && (
+							<div className={styles.errorBox}>
+								<AlertCircle size={16} />
+								<span>{error}</span>
+							</div>
 						)}
 					</div>
 
-					<label className={styles.label}>
-						Uzasadnienie (opcjonalnie)
-						<textarea
-							className={styles.textarea}
-							rows={3}
-							value={reason}
-							onChange={(e) => setReason(e.target.value)}
-							placeholder="Krótki powód prośby o zwolnienie ze składek..."
-						/>
-					</label>
-
-					{error && (
-						<div className={styles.errorBox}>
-							<AlertCircle size={16} />
-							<span>{error}</span>
-						</div>
-					)}
-
-					<div className={styles.modal__actions}>
+					<div className={styles.modalFooter}>
 						<button
 							type="button"
-							className={styles.secondaryBtn}
+							className={`${styles.btn} ${styles.btnSecondary}`}
 							onClick={onClose}
 							disabled={submitting}
 						>
@@ -597,7 +602,7 @@ function ExemptionFormModal({
 						</button>
 						<button
 							type="submit"
-							className={styles.primaryBtn}
+							className={`${styles.btn} ${styles.btnPrimary}`}
 							disabled={submitting}
 						>
 							{submitting ? "Wysyłanie…" : "Wyślij wniosek"}
@@ -663,7 +668,7 @@ export default function ContributionExemptionTab() {
 		loadRequests(false);
 	}, [loadRequests]);
 
-	const kpis = useMemo(() => {
+	const stats = useMemo(() => {
 		const pending = requests.filter((r) => r.status === "pending").length;
 		const approved = requests.filter((r) => r.status === "approved").length;
 		const rejected = requests.filter((r) => r.status === "rejected").length;
@@ -700,11 +705,14 @@ export default function ContributionExemptionTab() {
 		comment?: string,
 	) => {
 		try {
-			const res = await fetch(`${API_BASE}/contribution-exemption-requests/${id}`, {
-				method: "PUT",
-				headers: getAuthHeaders(),
-				body: JSON.stringify({ status, comment }),
-			});
+			const res = await fetch(
+				`${API_BASE}/contribution-exemption-requests/${id}`,
+				{
+					method: "PUT",
+					headers: getAuthHeaders(),
+					body: JSON.stringify({ status, comment }),
+				},
+			);
 			const data = await res.json().catch(() => ({}));
 			if (!res.ok) {
 				throw new Error(data?.error || "Nie udało się zaktualizować wniosku");
@@ -786,8 +794,8 @@ export default function ContributionExemptionTab() {
 
 	return (
 		<div className={styles.wrapper}>
-			<header className={styles.toolbarCard}>
-				<div>
+			<div className={styles.topBar}>
+				<div className={styles.headerText}>
 					<h2 className={styles.title}>Zwolnienie ze składek</h2>
 					<p className={styles.subtitle}>
 						{canManage
@@ -799,15 +807,19 @@ export default function ContributionExemptionTab() {
 				<div className={styles.toolbarActions}>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnGhost}`}
 						onClick={() => loadRequests(true)}
 						disabled={refreshing}
 					>
-						<RefreshCw size={15} /> Odśwież
+						<RefreshCw
+							size={15}
+							className={refreshing ? styles.spinIcon : undefined}
+						/>{" "}
+						Odśwież
 					</button>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnSecondary}`}
 						onClick={exportCsv}
 					>
 						<Download size={15} /> Eksport CSV
@@ -815,18 +827,36 @@ export default function ContributionExemptionTab() {
 					{!myPending && (
 						<button
 							type="button"
-							className={styles.primaryBtn}
+							className={`${styles.btn} ${styles.btnPrimary}`}
 							onClick={() => setFormModalOpen(true)}
 						>
-							<Plus size={16} /> Zgłoś zwolnienie
+							<Plus size={15} /> Zgłoś zwolnienie
 						</button>
 					)}
 				</div>
-			</header>
+			</div>
+
+			<div className={styles.metaStrip}>
+				<span>
+					Oczekujące: <strong>{stats.pending}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Zaakceptowane: <strong>{stats.approved}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Odrzucone: <strong>{stats.rejected}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Zwolnione miesiące: <strong>{stats.totalMonths}</strong>
+				</span>
+			</div>
 
 			{myPending && (
 				<div className={styles.infoBox}>
-					<Clock size={18} />
+					<Clock size={16} />
 					<span>
 						Masz już oczekujący wniosek o zwolnienie ze składek (
 						<strong>{formatPeriod(myPending)}</strong>).
@@ -834,36 +864,28 @@ export default function ContributionExemptionTab() {
 				</div>
 			)}
 
-			<section className={styles.kpiGrid}>
-				<div className={styles.kpiBox}>
-					<span>Oczekujące</span>
-					<strong>{kpis.pending}</strong>
-				</div>
-				<div className={styles.kpiBox}>
-					<span>Zaakceptowane</span>
-					<strong>{kpis.approved}</strong>
-				</div>
-				<div className={styles.kpiBox}>
-					<span>Odrzucone</span>
-					<strong>{kpis.rejected}</strong>
-				</div>
-				<div className={styles.kpiBox}>
-					<span>Zwolnione miesiące</span>
-					<strong>{kpis.totalMonths}</strong>
-				</div>
-			</section>
+			<section className={styles.panel}>
+				<div className={styles.toolbar}>
+					<div className={styles.searchBox}>
+						<Search size={16} className={styles.searchIcon} />
+						<input
+							className={styles.searchInput}
+							value={searchTerm}
+							onChange={(e) => setSearchTerm(e.target.value)}
+							placeholder="Szukaj po osobie, okresie lub uzasadnieniu..."
+						/>
+						{searchTerm && (
+							<button
+								type="button"
+								className={styles.searchClear}
+								onClick={() => setSearchTerm("")}
+								aria-label="Wyczyść wyszukiwanie"
+							>
+								<X size={14} />
+							</button>
+						)}
+					</div>
 
-			<section className={styles.filtersCard}>
-				<div className={styles.searchWrap}>
-					<Search size={16} />
-					<input
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-						placeholder="Szukaj po osobie, okresie lub uzasadnieniu..."
-					/>
-				</div>
-
-				<div className={styles.filterControls}>
 					<select
 						className={styles.select}
 						value={statusFilter}
@@ -881,8 +903,8 @@ export default function ContributionExemptionTab() {
 					{canManage && (
 						<button
 							type="button"
-							className={`${styles.secondaryBtn} ${
-								onlyPending ? styles.chipActive : ""
+							className={`${styles.btn} ${
+								onlyPending ? styles.btnActiveFilter : styles.btnSecondary
 							}`}
 							onClick={() => setOnlyPending((p) => !p)}
 						>
@@ -893,7 +915,9 @@ export default function ContributionExemptionTab() {
 					<div className={styles.viewSwitch}>
 						<button
 							type="button"
-							className={!compactView ? styles.chipActive : styles.secondaryBtn}
+							className={`${styles.viewBtn} ${
+								!compactView ? styles.viewBtnActive : ""
+							}`}
 							onClick={() => setCompactView(false)}
 							aria-label="Widok szczegółowy"
 						>
@@ -901,7 +925,9 @@ export default function ContributionExemptionTab() {
 						</button>
 						<button
 							type="button"
-							className={compactView ? styles.chipActive : styles.secondaryBtn}
+							className={`${styles.viewBtn} ${
+								compactView ? styles.viewBtnActive : ""
+							}`}
 							onClick={() => setCompactView(true)}
 							aria-label="Widok kompaktowy"
 						>
@@ -909,68 +935,68 @@ export default function ContributionExemptionTab() {
 						</button>
 					</div>
 				</div>
-			</section>
 
-			{canManage && selectedIds.length > 0 && (
-				<section className={styles.bulkBar}>
-					<span>
-						<AlertCircle size={16} /> Zaznaczono:{" "}
-						<strong>{selectedIds.length}</strong>
-					</span>
-					<div className={styles.decisionActions}>
-						<button
-							type="button"
-							className={styles.approveBtn}
-							onClick={() => handleBulkDecision("approved")}
-						>
-							Zatwierdź zaznaczone
-						</button>
-						<button
-							type="button"
-							className={styles.rejectBtn}
-							onClick={() => handleBulkDecision("rejected")}
-						>
-							Odrzuć zaznaczone
-						</button>
-						<button
-							type="button"
-							className={styles.secondaryBtn}
-							onClick={() => setSelectedIds([])}
-						>
-							Odznacz
-						</button>
+				{canManage && selectedIds.length > 0 && (
+					<div className={styles.bulkBar}>
+						<span>
+							<AlertCircle size={15} /> Zaznaczono:{" "}
+							<strong>{selectedIds.length}</strong>
+						</span>
+						<div className={styles.decisionActions}>
+							<button
+								type="button"
+								className={`${styles.btn} ${styles.btnApprove} ${styles.btnSm}`}
+								onClick={() => handleBulkDecision("approved")}
+							>
+								Zatwierdź zaznaczone
+							</button>
+							<button
+								type="button"
+								className={`${styles.btn} ${styles.btnDanger} ${styles.btnSm}`}
+								onClick={() => handleBulkDecision("rejected")}
+							>
+								Odrzuć zaznaczone
+							</button>
+							<button
+								type="button"
+								className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+								onClick={() => setSelectedIds([])}
+							>
+								Odznacz
+							</button>
+						</div>
 					</div>
-				</section>
-			)}
+				)}
 
-			{filteredRequests.length === 0 ? (
-				<div className={styles.stateBox}>
-					Brak wniosków spełniających wybrane kryteria.
-				</div>
-			) : (
-				<section className={styles.cardsStack}>
-					{filteredRequests.map((req) => (
-						<ExemptionCard
-							key={req.id}
-							request={req}
-							currentUserId={currentUserId}
-							canManage={canManage}
-							selected={selectedIds.includes(req.id)}
-							compact={compactView}
-							onToggleSelect={(id) =>
-								setSelectedIds((prev) =>
-									prev.includes(id)
-										? prev.filter((item) => item !== id)
-										: [...prev, id],
-								)
-							}
-							onView={(item) => setViewingRequest(item)}
-							onStatusChange={handleStatusChange}
-							onRequestCancel={(id) => setCancelId(id)}
-						/>
-					))}
-				</section>
-			)}
+				{filteredRequests.length === 0 ? (
+					<div className={styles.stateBox}>
+						Brak wniosków spełniających wybrane kryteria.
+					</div>
+				) : (
+					<div className={styles.cardsList}>
+						{filteredRequests.map((req) => (
+							<ExemptionCard
+								key={req.id}
+								request={req}
+								currentUserId={currentUserId}
+								canManage={canManage}
+								selected={selectedIds.includes(req.id)}
+								compact={compactView}
+								onToggleSelect={(id) =>
+									setSelectedIds((prev) =>
+										prev.includes(id)
+											? prev.filter((item) => item !== id)
+											: [...prev, id],
+									)
+								}
+								onView={(item) => setViewingRequest(item)}
+								onStatusChange={handleStatusChange}
+								onRequestCancel={(id) => setCancelId(id)}
+							/>
+						))}
+					</div>
+				)}
+			</section>
 
 			<ExemptionFormModal
 				isOpen={formModalOpen}
@@ -984,18 +1010,18 @@ export default function ContributionExemptionTab() {
 					onClick={() => setViewingRequest(null)}
 				>
 					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-						<div className={styles.modal__header}>
-							<h2 className={styles.modal__title}>Podgląd wniosku</h2>
+						<div className={styles.modalHeader}>
+							<h2 className={styles.modalTitle}>Podgląd wniosku</h2>
 							<button
 								type="button"
-								className={styles.closeBtn}
+								className={styles.modalClose}
 								onClick={() => setViewingRequest(null)}
 								aria-label="Zamknij"
 							>
 								<X size={18} />
 							</button>
 						</div>
-						<div className={styles.modal__form}>
+						<div className={styles.modalBody}>
 							<p>
 								<strong>Wnioskodawca:</strong> {fullName(viewingRequest.user)} (
 								{viewingRequest.user?.email || "—"})
@@ -1011,25 +1037,26 @@ export default function ContributionExemptionTab() {
 								{formatDateTime(viewingRequest.created_at)}
 							</p>
 							{viewingRequest.reason && (
-								<div className={styles.reasonBox}>
-									<strong>Uzasadnienie:</strong> {viewingRequest.reason}
+								<div className={styles.commentBox}>
+									<strong>Uzasadnienie:</strong>
+									<p>{viewingRequest.reason}</p>
 								</div>
 							)}
 							{viewingRequest.review_comment && (
-								<div className={styles.reviewInfo}>
-									<strong>Komentarz decyzyjny:</strong>{" "}
-									{viewingRequest.review_comment}
+								<div className={styles.commentBox}>
+									<strong>Komentarz decyzyjny:</strong>
+									<p>{viewingRequest.review_comment}</p>
 								</div>
 							)}
-							<div className={styles.modal__actions}>
-								<button
-									type="button"
-									className={styles.secondaryBtn}
-									onClick={() => setViewingRequest(null)}
-								>
-									Zamknij
-								</button>
-							</div>
+						</div>
+						<div className={styles.modalFooter}>
+							<button
+								type="button"
+								className={`${styles.btn} ${styles.btnSecondary}`}
+								onClick={() => setViewingRequest(null)}
+							>
+								Zamknij
+							</button>
 						</div>
 					</div>
 				</div>

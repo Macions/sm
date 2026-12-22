@@ -77,14 +77,14 @@ const ACCESS_LABELS: Record<TutorialAccess, string> = {
 };
 
 const CATEGORY_ICONS: Record<TutorialCategory, React.ReactNode> = {
-	new_member: <Users size={16} />,
-	project_guidelines: <FileText size={16} />,
-	contributions: <File size={16} />,
-	statute: <BookOpen size={16} />,
-	regulations: <FileText size={16} />,
-	distinctions: <BadgeCheck size={16} />,
-	coordinator: <UserCog size={16} />,
-	functional: <UserCheck size={16} />,
+	new_member: <Users size={16} aria-hidden="true" />,
+	project_guidelines: <FileText size={16} aria-hidden="true" />,
+	contributions: <File size={16} aria-hidden="true" />,
+	statute: <BookOpen size={16} aria-hidden="true" />,
+	regulations: <FileText size={16} aria-hidden="true" />,
+	distinctions: <BadgeCheck size={16} aria-hidden="true" />,
+	coordinator: <UserCog size={16} aria-hidden="true" />,
+	functional: <UserCheck size={16} aria-hidden="true" />,
 };
 
 const EMPTY_FORM = {
@@ -103,22 +103,48 @@ const authHeaders = (): Record<string, string> => {
 	return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-const isRecent = (iso: string) =>
-	(Date.now() - new Date(iso).getTime()) / 86_400_000 <= 7;
+const isRecent = (iso: string) => {
+	const ts = new Date(iso).getTime();
+	return !Number.isNaN(ts) && (Date.now() - ts) / 86_400_000 <= 7;
+};
 
-const fmtDate = (iso: string) =>
-	new Date(iso).toLocaleDateString("pl-PL", {
+const fmtDate = (iso: string) => {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return "—";
+	return d.toLocaleDateString("pl-PL", {
 		year: "numeric",
 		month: "short",
 		day: "numeric",
 	});
+};
+
+const safeAttachmentUrl = (rawUrl: string): string | null => {
+	const trimmed = rawUrl.trim();
+	if (!trimmed) return null;
+	if (trimmed.startsWith("blob:")) return trimmed;
+	if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+		try {
+			const parsed = new URL(trimmed);
+			return parsed.protocol === "http:" || parsed.protocol === "https:"
+				? parsed.toString()
+				: null;
+		} catch {
+			return null;
+		}
+	}
+	const cleanPath = trimmed.startsWith("/uploads")
+		? trimmed
+		: `/uploads/${trimmed.replace(/^\/+/, "")}`;
+	return `/api${cleanPath}`;
+};
 
 const downloadAttachment = async (att: Attachment) => {
 	try {
-		const url = att.url.startsWith("http")
-			? att.url
-			: `/api${att.url.startsWith("/uploads") ? att.url : `/uploads/${att.url}`}`;
-		const res = await fetch(url, { headers: authHeaders() });
+		const url = safeAttachmentUrl(att.url);
+		if (!url) throw new Error("Niepoprawny adres załącznika");
+		const res = await fetch(url, {
+			headers: url.startsWith("blob:") ? {} : authHeaders(),
+		});
 		if (!res.ok) throw new Error(`HTTP ${res.status}`);
 		const blob = await res.blob();
 		const objectUrl = URL.createObjectURL(blob);
@@ -147,8 +173,11 @@ function AttachmentList({
 	return (
 		<div className={styles.attachments}>
 			{items.map((file, i) => (
-				<div key={`${file.name}-${i}`} className={styles.attachmentRow}>
-					<File size={14} />
+				<div
+					key={`${file.id ?? file.name}-${i}`}
+					className={styles.attachmentRow}
+				>
+					<File size={14} aria-hidden="true" />
 					<span className={styles.attachmentName}>{file.name}</span>
 					<span className={styles.attachmentSize}>{file.size || "0 MB"}</span>
 					<button
@@ -156,8 +185,9 @@ function AttachmentList({
 						className={styles.iconBtn}
 						onClick={() => downloadAttachment(file)}
 						title="Pobierz"
+						aria-label={`Pobierz ${file.name}`}
 					>
-						<Download size={14} />
+						<Download size={14} aria-hidden="true" />
 					</button>
 					{onRemove && (
 						<button
@@ -165,8 +195,9 @@ function AttachmentList({
 							className={styles.iconBtnDanger}
 							onClick={() => onRemove(i)}
 							title="Usuń załącznik"
+							aria-label={`Usuń załącznik ${file.name}`}
 						>
-							<X size={14} />
+							<X size={14} aria-hidden="true" />
 						</button>
 					)}
 				</div>
@@ -192,6 +223,14 @@ function TutorialEditorModal({
 	const [linkName, setLinkName] = useState("");
 	const [linkUrl, setLinkUrl] = useState("");
 	const [saving, setSaving] = useState(false);
+
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape" && !saving) onClose();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [onClose, saving]);
 
 	useEffect(() => {
 		setForm({
@@ -249,6 +288,16 @@ function TutorialEditorModal({
 		}));
 	};
 
+	const addRole = () => {
+		const clean = newRole.trim();
+		if (!clean) return;
+		setForm((p) => ({
+			...p,
+			functionalRoles: [...new Set([...p.functionalRoles, clean])],
+		}));
+		setNewRole("");
+	};
+
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
 		setSaving(true);
@@ -259,7 +308,7 @@ function TutorialEditorModal({
 				...form,
 				createdAt: tutorial?.createdAt ?? now,
 				updatedAt: now,
-				attachments: form.attachments.filter((a) => a.id),
+				attachments: form.attachments.filter((a) => a.id || !a.file),
 			};
 
 			const fd = new FormData();
@@ -289,12 +338,26 @@ function TutorialEditorModal({
 	};
 
 	return (
-		<div className={styles.overlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+		<div className={styles.overlay} onClick={() => !saving && onClose()}>
+			<div
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="tutorial-editor-title"
+				className={styles.modal}
+				onClick={(e) => e.stopPropagation()}
+			>
 				<div className={styles.modalHeader}>
-					<h2>{isEdit ? "Edytuj poradnik" : "Nowy poradnik"}</h2>
-					<button type="button" className={styles.iconBtn} onClick={onClose}>
-						<X size={18} />
+					<h2 id="tutorial-editor-title">
+						{isEdit ? "Edytuj poradnik" : "Nowy poradnik"}
+					</h2>
+					<button
+						type="button"
+						className={styles.iconBtn}
+						onClick={onClose}
+						disabled={saving}
+						aria-label="Zamknij"
+					>
+						<X size={18} aria-hidden="true" />
 					</button>
 				</div>
 
@@ -380,31 +443,14 @@ function TutorialEditorModal({
 									onKeyDown={(e) => {
 										if (e.key === "Enter") {
 											e.preventDefault();
-											if (newRole.trim()) {
-												setForm((p) => ({
-													...p,
-													functionalRoles: [
-														...new Set([...p.functionalRoles, newRole.trim()]),
-													],
-												}));
-												setNewRole("");
-											}
+											addRole();
 										}
 									}}
 								/>
 								<button
 									type="button"
 									className={styles.secondaryBtn}
-									onClick={() => {
-										if (!newRole.trim()) return;
-										setForm((p) => ({
-											...p,
-											functionalRoles: [
-												...new Set([...p.functionalRoles, newRole.trim()]),
-											],
-										}));
-										setNewRole("");
-									}}
+									onClick={addRole}
 								>
 									Dodaj
 								</button>
@@ -423,8 +469,9 @@ function TutorialEditorModal({
 													),
 												}))
 											}
+											aria-label={`Usuń stanowisko ${r}`}
 										>
-											<X size={12} />
+											<X size={12} aria-hidden="true" />
 										</button>
 									</span>
 								))}
@@ -465,14 +512,18 @@ function TutorialEditorModal({
 								type="button"
 								className={styles.secondaryBtn}
 								onClick={() => {
-									if (!linkName.trim() || !linkUrl.trim()) return;
+									const cleanUrl = safeAttachmentUrl(linkUrl);
+									if (!linkName.trim() || !cleanUrl) {
+										toast.error("Podaj nazwę oraz poprawny link http(s)");
+										return;
+									}
 									setForm((p) => ({
 										...p,
 										attachments: [
 											...p.attachments,
 											{
 												name: linkName.trim(),
-												url: linkUrl.trim(),
+												url: cleanUrl,
 												size: "Link",
 											},
 										],
@@ -529,23 +580,40 @@ export default function Tutorials() {
 		title: string;
 	} | null>(null);
 
-	const fetchTutorials = useCallback(async () => {
+	useEffect(() => {
+		if (!readerTutorial) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") setReaderTutorial(null);
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [readerTutorial]);
+
+	const fetchTutorials = useCallback(async (signal?: AbortSignal) => {
 		try {
 			setLoading(true);
-			const res = await fetch("/api/tutorials", { headers: authHeaders() });
+			const res = await fetch("/api/tutorials", {
+				headers: authHeaders(),
+				signal,
+			});
 			if (!res.ok) throw new Error("Błąd pobierania");
 			const data = await res.json();
-			setTutorials(Array.isArray(data) ? data : []);
+			if (!signal?.aborted) {
+				setTutorials(Array.isArray(data) ? data : []);
+			}
 		} catch (err) {
+			if ((err as Error)?.name === "AbortError") return;
 			logger.error("[Tutorials] Błąd:", err);
-			setTutorials([]);
+			if (!signal?.aborted) setTutorials([]);
 		} finally {
-			setLoading(false);
+			if (!signal?.aborted) setLoading(false);
 		}
 	}, []);
 
 	useEffect(() => {
-		fetchTutorials();
+		const controller = new AbortController();
+		fetchTutorials(controller.signal);
+		return () => controller.abort();
 	}, [fetchTutorials]);
 
 	const roleMeta = useMemo(() => {
@@ -559,7 +627,7 @@ export default function Tutorials() {
 				fullName: "",
 			};
 		}
-		const u = user as any;
+		const u = user as Record<string, unknown>;
 		const role = String(u.role || "member");
 		const functionalRole = String(
 			u.function || u.functional_role || u.functionalRole || "",
@@ -579,7 +647,8 @@ export default function Tutorials() {
 			isElevated,
 			isCoordinator,
 			canManage,
-			fullName: `${u.firstName || ""} ${u.lastName || ""}`.trim(),
+			fullName:
+				`${String(u.firstName || "")} ${String(u.lastName || "")}`.trim(),
 		};
 	}, [user]);
 
@@ -634,7 +703,7 @@ export default function Tutorials() {
 			<header className={styles.header}>
 				<div className={styles.titleWrap}>
 					<span className={styles.titleIcon}>
-						<BookOpen size={20} />
+						<BookOpen size={20} aria-hidden="true" />
 					</span>
 					<div>
 						<h1>Poradniki i dokumenty</h1>
@@ -646,9 +715,9 @@ export default function Tutorials() {
 					<button
 						type="button"
 						className={styles.secondaryBtn}
-						onClick={fetchTutorials}
+						onClick={() => fetchTutorials()}
 					>
-						<RefreshCw size={15} />
+						<RefreshCw size={15} aria-hidden="true" />
 						Odśwież
 					</button>
 					{roleMeta.canManage && (
@@ -660,7 +729,7 @@ export default function Tutorials() {
 								setEditorOpen(true);
 							}}
 						>
-							<Plus size={16} />
+							<Plus size={16} aria-hidden="true" />
 							Dodaj poradnik
 						</button>
 					)}
@@ -668,9 +737,15 @@ export default function Tutorials() {
 			</header>
 
 			<section className={styles.panel}>
-				<div className={styles.tabs} role="tablist">
+				<div
+					className={styles.tabs}
+					role="tablist"
+					aria-label="Kategorie poradników"
+				>
 					<button
 						type="button"
+						role="tab"
+						aria-selected={category === "all"}
 						className={`${styles.tab} ${category === "all" ? styles.tabActive : ""}`}
 						onClick={() => setCategory("all")}
 					>
@@ -680,6 +755,8 @@ export default function Tutorials() {
 						<button
 							key={key}
 							type="button"
+							role="tab"
+							aria-selected={category === key}
 							className={`${styles.tab} ${category === key ? styles.tabActive : ""}`}
 							onClick={() => setCategory(key)}
 						>
@@ -690,15 +767,20 @@ export default function Tutorials() {
 
 				<div className={styles.toolbar}>
 					<div className={styles.searchBox}>
-						<Search size={16} />
+						<Search size={16} aria-hidden="true" />
 						<input
 							value={search}
 							onChange={(e) => setSearch(e.target.value)}
 							placeholder="Szukaj po tytule, opisie lub autorze..."
+							aria-label="Szukaj poradnika"
 						/>
 						{search && (
-							<button type="button" onClick={() => setSearch("")}>
-								<X size={14} />
+							<button
+								type="button"
+								onClick={() => setSearch("")}
+								aria-label="Wyczyść wyszukiwanie"
+							>
+								<X size={14} aria-hidden="true" />
 							</button>
 						)}
 					</div>
@@ -709,6 +791,7 @@ export default function Tutorials() {
 						onChange={(e) =>
 							setAccess(e.target.value as TutorialAccess | "all")
 						}
+						aria-label="Filtruj po poziomie dostępu"
 					>
 						<option value="all">Wszystkie poziomy dostępu</option>
 						{(Object.keys(ACCESS_LABELS) as TutorialAccess[]).map((k) => (
@@ -750,7 +833,7 @@ export default function Tutorials() {
 								<div className={styles.cardMeta}>
 									<span>{t.author}</span>
 									<span>
-										<Calendar size={13} />
+										<Calendar size={13} aria-hidden="true" />
 										{fmtDate(t.updatedAt)}
 									</span>
 								</div>
@@ -761,7 +844,7 @@ export default function Tutorials() {
 										className={styles.secondaryBtn}
 										onClick={() => setReaderTutorial(t)}
 									>
-										<Eye size={14} />
+										<Eye size={14} aria-hidden="true" />
 										Czytaj
 									</button>
 
@@ -775,8 +858,9 @@ export default function Tutorials() {
 													setEditorOpen(true);
 												}}
 												title="Edytuj"
+												aria-label={`Edytuj ${t.title}`}
 											>
-												<Edit size={15} />
+												<Edit size={15} aria-hidden="true" />
 											</button>
 											<button
 												type="button"
@@ -785,8 +869,9 @@ export default function Tutorials() {
 													setDeleteTarget({ id: t.id, title: t.title })
 												}
 												title="Usuń"
+												aria-label={`Usuń ${t.title}`}
 											>
-												<Trash2 size={15} />
+												<Trash2 size={15} aria-hidden="true" />
 											</button>
 										</div>
 									)}
@@ -799,15 +884,22 @@ export default function Tutorials() {
 
 			{readerTutorial && (
 				<div className={styles.overlay} onClick={() => setReaderTutorial(null)}>
-					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+					<div
+						role="dialog"
+						aria-modal="true"
+						aria-labelledby="tutorial-reader-title"
+						className={styles.modal}
+						onClick={(e) => e.stopPropagation()}
+					>
 						<div className={styles.modalHeader}>
-							<h2>{readerTutorial.title}</h2>
+							<h2 id="tutorial-reader-title">{readerTutorial.title}</h2>
 							<button
 								type="button"
 								className={styles.iconBtn}
 								onClick={() => setReaderTutorial(null)}
+								aria-label="Zamknij"
 							>
-								<X size={18} />
+								<X size={18} aria-hidden="true" />
 							</button>
 						</div>
 						<div className={styles.modalBody}>
@@ -831,7 +923,7 @@ export default function Tutorials() {
 						setEditorOpen(false);
 						setEditingTutorial(null);
 					}}
-					onSaved={fetchTutorials}
+					onSaved={() => fetchTutorials()}
 				/>
 			)}
 

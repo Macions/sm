@@ -1,30 +1,31 @@
-import { FaInstagram, FaTiktok, FaFacebook, FaYoutube } from "react-icons/fa";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FaFacebook, FaInstagram, FaTiktok, FaYoutube } from "react-icons/fa";
 import toast from "react-hot-toast";
-import { ConfirmDialog } from "../../components/common/ConfirmDialog";
-import { useState, useMemo, useEffect, useRef } from "react";
-import { logger } from "@/utils/logger";
 import {
-	Users,
-	Search,
-	Plus,
-	User,
-	MapPin,
-	Briefcase,
-	Clock,
 	AlertCircle,
+	Briefcase,
 	Calendar,
-	Tag,
-	Image as ImageIcon,
-	Video as VideoIcon,
-	FileText,
-	Star,
-	Mail,
-	Phone,
 	Camera,
-	X,
+	Clock,
 	Edit,
+	FileText,
+	Image as ImageIcon,
+	Mail,
+	MapPin,
+	Phone,
+	Plus,
+	RefreshCw,
+	Search,
+	Star,
+	Tag,
 	Trash2,
+	User,
+	Users,
+	Video as VideoIcon,
+	X,
 } from "lucide-react";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
+import { logger } from "@/utils/logger";
 import styles from "./SocialMedia.module.css";
 
 type SocialRole =
@@ -47,61 +48,23 @@ type PublicationStatus =
 	| "published";
 type TaskStatus = "pending" | "in_progress" | "done";
 type MaterialStage = "ideas" | "recording" | "editing" | "approval" | "ready";
+type SectionKey =
+	| "team"
+	| "creators"
+	| "materials"
+	| "publications"
+	| "tasks"
+	| "contacts"
+	| "greenscreen"
+	| "onboarding";
 
-interface MaterialFormData {
-	name: string;
-	description: string;
-	responsible_id: string;
-	deadline: string;
-	priority: "low" | "medium" | "high";
-	stage: MaterialStage;
-}
-interface OnboardingContact {
+interface SimpleUser {
 	id: string;
-	userId: string;
-	userName: string;
-	email: string;
-	phone?: string;
-	province: string;
-	salaContacts: string[];
-	mpContacts: string[];
-	institutionContacts: string[];
-	otherContacts: string[];
-	developmentAreas: string[];
-	skills: string[];
-	experience: string;
-	availability: string;
-	description: string;
+	name?: string;
+	email?: string;
+	role?: string;
 }
 
-interface EditMaterialModalProps {
-	isOpen: boolean;
-	material: Material | null;
-	onClose: () => void;
-	onSave: (id: string, data: MaterialFormData) => void;
-	teamMembers: TeamMember[];
-}
-
-interface CreatorFormData {
-	user_id: string;
-	availability: string;
-	experience: "none" | "beginner" | "intermediate" | "advanced";
-}
-
-interface AddCreatorModalProps {
-	isOpen: boolean;
-	onClose: () => void;
-	onSave: (data: CreatorFormData) => void;
-	availableUsers: any[];
-}
-
-interface CreatorsSectionProps {
-	creators: ContentCreator[];
-	canManage: boolean;
-	onAddCreator?: () => void;
-	onEditCreator?: (creator: ContentCreator) => void;
-	onDeleteCreator?: (id: string) => void;
-}
 interface TeamMember {
 	id: string;
 	user_id: string;
@@ -117,1030 +80,6 @@ interface TeamMember {
 	status: "active" | "trial" | "mentor" | "vacation";
 }
 
-interface AddMaterialModalProps {
-	isOpen: boolean;
-	onClose: () => void;
-	onSave: (data: MaterialFormData) => void;
-	teamMembers: TeamMember[];
-}
-
-function AddMaterialModal({
-	isOpen,
-	onClose,
-	onSave,
-	teamMembers,
-}: AddMaterialModalProps) {
-	const [formData, setFormData] = useState<MaterialFormData>({
-		name: "",
-		description: "",
-		responsible_id: "",
-		deadline: "",
-		priority: "medium",
-		stage: "ideas",
-	});
-
-	if (!isOpen) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!formData.name || !formData.responsible_id || !formData.deadline) {
-			toast.error("Wypełnij wszystkie wymagane pola");
-			return;
-		}
-		onSave(formData);
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Dodaj materiał</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Nazwa materiału *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.name}
-							onChange={(e) =>
-								setFormData({ ...formData, name: e.target.value })
-							}
-							required
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Opis</label>
-						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.description}
-							onChange={(e) =>
-								setFormData({ ...formData, description: e.target.value })
-							}
-							rows={3}
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
-						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
-							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
-							}
-							required
-						>
-							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Termin *</label>
-							<input
-								type="date"
-								className={styles.modal__input}
-								value={formData.deadline}
-								onChange={(e) =>
-									setFormData({ ...formData, deadline: e.target.value })
-								}
-								required
-							/>
-						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Priorytet</label>
-							<select
-								className={styles.modal__select}
-								value={formData.priority}
-								onChange={(e) =>
-									setFormData({
-										...formData,
-										priority: e.target.value as "low" | "medium" | "high",
-									})
-								}
-							>
-								<option value="low">Niski</option>
-								<option value="medium">Średni</option>
-								<option value="high">Wysoki</option>
-							</select>
-						</div>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Etap</label>
-						<select
-							className={styles.modal__select}
-							value={formData.stage}
-							onChange={(e) =>
-								setFormData({
-									...formData,
-									stage: e.target.value as MaterialStage,
-								})
-							}
-						>
-							{Object.entries(STAGE_LABELS).map(([key, label]) => (
-								<option key={key} value={key}>
-									{label}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Dodaj materiał
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-
-function EditMaterialModal({
-	isOpen,
-	material,
-	onClose,
-	onSave,
-	teamMembers,
-}: EditMaterialModalProps) {
-	const [formData, setFormData] = useState<MaterialFormData>({
-		name: "",
-		description: "",
-		responsible_id: "",
-		deadline: "",
-		priority: "medium",
-		stage: "ideas",
-	});
-
-	useEffect(() => {
-		if (material) {
-			const responsible = teamMembers.find(
-				(m) => `${m.firstName} ${m.lastName}` === material.responsible,
-			);
-			setFormData({
-				name: material.name,
-				description: material.description || "",
-				responsible_id: responsible?.id || "",
-				deadline: material.deadline,
-				priority: material.priority,
-				stage: material.stage,
-			});
-		}
-	}, [material, teamMembers]);
-
-	if (!isOpen || !material) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!formData.name || !formData.responsible_id || !formData.deadline) {
-			toast.error("Wypełnij wszystkie wymagane pola");
-			return;
-		}
-		onSave(material.id, formData);
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Edytuj materiał</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Nazwa materiału *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.name}
-							onChange={(e) =>
-								setFormData({ ...formData, name: e.target.value })
-							}
-							required
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Opis</label>
-						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.description}
-							onChange={(e) =>
-								setFormData({ ...formData, description: e.target.value })
-							}
-							rows={3}
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
-						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
-							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
-							}
-							required
-						>
-							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Termin *</label>
-							<input
-								type="date"
-								className={styles.modal__input}
-								value={formData.deadline}
-								onChange={(e) =>
-									setFormData({ ...formData, deadline: e.target.value })
-								}
-								required
-							/>
-						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Priorytet</label>
-							<select
-								className={styles.modal__select}
-								value={formData.priority}
-								onChange={(e) =>
-									setFormData({
-										...formData,
-										priority: e.target.value as "low" | "medium" | "high",
-									})
-								}
-							>
-								<option value="low">Niski</option>
-								<option value="medium">Średni</option>
-								<option value="high">Wysoki</option>
-							</select>
-						</div>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Etap</label>
-						<select
-							className={styles.modal__select}
-							value={formData.stage}
-							onChange={(e) =>
-								setFormData({
-									...formData,
-									stage: e.target.value as MaterialStage,
-								})
-							}
-						>
-							{Object.entries(STAGE_LABELS).map(([key, label]) => (
-								<option key={key} value={key}>
-									{label}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Zapisz zmiany
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-
-interface EditPublicationModalProps {
-	isOpen: boolean;
-	publication: Publication | null;
-	onClose: () => void;
-	onSave: (id: string, data: PublicationFormData) => void;
-	teamMembers: TeamMember[];
-}
-interface MaterialsBoardProps {
-	materials: Material[];
-	canManage?: boolean;
-	onAddMaterial?: () => void;
-	onEditMaterial?: (material: Material) => void;
-	onDeleteMaterial?: (id: string) => void;
-}
-
-function OnboardingContactsSection({
-	contacts,
-}: {
-	contacts: OnboardingContact[];
-	canManage: boolean;
-}) {
-	const [searchTerm, setSearchTerm] = useState("");
-
-	const filteredContacts = useMemo(() => {
-		const contactsWithData = contacts.filter((c) => {
-			const hasAnyContact =
-				c.salaContacts.length > 0 ||
-				c.mpContacts.length > 0 ||
-				c.institutionContacts.length > 0 ||
-				c.otherContacts.length > 0;
-			return hasAnyContact;
-		});
-
-		if (!searchTerm.trim()) {
-			return contactsWithData;
-		}
-
-		const search = searchTerm.toLowerCase();
-		return contactsWithData.filter((c) => {
-			return (
-				c.userName.toLowerCase().includes(search) ||
-				c.email.toLowerCase().includes(search) ||
-				c.province.toLowerCase().includes(search) ||
-				(c.phone && c.phone.toLowerCase().includes(search)) ||
-				c.salaContacts.some((item) => item.toLowerCase().includes(search)) ||
-				c.mpContacts.some((item) => item.toLowerCase().includes(search)) ||
-				c.institutionContacts.some((item) =>
-					item.toLowerCase().includes(search),
-				) ||
-				c.otherContacts.some((item) => item.toLowerCase().includes(search))
-			);
-		});
-	}, [contacts, searchTerm]);
-
-	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>Kontakty innych</h2>
-					<p className={styles.section__subtitle}>
-						Kontakty dodane przez członków podczas onboardingu (sale, posłowie,
-						instytucje).
-					</p>
-				</div>
-				<span className={styles.section__badge}>
-					{filteredContacts.length} członków
-				</span>
-			</div>
-
-			<div className={styles.section__filters}>
-				<div className={styles.section__search}>
-					<Search size={18} className={styles.section__searchIcon} />
-					<input
-						type="text"
-						className={styles.section__searchInput}
-						placeholder="Szukaj po imieniu, nazwisku, telefonie, kontakcie..."
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-					{searchTerm && (
-						<button
-							className={styles.searchClear}
-							onClick={() => setSearchTerm("")}
-							title="Wyczyść wyszukiwanie"
-						>
-							<X size={14} />
-						</button>
-					)}
-				</div>
-			</div>
-
-			{filteredContacts.length === 0 ? (
-				<div className={styles.emptyState}>
-					<User size={48} className={styles.emptyState__icon} />
-					<h3 className={styles.emptyState__title}>
-						{searchTerm ? "Nie znaleziono kontaktów" : "Brak kontaktów"}
-					</h3>
-					<p className={styles.emptyState__description}>
-						{searchTerm
-							? `Nie znaleziono kontaktów dla frazy "${searchTerm}".`
-							: "Żaden członek nie dodał jeszcze kontaktów podczas onboardingu."}
-					</p>
-				</div>
-			) : (
-				<div className={styles.onboardingContactsGrid}>
-					{filteredContacts.map((contact) => (
-						<div key={contact.id} className={styles.onboardingContactCard}>
-							<div className={styles.onboardingContactCard__header}>
-								<div className={styles.onboardingContactCard__user}>
-									<div className={styles.onboardingContactCard__avatar}>
-										{contact.userName
-											.split(" ")
-											.map((n) => n[0])
-											.join("")
-											.toUpperCase()
-											.slice(0, 2)}
-									</div>
-									<div>
-										<h3 className={styles.onboardingContactCard__name}>
-											{contact.userName}
-										</h3>
-										{contact.phone && (
-											<div className={styles.onboardingContactCard__phone}>
-												<Phone size={14} />
-												<a href={`tel:${contact.phone}`}>{contact.phone}</a>
-											</div>
-										)}
-									</div>
-								</div>
-								<div className={styles.onboardingContactCard__meta}>
-									<span className={styles.onboardingContactCard__province}>
-										<MapPin size={14} />
-										{contact.province || "Brak danych"}
-									</span>
-								</div>
-							</div>
-
-							<div className={styles.onboardingContactCard__contacts}>
-								{contact.salaContacts.length > 0 && (
-									<div className={styles.onboardingContactCard__contactGroup}>
-										<span className={styles.contactGroupLabel}>Sala:</span>
-										<div className={styles.onboardingContactCard__tags}>
-											{contact.salaContacts.map((item) => (
-												<span key={item} className={styles.tagSala}>
-													{item}
-												</span>
-											))}
-										</div>
-									</div>
-								)}
-
-								{contact.mpContacts.length > 0 && (
-									<div className={styles.onboardingContactCard__contactGroup}>
-										<span className={styles.contactGroupLabel}>Posłowie:</span>
-										<div className={styles.onboardingContactCard__tags}>
-											{contact.mpContacts.map((item) => (
-												<span key={item} className={styles.tagMp}>
-													{item}
-												</span>
-											))}
-										</div>
-									</div>
-								)}
-
-								{contact.institutionContacts.length > 0 && (
-									<div className={styles.onboardingContactCard__contactGroup}>
-										<span className={styles.contactGroupLabel}>
-											Instytucje:
-										</span>
-										<div className={styles.onboardingContactCard__tags}>
-											{contact.institutionContacts.map((item) => (
-												<span key={item} className={styles.tagInstitution}>
-													{item}
-												</span>
-											))}
-										</div>
-									</div>
-								)}
-
-								{contact.otherContacts.length > 0 && (
-									<div className={styles.onboardingContactCard__contactGroup}>
-										<span className={styles.contactGroupLabel}>Inne:</span>
-										<div className={styles.onboardingContactCard__tags}>
-											{contact.otherContacts.map((item) => (
-												<span key={item} className={styles.tagOther}>
-													{item}
-												</span>
-											))}
-										</div>
-									</div>
-								)}
-							</div>
-						</div>
-					))}
-				</div>
-			)}
-		</section>
-	);
-}
-function EditPublicationModal({
-	isOpen,
-	publication,
-	onClose,
-	onSave,
-	teamMembers,
-}: EditPublicationModalProps) {
-	const [formData, setFormData] = useState<PublicationFormData>({
-		title: "",
-		platform: "instagram",
-		type: "post",
-		responsible_id: "",
-		due_date: "",
-		status: "idea",
-		description: "",
-	});
-
-	useEffect(() => {
-		if (publication) {
-			const responsible = teamMembers.find(
-				(m) => `${m.firstName} ${m.lastName}` === publication.responsible,
-			);
-			setFormData({
-				title: publication.title,
-				platform: publication.platform,
-				type: publication.type,
-				responsible_id: responsible?.id || "",
-				due_date: publication.dueDate,
-				status: publication.status,
-				description: publication.description || "",
-			});
-		}
-	}, [publication, teamMembers]);
-
-	if (!isOpen || !publication) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!formData.title || !formData.responsible_id || !formData.due_date) {
-			toast.error("Wypełnij wszystkie wymagane pola");
-			return;
-		}
-		onSave(publication.id, formData);
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Edytuj publikację</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Tytuł *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.title}
-							onChange={(e) =>
-								setFormData({ ...formData, title: e.target.value })
-							}
-							required
-						/>
-					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Platforma *</label>
-							<select
-								className={styles.modal__select}
-								value={formData.platform}
-								onChange={(e) =>
-									setFormData({
-										...formData,
-										platform: e.target.value as Platform,
-									})
-								}
-								required
-							>
-								{Object.entries(PLATFORM_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
-									</option>
-								))}
-							</select>
-						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Typ *</label>
-							<select
-								className={styles.modal__select}
-								value={formData.type}
-								onChange={(e) =>
-									setFormData({
-										...formData,
-										type: e.target.value as ContentType,
-									})
-								}
-								required
-							>
-								{Object.entries(CONTENT_TYPE_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
-									</option>
-								))}
-							</select>
-						</div>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
-						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
-							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
-							}
-							required
-						>
-							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Data publikacji *</label>
-							<input
-								type="date"
-								className={styles.modal__input}
-								value={formData.due_date}
-								onChange={(e) =>
-									setFormData({ ...formData, due_date: e.target.value })
-								}
-								required
-							/>
-						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Status</label>
-							<select
-								className={styles.modal__select}
-								value={formData.status}
-								onChange={(e) =>
-									setFormData({
-										...formData,
-										status: e.target.value as PublicationStatus,
-									})
-								}
-							>
-								{Object.entries(STATUS_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
-									</option>
-								))}
-							</select>
-						</div>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Opis</label>
-						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.description}
-							onChange={(e) =>
-								setFormData({ ...formData, description: e.target.value })
-							}
-							rows={3}
-						/>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Zapisz zmiany
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-
-interface EditTaskModalProps {
-	isOpen: boolean;
-	task: Task | null;
-	onClose: () => void;
-	onSave: (id: string, data: TaskFormData) => void;
-	teamMembers: TeamMember[];
-}
-
-function EditTaskModal({
-	isOpen,
-	task,
-	onClose,
-	onSave,
-	teamMembers,
-}: EditTaskModalProps) {
-	const [formData, setFormData] = useState<TaskFormData>({
-		name: "",
-		description: "",
-		responsible_id: "",
-		deadline: "",
-		status: "pending",
-	});
-
-	useEffect(() => {
-		if (task) {
-			const responsible = teamMembers.find(
-				(m) => `${m.firstName} ${m.lastName}` === task.responsible,
-			);
-			setFormData({
-				name: task.name,
-				description: task.description || "",
-				responsible_id: responsible?.id || "",
-				deadline: task.deadline,
-				status: task.status,
-			});
-		}
-	}, [task, teamMembers]);
-
-	if (!isOpen || !task) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!formData.name || !formData.responsible_id || !formData.deadline) {
-			toast.error("Wypełnij wszystkie wymagane pola");
-			return;
-		}
-		onSave(task.id, formData);
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Edytuj zadanie</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Nazwa zadania *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.name}
-							onChange={(e) =>
-								setFormData({ ...formData, name: e.target.value })
-							}
-							required
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
-						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
-							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
-							}
-							required
-						>
-							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Termin *</label>
-							<input
-								type="date"
-								className={styles.modal__input}
-								value={formData.deadline}
-								onChange={(e) =>
-									setFormData({ ...formData, deadline: e.target.value })
-								}
-								required
-							/>
-						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Status</label>
-							<select
-								className={styles.modal__select}
-								value={formData.status}
-								onChange={(e) =>
-									setFormData({
-										...formData,
-										status: e.target.value as TaskStatus,
-									})
-								}
-							>
-								{Object.entries(TASK_STATUS_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
-									</option>
-								))}
-							</select>
-						</div>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Opis</label>
-						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.description}
-							onChange={(e) =>
-								setFormData({ ...formData, description: e.target.value })
-							}
-							rows={3}
-						/>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Zapisz zmiany
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-
-interface EditContactModalProps {
-	isOpen: boolean;
-	contact: MediaContact | null;
-	onClose: () => void;
-	onSave: (id: string, data: ContactFormData) => void;
-	teamMembers: TeamMember[];
-}
-
-function EditContactModal({
-	isOpen,
-	contact,
-	onClose,
-	onSave,
-	teamMembers,
-}: EditContactModalProps) {
-	const [formData, setFormData] = useState<ContactFormData>({
-		name: "",
-		channel: "",
-		responsible_id: "",
-		email: "",
-		phone: "",
-		notes: "",
-	});
-
-	useEffect(() => {
-		if (contact) {
-			const responsible = teamMembers.find(
-				(m) => `${m.firstName} ${m.lastName}` === contact.responsible,
-			);
-			setFormData({
-				name: contact.name,
-				channel: contact.channel,
-				responsible_id: responsible?.id || "",
-				email: contact.email || "",
-				phone: contact.phone || "",
-				notes: contact.notes || "",
-			});
-		}
-	}, [contact, teamMembers]);
-
-	if (!isOpen || !contact) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!formData.name || !formData.channel || !formData.responsible_id) {
-			toast.error("Wypełnij wszystkie wymagane pola");
-			return;
-		}
-		onSave(contact.id, formData);
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Edytuj kontakt</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Nazwa kontaktu *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.name}
-							onChange={(e) =>
-								setFormData({ ...formData, name: e.target.value })
-							}
-							required
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Kanał *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.channel}
-							onChange={(e) =>
-								setFormData({ ...formData, channel: e.target.value })
-							}
-							placeholder="np. TVN, Prasa, Radio..."
-							required
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
-						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
-							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
-							}
-							required
-						>
-							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Email</label>
-							<input
-								type="email"
-								className={styles.modal__input}
-								value={formData.email}
-								onChange={(e) =>
-									setFormData({ ...formData, email: e.target.value })
-								}
-							/>
-						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Telefon</label>
-							<input
-								type="tel"
-								className={styles.modal__input}
-								value={formData.phone}
-								onChange={(e) =>
-									setFormData({ ...formData, phone: e.target.value })
-								}
-							/>
-						</div>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Notatki</label>
-						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.notes}
-							onChange={(e) =>
-								setFormData({ ...formData, notes: e.target.value })
-							}
-							rows={3}
-						/>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Zapisz zmiany
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
 interface ContentCreator {
 	id: string;
 	firstName: string;
@@ -1199,6 +138,7 @@ interface MediaContact {
 	notes?: string;
 	createdAt: string;
 }
+
 interface GreenScreenEntry {
 	id: string;
 	userId: string;
@@ -1212,9 +152,43 @@ interface GreenScreenEntry {
 	notes: string | null;
 	created_at: string;
 }
+
+interface OnboardingContact {
+	id: string;
+	userId: string;
+	userName: string;
+	email: string;
+	phone?: string;
+	province: string;
+	salaContacts: string[];
+	mpContacts: string[];
+	institutionContacts: string[];
+	otherContacts: string[];
+	developmentAreas: string[];
+	skills: string[];
+	experience: string;
+	availability: string;
+	description: string;
+}
+
 interface MemberFormData {
 	user_id: string;
 	role: SocialRole;
+}
+
+interface CreatorFormData {
+	user_id: string;
+	availability: string;
+	experience: "none" | "beginner" | "intermediate" | "advanced";
+}
+
+interface MaterialFormData {
+	name: string;
+	description: string;
+	responsible_id: string;
+	deadline: string;
+	priority: "low" | "medium" | "high";
+	stage: MaterialStage;
 }
 
 interface PublicationFormData {
@@ -1244,46 +218,14 @@ interface ContactFormData {
 	notes: string;
 }
 
-interface TeamSectionProps {
-	members: TeamMember[];
-	canManage: boolean;
-	onAddMember?: () => void;
-	onEditMember?: (member: TeamMember) => void;
-	onDeleteMember?: (id: string) => void;
-}
-
-interface PublicationsSectionProps {
-	publications: Publication[];
-	canManage: boolean;
-	onAddPublication?: () => void;
-	onEditPublication?: (publication: Publication) => void;
-	onDeletePublication?: (id: string) => void;
-}
-
-interface TasksSectionProps {
-	tasks: Task[];
-	canManage: boolean;
-	onAddTask?: () => void;
-	onEditTask?: (task: Task) => void;
-	onDeleteTask?: (id: string) => void;
-}
-
-interface ContactsSectionProps {
-	contacts: MediaContact[];
-	canManage: boolean;
-	onAddContact?: () => void;
-	onEditContact?: (contact: MediaContact) => void;
-	onDeleteContact?: (id: string) => void;
-}
-
 const ROLE_ICONS: Record<SocialRole, React.ReactNode> = {
-	instagram: <FaInstagram size={16} />,
-	tiktok: <FaTiktok size={16} />,
-	manager: <Users size={16} />,
-	graphic: <ImageIcon size={16} />,
-	editor: <VideoIcon size={16} />,
-	photographer: <Camera size={16} />,
-	content_creator: <FileText size={16} />,
+	instagram: <FaInstagram size={15} />,
+	tiktok: <FaTiktok size={15} />,
+	manager: <Users size={15} />,
+	graphic: <ImageIcon size={15} />,
+	editor: <VideoIcon size={15} />,
+	photographer: <Camera size={15} />,
+	content_creator: <FileText size={15} />,
 };
 
 const ROLE_LABELS: Record<SocialRole, string> = {
@@ -1327,13 +269,13 @@ const STATUS_LABELS: Record<PublicationStatus, string> = {
 	published: "Opublikowane",
 };
 
-const STATUS_COLORS: Record<PublicationStatus, string> = {
-	idea: "statusIdea",
-	preparation: "statusPreparation",
-	editing: "statusEditing",
-	approval: "statusApproval",
-	scheduled: "statusScheduled",
-	published: "statusPublished",
+const STATUS_CLASSES: Record<PublicationStatus, string> = {
+	idea: styles.badgeNeutral,
+	preparation: styles.badgeWarn,
+	editing: styles.badgeAccent,
+	approval: styles.badgeWarn,
+	scheduled: styles.badgeAccent,
+	published: styles.badgeOk,
 };
 
 const STAGE_LABELS: Record<MaterialStage, string> = {
@@ -1350,426 +292,365 @@ const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 	done: "Zakończone",
 };
 
-interface AddMemberModalProps {
-	isOpen: boolean;
-	onClose: () => void;
-	onSave: (data: MemberFormData) => void;
-	availableUsers: any[];
+const EXPERIENCE_LABELS: Record<ContentCreator["experience"], string> = {
+	none: "Brak",
+	beginner: "Początkujący",
+	intermediate: "Średniozaawansowany",
+	advanced: "Zaawansowany",
+};
+
+const SECTIONS: { key: SectionKey; label: string }[] = [
+	{ key: "team", label: "Zespół" },
+	{ key: "creators", label: "Twórcy rolek" },
+	{ key: "materials", label: "Materiały" },
+	{ key: "publications", label: "Publikacje" },
+	{ key: "tasks", label: "Zadania" },
+	{ key: "contacts", label: "Kontakty SM" },
+	{ key: "greenscreen", label: "Green screen" },
+	{ key: "onboarding", label: "Kontakty innych" },
+];
+
+function getAuthHeaders(): Record<string, string> {
+	const token =
+		localStorage.getItem("accessToken") ||
+		localStorage.getItem("token") ||
+		localStorage.getItem("authToken");
+	return token
+		? { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+		: { "Content-Type": "application/json" };
 }
 
-function AddCreatorModal({
-	isOpen,
-	onClose,
-	onSave,
-	availableUsers,
-}: AddCreatorModalProps) {
-	const [formData, setFormData] = useState<CreatorFormData>({
-		user_id: "",
-		availability: "",
-		experience: "beginner",
+function initials(first?: string, last?: string): string {
+	return `${first?.[0] || ""}${last?.[0] || ""}`.toUpperCase() || "?";
+}
+
+function formatDate(value?: string | null): string {
+	if (!value) return "Brak daty";
+	const d = new Date(value);
+	if (Number.isNaN(d.getTime())) return "Brak daty";
+	return d.toLocaleDateString("pl-PL", {
+		year: "numeric",
+		month: "short",
+		day: "numeric",
 	});
+}
 
-	const [searchTerm, setSearchTerm] = useState("");
-	const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-	const dropdownRef = useRef<HTMLDivElement>(null);
+interface SearchableUserSelectProps {
+	users: SimpleUser[];
+	value: string;
+	onChange: (userId: string) => void;
+	placeholder?: string;
+}
 
-	const filteredUsers = useMemo(() => {
-		const users = availableUsers.filter((user) => user.role !== "admin");
+function SearchableUserSelect({
+	users,
+	value,
+	onChange,
+	placeholder = "Szukaj użytkownika...",
+}: SearchableUserSelectProps) {
+	const [query, setQuery] = useState("");
+	const [open, setOpen] = useState(false);
+	const ref = useRef<HTMLDivElement>(null);
 
-		if (!searchTerm.trim()) return users;
-		const term = searchTerm.toLowerCase();
+	const selected = users.find((u) => u.id === value);
+	const filtered = useMemo(() => {
+		const q = query.trim().toLowerCase();
+		if (!q) return users;
 		return users.filter(
-			(user) =>
-				(user.name || "").toLowerCase().includes(term) ||
-				(user.email || "").toLowerCase().includes(term),
+			(u) =>
+				(u.name || "").toLowerCase().includes(q) ||
+				(u.email || "").toLowerCase().includes(q),
 		);
-	}, [availableUsers, searchTerm]);
-
-	const selectedUser = availableUsers.find((u) => u.id === formData.user_id);
-	const inputValue = selectedUser
-		? `${selectedUser.name} (${selectedUser.email})`
-		: searchTerm;
+	}, [users, query]);
 
 	useEffect(() => {
-		const handleClickOutside = (event: MouseEvent) => {
-			if (
-				dropdownRef.current &&
-				!dropdownRef.current.contains(event.target as Node)
-			) {
-				setIsDropdownOpen(false);
+		const onDocClick = (e: MouseEvent) => {
+			if (ref.current && !ref.current.contains(e.target as Node)) {
+				setOpen(false);
 			}
 		};
-		document.addEventListener("mousedown", handleClickOutside);
-		return () => document.removeEventListener("mousedown", handleClickOutside);
+		document.addEventListener("mousedown", onDocClick);
+		return () => document.removeEventListener("mousedown", onDocClick);
 	}, []);
 
+	return (
+		<div className={styles.combo} ref={ref}>
+			<div className={styles.comboInputWrap}>
+				<input
+					type="text"
+					className={styles.input}
+					value={selected ? `${selected.name || ""} (${selected.email || ""})` : query}
+					placeholder={placeholder}
+					onFocus={() => {
+						if (!selected) setOpen(true);
+					}}
+					onChange={(e) => {
+						setQuery(e.target.value);
+						setOpen(true);
+						if (value) onChange("");
+					}}
+				/>
+				{selected && (
+					<button
+						type="button"
+						className={styles.comboClear}
+						onClick={() => {
+							onChange("");
+							setQuery("");
+						}}
+						aria-label="Wyczyść wybór"
+					>
+						<X size={14} />
+					</button>
+				)}
+			</div>
+			{open && !selected && (
+				<div className={styles.comboDropdown}>
+					{filtered.length === 0 ? (
+						<div className={styles.comboEmpty}>Brak wyników</div>
+					) : (
+						filtered.map((u) => (
+							<button
+								key={u.id}
+								type="button"
+								className={styles.comboItem}
+								onClick={() => {
+									onChange(u.id);
+									setQuery("");
+									setOpen(false);
+								}}
+							>
+								<span>
+									{u.name} {u.email ? `(${u.email})` : ""}
+								</span>
+								{u.role && <span className={styles.muted}>{u.role}</span>}
+							</button>
+						))
+					)}
+				</div>
+			)}
+		</div>
+	);
+}
+
+interface ModalShellProps {
+	isOpen: boolean;
+	title: string;
+	onClose: () => void;
+	children: React.ReactNode;
+}
+
+function ModalShell({ isOpen, title, onClose, children }: ModalShellProps) {
 	if (!isOpen) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!formData.user_id) {
-			toast.error("Wybierz użytkownika");
-			return;
-		}
-		if (!formData.availability) {
-			toast.error("Podaj dostępność");
-			return;
-		}
-		onSave(formData);
-		onClose();
-	};
-
-	const handleSelectUser = (userId: string) => {
-		setFormData({ ...formData, user_id: userId });
-		setSearchTerm("");
-		setIsDropdownOpen(false);
-	};
-
-	const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-		const value = e.target.value;
-		setSearchTerm(value);
-		setIsDropdownOpen(true);
-		if (formData.user_id) {
-			setFormData({ ...formData, user_id: "" });
-		}
-	};
-
 	return (
 		<div className={styles.modalOverlay} onClick={onClose}>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Dodaj twórcę rolek</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
+				<div className={styles.modalHeader}>
+					<h2 className={styles.modalTitle}>{title}</h2>
+					<button
+						type="button"
+						className={styles.modalClose}
+						onClick={onClose}
+						aria-label="Zamknij"
+					>
+						<X size={18} />
 					</button>
 				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Użytkownik *</label>
-						<div className={styles.searchableSelect} ref={dropdownRef}>
-							<div className={styles.searchableSelect__inputWrapper}>
-								<input
-									type="text"
-									className={styles.searchableSelect__input}
-									placeholder="Szukaj użytkownika..."
-									value={inputValue}
-									onChange={handleInputChange}
-									onFocus={() => {
-										if (!formData.user_id) {
-											setIsDropdownOpen(true);
-										}
-									}}
-								/>
-								{selectedUser && (
-									<button
-										type="button"
-										className={styles.searchableSelect__clear}
-										onClick={() => {
-											setFormData({ ...formData, user_id: "" });
-											setSearchTerm("");
-										}}
-										title="Wyczyść wybór"
-									>
-										<X size={14} />
-									</button>
-								)}
-							</div>
-							{isDropdownOpen && !selectedUser && (
-								<div className={styles.searchableSelect__dropdown}>
-									{filteredUsers.length === 0 ? (
-										<div className={styles.searchableSelect__empty}>
-											{searchTerm
-												? "Nie znaleziono użytkownika"
-												: "Wpisz aby wyszukać"}
-										</div>
-									) : (
-										filteredUsers.map((user) => {
-											const displayText = user.name
-												? `${user.name} (${user.email})`
-												: user.email;
-
-											return (
-												<div
-													key={user.id}
-													className={`${styles.searchableSelect__item} ${
-														formData.user_id === user.id
-															? styles.searchableSelect__itemSelected
-															: ""
-													}`}
-													onClick={() => handleSelectUser(user.id)}
-												>
-													<span className={styles.searchableSelect__itemName}>
-														{displayText}
-													</span>
-													{user.role && (
-														<span className={styles.searchableSelect__itemRole}>
-															{user.role}
-														</span>
-													)}
-												</div>
-											);
-										})
-									)}
-								</div>
-							)}
-						</div>
-					</div>
-
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Dostępność *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							placeholder="np. Codziennie, Weekendy, Pon-Pt..."
-							value={formData.availability}
-							onChange={(e) =>
-								setFormData({ ...formData, availability: e.target.value })
-							}
-							required
-						/>
-					</div>
-
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Doświadczenie</label>
-						<select
-							className={styles.modal__select}
-							value={formData.experience}
-							onChange={(e) =>
-								setFormData({
-									...formData,
-									experience: e.target.value as
-										| "none"
-										| "beginner"
-										| "intermediate"
-										| "advanced",
-								})
-							}
-						>
-							<option value="none">Brak</option>
-							<option value="beginner">Początkujący</option>
-							<option value="intermediate">Średniozaawansowany</option>
-							<option value="advanced">Zaawansowany</option>
-						</select>
-					</div>
-
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Dodaj twórcę
-						</button>
-					</div>
-				</form>
+				{children}
 			</div>
 		</div>
 	);
 }
-function AddMemberModal({
+
+function MaterialModal({
 	isOpen,
+	material,
+	teamMembers,
 	onClose,
 	onSave,
-	availableUsers,
-}: AddMemberModalProps) {
-	const [formData, setFormData] = useState<MemberFormData>({
-		user_id: "",
-		role: "content_creator",
+}: {
+	isOpen: boolean;
+	material: Material | null;
+	teamMembers: TeamMember[];
+	onClose: () => void;
+	onSave: (data: MaterialFormData, id?: string) => void;
+}) {
+	const [form, setForm] = useState<MaterialFormData>({
+		name: "",
+		description: "",
+		responsible_id: "",
+		deadline: "",
+		priority: "medium",
+		stage: "ideas",
 	});
-	const [searchTerm, setSearchTerm] = useState("");
-	const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-	const dropdownRef = useRef<HTMLDivElement>(null);
-
-	const filteredUsers = useMemo(() => {
-		if (!searchTerm.trim()) return availableUsers;
-
-		const term = searchTerm.toLowerCase();
-		return availableUsers.filter(
-			(user) =>
-				(user.name || "").toLowerCase().includes(term) ||
-				(user.email || "").toLowerCase().includes(term),
-		);
-	}, [availableUsers, searchTerm]);
-
-	const selectedUser = availableUsers.find((u) => u.id === formData.user_id);
-
-	const inputValue = selectedUser
-		? `${selectedUser.name} (${selectedUser.email})`
-		: searchTerm;
 
 	useEffect(() => {
-		const handleClickOutside = (event: MouseEvent) => {
-			if (
-				dropdownRef.current &&
-				!dropdownRef.current.contains(event.target as Node)
-			) {
-				setIsDropdownOpen(false);
-			}
-		};
-		document.addEventListener("mousedown", handleClickOutside);
-		return () => document.removeEventListener("mousedown", handleClickOutside);
-	}, []);
-
-	if (!isOpen) return null;
+		if (!isOpen) return;
+		if (material) {
+			const owner = teamMembers.find(
+				(m) => `${m.firstName} ${m.lastName}` === material.responsible,
+			);
+			setForm({
+				name: material.name,
+				description: material.description || "",
+				responsible_id: owner?.user_id || "",
+				deadline: material.deadline?.slice(0, 10) || "",
+				priority: material.priority,
+				stage: material.stage,
+			});
+		} else {
+			setForm({
+				name: "",
+				description: "",
+				responsible_id: "",
+				deadline: "",
+				priority: "medium",
+				stage: "ideas",
+			});
+		}
+	}, [isOpen, material, teamMembers]);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!formData.user_id) {
-			toast.error("Wybierz użytkownika");
+		if (!form.name || !form.responsible_id || !form.deadline) {
+			toast.error("Wypełnij wszystkie wymagane pola");
 			return;
 		}
-		onSave(formData);
+		onSave(form, material?.id);
 		onClose();
 	};
 
-	const handleSelectUser = (userId: string) => {
-		setFormData({ ...formData, user_id: userId });
-		setSearchTerm("");
-		setIsDropdownOpen(false);
-	};
-
-	const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-		const value = e.target.value;
-		setSearchTerm(value);
-		setIsDropdownOpen(true);
-
-		if (formData.user_id) {
-			setFormData({ ...formData, user_id: "" });
-		}
-	};
-
-	const handleClearSelection = () => {
-		setFormData({ ...formData, user_id: "" });
-		setSearchTerm("");
-	};
-
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Dodaj członka zespołu</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Użytkownik *</label>
-						<div className={styles.searchableSelect} ref={dropdownRef}>
-							<div className={styles.searchableSelect__inputWrapper}>
-								<input
-									type="text"
-									className={styles.searchableSelect__input}
-									placeholder="Szukaj użytkownika..."
-									value={inputValue}
-									onChange={handleInputChange}
-									onFocus={() => {
-										if (!formData.user_id) {
-											setIsDropdownOpen(true);
-										}
-									}}
-								/>
-								{selectedUser && (
-									<button
-										type="button"
-										className={styles.searchableSelect__clear}
-										onClick={handleClearSelection}
-										title="Wyczyść wybór"
-									>
-										<X size={14} />
-									</button>
-								)}
-							</div>
-
-							{isDropdownOpen && !selectedUser && (
-								<div className={styles.searchableSelect__dropdown}>
-									{filteredUsers.length === 0 ? (
-										<div className={styles.searchableSelect__empty}>
-											{searchTerm
-												? "Nie znaleziono użytkownika"
-												: "Wpisz aby wyszukać"}
-										</div>
-									) : (
-										filteredUsers.map((user) => {
-											const displayText = user.name
-												? `${user.name} (${user.email})`
-												: user.email;
-
-											return (
-												<div
-													key={user.id}
-													className={`${styles.searchableSelect__item} ${
-														formData.user_id === user.id
-															? styles.searchableSelect__itemSelected
-															: ""
-													}`}
-													onClick={() => handleSelectUser(user.id)}
-												>
-													<span className={styles.searchableSelect__itemName}>
-														{displayText}
-													</span>
-												</div>
-											);
-										})
-									)}
-								</div>
-							)}
-						</div>
+		<ModalShell
+			isOpen={isOpen}
+			title={material ? "Edytuj materiał" : "Dodaj materiał"}
+			onClose={onClose}
+		>
+			<form onSubmit={handleSubmit} className={styles.modalForm}>
+				<div className={styles.modalBody}>
+					<div className={styles.field}>
+						<label className={styles.label}>Nazwa materiału *</label>
+						<input
+							className={styles.input}
+							value={form.name}
+							onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+							required
+						/>
 					</div>
-
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Rola *</label>
-						<select
-							className={styles.modal__select}
-							value={formData.role}
+					<div className={styles.field}>
+						<label className={styles.label}>Opis</label>
+						<textarea
+							className={styles.textarea}
+							rows={3}
+							value={form.description}
 							onChange={(e) =>
-								setFormData({ ...formData, role: e.target.value as SocialRole })
+								setForm((p) => ({ ...p, description: e.target.value }))
+							}
+						/>
+					</div>
+					<div className={styles.field}>
+						<label className={styles.label}>Osoba odpowiedzialna *</label>
+						<select
+							className={styles.select}
+							value={form.responsible_id}
+							onChange={(e) =>
+								setForm((p) => ({ ...p, responsible_id: e.target.value }))
 							}
 							required
 						>
-							{Object.entries(ROLE_LABELS).map(([key, label]) => (
-								<option key={key} value={key}>
-									{label}
+							<option value="">Wybierz osobę</option>
+							{teamMembers.map((m) => (
+								<option key={m.id} value={m.user_id}>
+									{m.firstName} {m.lastName}
 								</option>
 							))}
 						</select>
 					</div>
-
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Dodaj członka
-						</button>
+					<div className={styles.modalRow}>
+						<div className={styles.field}>
+							<label className={styles.label}>Termin *</label>
+							<input
+								type="date"
+								className={styles.input}
+								value={form.deadline}
+								onChange={(e) =>
+									setForm((p) => ({ ...p, deadline: e.target.value }))
+								}
+								required
+							/>
+						</div>
+						<div className={styles.field}>
+							<label className={styles.label}>Priorytet</label>
+							<select
+								className={styles.select}
+								value={form.priority}
+								onChange={(e) =>
+									setForm((p) => ({
+										...p,
+										priority: e.target.value as MaterialFormData["priority"],
+									}))
+								}
+							>
+								<option value="low">Niski</option>
+								<option value="medium">Średni</option>
+								<option value="high">Wysoki</option>
+							</select>
+						</div>
 					</div>
-				</form>
-			</div>
-		</div>
+					<div className={styles.field}>
+						<label className={styles.label}>Etap</label>
+						<select
+							className={styles.select}
+							value={form.stage}
+							onChange={(e) =>
+								setForm((p) => ({
+									...p,
+									stage: e.target.value as MaterialStage,
+								}))
+							}
+						>
+							{Object.entries(STAGE_LABELS).map(([k, lbl]) => (
+								<option key={k} value={k}>
+									{lbl}
+								</option>
+							))}
+						</select>
+					</div>
+				</div>
+				<div className={styles.modalFooter}>
+					<button
+						type="button"
+						className={`${styles.btn} ${styles.btnSecondary}`}
+						onClick={onClose}
+					>
+						Anuluj
+					</button>
+					<button
+						type="submit"
+						className={`${styles.btn} ${styles.btnPrimary}`}
+					>
+						{material ? "Zapisz zmiany" : "Dodaj materiał"}
+					</button>
+				</div>
+			</form>
+		</ModalShell>
 	);
 }
 
-interface AddPublicationModalProps {
-	isOpen: boolean;
-	onClose: () => void;
-	onSave: (data: PublicationFormData) => void;
-	teamMembers: TeamMember[];
-}
-
-function AddPublicationModal({
+function PublicationModal({
 	isOpen,
+	publication,
+	teamMembers,
 	onClose,
 	onSave,
-	teamMembers,
-}: AddPublicationModalProps) {
-	const [formData, setFormData] = useState<PublicationFormData>({
+}: {
+	isOpen: boolean;
+	publication: Publication | null;
+	teamMembers: TeamMember[];
+	onClose: () => void;
+	onSave: (data: PublicationFormData, id?: string) => void;
+}) {
+	const [form, setForm] = useState<PublicationFormData>({
 		title: "",
 		platform: "instagram",
 		type: "post",
@@ -1779,178 +660,192 @@ function AddPublicationModal({
 		description: "",
 	});
 
-	if (!isOpen) return null;
+	useEffect(() => {
+		if (!isOpen) return;
+		if (publication) {
+			const owner = teamMembers.find(
+				(m) => `${m.firstName} ${m.lastName}` === publication.responsible,
+			);
+			setForm({
+				title: publication.title,
+				platform: publication.platform,
+				type: publication.type,
+				responsible_id: owner?.user_id || "",
+				due_date: publication.dueDate?.slice(0, 10) || "",
+				status: publication.status,
+				description: publication.description || "",
+			});
+		} else {
+			setForm({
+				title: "",
+				platform: "instagram",
+				type: "post",
+				responsible_id: "",
+				due_date: "",
+				status: "idea",
+				description: "",
+			});
+		}
+	}, [isOpen, publication, teamMembers]);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!formData.title || !formData.responsible_id || !formData.due_date) {
+		if (!form.title || !form.responsible_id || !form.due_date) {
 			toast.error("Wypełnij wszystkie wymagane pola");
 			return;
 		}
-		onSave(formData);
+		onSave(form, publication?.id);
 		onClose();
 	};
 
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Dodaj publikację</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Tytuł *</label>
+		<ModalShell
+			isOpen={isOpen}
+			title={publication ? "Edytuj publikację" : "Dodaj publikację"}
+			onClose={onClose}
+		>
+			<form onSubmit={handleSubmit} className={styles.modalForm}>
+				<div className={styles.modalBody}>
+					<div className={styles.field}>
+						<label className={styles.label}>Tytuł *</label>
 						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.title}
-							onChange={(e) =>
-								setFormData({ ...formData, title: e.target.value })
-							}
+							className={styles.input}
+							value={form.title}
+							onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
 							required
 						/>
 					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Platforma *</label>
+					<div className={styles.modalRow}>
+						<div className={styles.field}>
+							<label className={styles.label}>Platforma *</label>
 							<select
-								className={styles.modal__select}
-								value={formData.platform}
+								className={styles.select}
+								value={form.platform}
 								onChange={(e) =>
-									setFormData({
-										...formData,
-										platform: e.target.value as Platform,
-									})
+									setForm((p) => ({ ...p, platform: e.target.value as Platform }))
 								}
-								required
 							>
-								{Object.entries(PLATFORM_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
+								{Object.entries(PLATFORM_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
 									</option>
 								))}
 							</select>
 						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Typ *</label>
+						<div className={styles.field}>
+							<label className={styles.label}>Typ *</label>
 							<select
-								className={styles.modal__select}
-								value={formData.type}
+								className={styles.select}
+								value={form.type}
 								onChange={(e) =>
-									setFormData({
-										...formData,
-										type: e.target.value as ContentType,
-									})
+									setForm((p) => ({ ...p, type: e.target.value as ContentType }))
 								}
-								required
 							>
-								{Object.entries(CONTENT_TYPE_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
+								{Object.entries(CONTENT_TYPE_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
 									</option>
 								))}
 							</select>
 						</div>
 					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
+					<div className={styles.field}>
+						<label className={styles.label}>Osoba odpowiedzialna *</label>
 						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
+							className={styles.select}
+							value={form.responsible_id}
 							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
+								setForm((p) => ({ ...p, responsible_id: e.target.value }))
 							}
 							required
 						>
 							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
+							{teamMembers.map((m) => (
+								<option key={m.id} value={m.user_id}>
+									{m.firstName} {m.lastName}
 								</option>
 							))}
 						</select>
 					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Data publikacji *</label>
+					<div className={styles.modalRow}>
+						<div className={styles.field}>
+							<label className={styles.label}>Data publikacji *</label>
 							<input
 								type="date"
-								className={styles.modal__input}
-								value={formData.due_date}
+								className={styles.input}
+								value={form.due_date}
 								onChange={(e) =>
-									setFormData({ ...formData, due_date: e.target.value })
+									setForm((p) => ({ ...p, due_date: e.target.value }))
 								}
 								required
 							/>
 						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Status</label>
+						<div className={styles.field}>
+							<label className={styles.label}>Status</label>
 							<select
-								className={styles.modal__select}
-								value={formData.status}
+								className={styles.select}
+								value={form.status}
 								onChange={(e) =>
-									setFormData({
-										...formData,
+									setForm((p) => ({
+										...p,
 										status: e.target.value as PublicationStatus,
-									})
+									}))
 								}
 							>
-								{Object.entries(STATUS_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
+								{Object.entries(STATUS_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
 									</option>
 								))}
 							</select>
 						</div>
 					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Opis</label>
+					<div className={styles.field}>
+						<label className={styles.label}>Opis</label>
 						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.description}
-							onChange={(e) =>
-								setFormData({ ...formData, description: e.target.value })
-							}
+							className={styles.textarea}
 							rows={3}
+							value={form.description}
+							onChange={(e) =>
+								setForm((p) => ({ ...p, description: e.target.value }))
+							}
 						/>
 					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Dodaj publikację
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
+				</div>
+				<div className={styles.modalFooter}>
+					<button
+						type="button"
+						className={`${styles.btn} ${styles.btnSecondary}`}
+						onClick={onClose}
+					>
+						Anuluj
+					</button>
+					<button
+						type="submit"
+						className={`${styles.btn} ${styles.btnPrimary}`}
+					>
+						{publication ? "Zapisz zmiany" : "Dodaj publikację"}
+					</button>
+				</div>
+			</form>
+		</ModalShell>
 	);
 }
 
-interface AddTaskModalProps {
-	isOpen: boolean;
-	onClose: () => void;
-	onSave: (data: TaskFormData) => void;
-	teamMembers: TeamMember[];
-}
-
-function AddTaskModal({
+function TaskModal({
 	isOpen,
+	task,
+	teamMembers,
 	onClose,
 	onSave,
-	teamMembers,
-}: AddTaskModalProps) {
-	const [formData, setFormData] = useState<TaskFormData>({
+}: {
+	isOpen: boolean;
+	task: Task | null;
+	teamMembers: TeamMember[];
+	onClose: () => void;
+	onSave: (data: TaskFormData, id?: string) => void;
+}) {
+	const [form, setForm] = useState<TaskFormData>({
 		name: "",
 		description: "",
 		responsible_id: "",
@@ -1958,136 +853,151 @@ function AddTaskModal({
 		status: "pending",
 	});
 
-	if (!isOpen) return null;
+	useEffect(() => {
+		if (!isOpen) return;
+		if (task) {
+			const owner = teamMembers.find(
+				(m) => `${m.firstName} ${m.lastName}` === task.responsible,
+			);
+			setForm({
+				name: task.name,
+				description: task.description || "",
+				responsible_id: owner?.user_id || "",
+				deadline: task.deadline?.slice(0, 10) || "",
+				status: task.status,
+			});
+		} else {
+			setForm({
+				name: "",
+				description: "",
+				responsible_id: "",
+				deadline: "",
+				status: "pending",
+			});
+		}
+	}, [isOpen, task, teamMembers]);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!formData.name || !formData.responsible_id || !formData.deadline) {
+		if (!form.name || !form.responsible_id || !form.deadline) {
 			toast.error("Wypełnij wszystkie wymagane pola");
 			return;
 		}
-		onSave(formData);
+		onSave(form, task?.id);
 		onClose();
 	};
 
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Dodaj zadanie</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Nazwa zadania *</label>
+		<ModalShell
+			isOpen={isOpen}
+			title={task ? "Edytuj zadanie" : "Dodaj zadanie"}
+			onClose={onClose}
+		>
+			<form onSubmit={handleSubmit} className={styles.modalForm}>
+				<div className={styles.modalBody}>
+					<div className={styles.field}>
+						<label className={styles.label}>Nazwa zadania *</label>
 						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.name}
-							onChange={(e) =>
-								setFormData({ ...formData, name: e.target.value })
-							}
+							className={styles.input}
+							value={form.name}
+							onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
 							required
 						/>
 					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
+					<div className={styles.field}>
+						<label className={styles.label}>Osoba odpowiedzialna *</label>
 						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
+							className={styles.select}
+							value={form.responsible_id}
 							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
+								setForm((p) => ({ ...p, responsible_id: e.target.value }))
 							}
 							required
 						>
 							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
+							{teamMembers.map((m) => (
+								<option key={m.id} value={m.user_id}>
+									{m.firstName} {m.lastName}
 								</option>
 							))}
 						</select>
 					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Termin *</label>
+					<div className={styles.modalRow}>
+						<div className={styles.field}>
+							<label className={styles.label}>Termin *</label>
 							<input
 								type="date"
-								className={styles.modal__input}
-								value={formData.deadline}
+								className={styles.input}
+								value={form.deadline}
 								onChange={(e) =>
-									setFormData({ ...formData, deadline: e.target.value })
+									setForm((p) => ({ ...p, deadline: e.target.value }))
 								}
 								required
 							/>
 						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Status</label>
+						<div className={styles.field}>
+							<label className={styles.label}>Status</label>
 							<select
-								className={styles.modal__select}
-								value={formData.status}
+								className={styles.select}
+								value={form.status}
 								onChange={(e) =>
-									setFormData({
-										...formData,
-										status: e.target.value as TaskStatus,
-									})
+									setForm((p) => ({ ...p, status: e.target.value as TaskStatus }))
 								}
 							>
-								{Object.entries(TASK_STATUS_LABELS).map(([key, label]) => (
-									<option key={key} value={key}>
-										{label}
+								{Object.entries(TASK_STATUS_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
 									</option>
 								))}
 							</select>
 						</div>
 					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Opis</label>
+					<div className={styles.field}>
+						<label className={styles.label}>Opis</label>
 						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.description}
-							onChange={(e) =>
-								setFormData({ ...formData, description: e.target.value })
-							}
+							className={styles.textarea}
 							rows={3}
+							value={form.description}
+							onChange={(e) =>
+								setForm((p) => ({ ...p, description: e.target.value }))
+							}
 						/>
 					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Dodaj zadanie
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
+				</div>
+				<div className={styles.modalFooter}>
+					<button
+						type="button"
+						className={`${styles.btn} ${styles.btnSecondary}`}
+						onClick={onClose}
+					>
+						Anuluj
+					</button>
+					<button
+						type="submit"
+						className={`${styles.btn} ${styles.btnPrimary}`}
+					>
+						{task ? "Zapisz zmiany" : "Dodaj zadanie"}
+					</button>
+				</div>
+			</form>
+		</ModalShell>
 	);
 }
 
-interface AddContactModalProps {
-	isOpen: boolean;
-	onClose: () => void;
-	onSave: (data: ContactFormData) => void;
-	teamMembers: TeamMember[];
-}
-
-function AddContactModal({
+function ContactModal({
 	isOpen,
+	contact,
+	teamMembers,
 	onClose,
 	onSave,
-	teamMembers,
-}: AddContactModalProps) {
-	const [formData, setFormData] = useState<ContactFormData>({
+}: {
+	isOpen: boolean;
+	contact: MediaContact | null;
+	teamMembers: TeamMember[];
+	onClose: () => void;
+	onSave: (data: ContactFormData, id?: string) => void;
+}) {
+	const [form, setForm] = useState<ContactFormData>({
 		name: "",
 		channel: "",
 		responsible_id: "",
@@ -2096,616 +1006,790 @@ function AddContactModal({
 		notes: "",
 	});
 
-	if (!isOpen) return null;
+	useEffect(() => {
+		if (!isOpen) return;
+		if (contact) {
+			const owner = teamMembers.find(
+				(m) => `${m.firstName} ${m.lastName}` === contact.responsible,
+			);
+			setForm({
+				name: contact.name,
+				channel: contact.channel,
+				responsible_id: owner?.user_id || "",
+				email: contact.email || "",
+				phone: contact.phone || "",
+				notes: contact.notes || "",
+			});
+		} else {
+			setForm({
+				name: "",
+				channel: "",
+				responsible_id: "",
+				email: "",
+				phone: "",
+				notes: "",
+			});
+		}
+	}, [isOpen, contact, teamMembers]);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!formData.name || !formData.channel || !formData.responsible_id) {
+		if (!form.name || !form.channel || !form.responsible_id) {
 			toast.error("Wypełnij wszystkie wymagane pola");
 			return;
 		}
-		onSave(formData);
+		onSave(form, contact?.id);
 		onClose();
 	};
 
 	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Dodaj kontakt</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Nazwa kontaktu *</label>
+		<ModalShell
+			isOpen={isOpen}
+			title={contact ? "Edytuj kontakt" : "Dodaj kontakt"}
+			onClose={onClose}
+		>
+			<form onSubmit={handleSubmit} className={styles.modalForm}>
+				<div className={styles.modalBody}>
+					<div className={styles.field}>
+						<label className={styles.label}>Nazwa kontaktu *</label>
 						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.name}
-							onChange={(e) =>
-								setFormData({ ...formData, name: e.target.value })
-							}
+							className={styles.input}
+							value={form.name}
+							onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
 							required
 						/>
 					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Kanał *</label>
+					<div className={styles.field}>
+						<label className={styles.label}>Kanał *</label>
 						<input
-							type="text"
-							className={styles.modal__input}
-							value={formData.channel}
+							className={styles.input}
+							value={form.channel}
 							onChange={(e) =>
-								setFormData({ ...formData, channel: e.target.value })
+								setForm((p) => ({ ...p, channel: e.target.value }))
 							}
 							placeholder="np. TVN, Prasa, Radio..."
 							required
 						/>
 					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>
-							Osoba odpowiedzialna *
-						</label>
+					<div className={styles.field}>
+						<label className={styles.label}>Osoba odpowiedzialna *</label>
 						<select
-							className={styles.modal__select}
-							value={formData.responsible_id}
+							className={styles.select}
+							value={form.responsible_id}
 							onChange={(e) =>
-								setFormData({ ...formData, responsible_id: e.target.value })
+								setForm((p) => ({ ...p, responsible_id: e.target.value }))
 							}
 							required
 						>
 							<option value="">Wybierz osobę</option>
-							{teamMembers.map((member) => (
-								<option key={member.id} value={member.user_id}>
-									{member.firstName} {member.lastName}
+							{teamMembers.map((m) => (
+								<option key={m.id} value={m.user_id}>
+									{m.firstName} {m.lastName}
 								</option>
 							))}
 						</select>
 					</div>
-					<div className={styles.modal__row}>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Email</label>
+					<div className={styles.modalRow}>
+						<div className={styles.field}>
+							<label className={styles.label}>E-mail</label>
 							<input
 								type="email"
-								className={styles.modal__input}
-								value={formData.email}
+								className={styles.input}
+								value={form.email}
 								onChange={(e) =>
-									setFormData({ ...formData, email: e.target.value })
+									setForm((p) => ({ ...p, email: e.target.value }))
 								}
 							/>
 						</div>
-						<div className={styles.modal__field}>
-							<label className={styles.modal__label}>Telefon</label>
+						<div className={styles.field}>
+							<label className={styles.label}>Telefon</label>
 							<input
 								type="tel"
-								className={styles.modal__input}
-								value={formData.phone}
+								className={styles.input}
+								value={form.phone}
 								onChange={(e) =>
-									setFormData({ ...formData, phone: e.target.value })
+									setForm((p) => ({ ...p, phone: e.target.value }))
 								}
 							/>
 						</div>
 					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Notatki</label>
+					<div className={styles.field}>
+						<label className={styles.label}>Notatki</label>
 						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={formData.notes}
-							onChange={(e) =>
-								setFormData({ ...formData, notes: e.target.value })
-							}
+							className={styles.textarea}
 							rows={3}
+							value={form.notes}
+							onChange={(e) =>
+								setForm((p) => ({ ...p, notes: e.target.value }))
+							}
 						/>
 					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Dodaj kontakt
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-
-function TeamSection({
-	members,
-	canManage,
-	onAddMember,
-	onEditMember,
-	onDeleteMember,
-}: TeamSectionProps) {
-	const [searchTerm, setSearchTerm] = useState("");
-	const [selectedRole, setSelectedRole] = useState<SocialRole | "all">("all");
-
-	const filteredMembers = useMemo(() => {
-		return members.filter((member) => {
-			const matchesSearch =
-				member.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-				member.lastName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-				member.province.toLowerCase().includes(searchTerm.toLowerCase());
-			const matchesRole =
-				selectedRole === "all" || member.role === selectedRole;
-			return matchesSearch && matchesRole;
-		});
-	}, [members, searchTerm, selectedRole]);
-
-	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>Zespół Social Media</h2>
-					<p className={styles.section__subtitle}>
-						Osoby odpowiedzialne za prowadzenie kanałów organizacji.
-					</p>
 				</div>
-				{canManage && (
-					<button className={styles.section__addBtn} onClick={onAddMember}>
-						<Plus size={18} />
-						Dodaj członka
+				<div className={styles.modalFooter}>
+					<button
+						type="button"
+						className={`${styles.btn} ${styles.btnSecondary}`}
+						onClick={onClose}
+					>
+						Anuluj
 					</button>
-				)}
-			</div>
-			<div className={styles.section__filters}>
-				<div className={styles.section__search}>
-					<Search size={18} className={styles.section__searchIcon} />
-					<input
-						type="text"
-						className={styles.section__searchInput}
-						placeholder="Szukaj po imieniu, nazwisku, województwie..."
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-				</div>
-				<select
-					className={styles.section__select}
-					value={selectedRole}
-					onChange={(e) =>
-						setSelectedRole(e.target.value as SocialRole | "all")
-					}
-				>
-					<option value="all">Wszystkie role</option>
-					{Object.entries(ROLE_LABELS).map(([key, label]) => (
-						<option key={key} value={key}>
-							{label}
-						</option>
-					))}
-				</select>
-			</div>
-			<div className={styles.teamGrid}>
-				{filteredMembers.map((member) => (
-					<div key={member.id} className={styles.teamCard}>
-						<div className={styles.teamCard__avatar}>
-							{member.avatar || member.firstName[0] + member.lastName[0]}
-						</div>
-						<div className={styles.teamCard__info}>
-							<h3 className={styles.teamCard__name}>
-								{member.firstName} {member.lastName}
-							</h3>
-							<div className={styles.teamCard__role}>
-								{ROLE_ICONS[member.role]}
-								{ROLE_LABELS[member.role]}
-							</div>
-							<div className={styles.teamCard__details}>
-								{member.province && (
-									<span>
-										<MapPin size={14} />
-										{member.province}
-									</span>
-								)}
-								{member.team && (
-									<span>
-										<Briefcase size={14} />
-										{member.team}
-									</span>
-								)}
-							</div>
-							<div className={styles.teamCard__contact}>
-								<a
-									href={`mailto:${member.email}`}
-									className={styles.teamCard__link}
-									title={member.email}
-								>
-									<Mail size={14} />
-									<span className={styles.teamCard__email}>{member.email}</span>
-								</a>
-
-								{member.phone && (
-									<a
-										href={`tel:${member.phone}`}
-										className={styles.teamCard__link}
-										title={member.phone}
-									>
-										<Phone size={14} />
-										<span className={styles.teamCard__phone}>
-											{member.phone}
-										</span>
-									</a>
-								)}
-							</div>
-						</div>
-						<div className={styles.teamCard__status}>
-							<span
-								className={
-									member.status === "vacation"
-										? styles.statusVacation
-										: styles.statusActive
-								}
-							>
-								{member.status === "vacation" ? "Urlop" : "Aktywny"}
-							</span>
-						</div>
-						{canManage && (
-							<div className={styles.teamCard__actions}>
-								<button
-									className={styles.teamCard__editBtn}
-									onClick={() => onEditMember?.(member)}
-									title="Edytuj"
-								>
-									<Edit size={14} />
-								</button>
-								<button
-									className={styles.teamCard__deleteBtn}
-									onClick={() => onDeleteMember?.(member.id)}
-									title="Usuń"
-								>
-									<Trash2 size={14} />
-								</button>
-							</div>
-						)}
-					</div>
-				))}
-			</div>
-		</section>
-	);
-}
-
-function CreatorsSection({
-	creators,
-	canManage,
-	onAddCreator,
-	onEditCreator,
-	onDeleteCreator,
-}: CreatorsSectionProps) {
-	const [searchTerm, setSearchTerm] = useState("");
-
-	const filteredCreators = useMemo(() => {
-		return creators.filter((c) =>
-			(c.firstName + " " + c.lastName)
-				.toLowerCase()
-				.includes(searchTerm.toLowerCase()),
-		);
-	}, [creators, searchTerm]);
-
-	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>Twórcy rolek</h2>
-					<p className={styles.section__subtitle}>
-						Osoby, które chcą regularnie nagrywać materiały wideo.
-					</p>
-				</div>
-
-				{canManage && (
-					<button className={styles.section__addBtn} onClick={onAddCreator}>
-						<Plus size={18} />
-						Dodaj twórcę
+					<button
+						type="submit"
+						className={`${styles.btn} ${styles.btnPrimary}`}
+					>
+						{contact ? "Zapisz zmiany" : "Dodaj kontakt"}
 					</button>
-				)}
-			</div>
-			<div className={styles.section__filters}>
-				<div className={styles.section__search}>
-					<Search size={18} className={styles.section__searchIcon} />
-					<input
-						type="text"
-						className={styles.section__searchInput}
-						placeholder="Szukaj po imieniu, nazwisku..."
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
 				</div>
-			</div>
-			<div className={styles.creatorsGrid}>
-				{filteredCreators.map((creator) => (
-					<div key={creator.id} className={styles.creatorCard}>
-						<div className={styles.creatorCard__avatar}>
-							{creator.firstName[0] + creator.lastName[0]}
-						</div>
-						<div className={styles.creatorCard__info}>
-							<h3 className={styles.creatorCard__name}>
-								{creator.firstName} {creator.lastName}
-							</h3>
-							<div className={styles.creatorCard__details}>
-								{creator.province && (
-									<span>
-										<MapPin size={14} />
-										{creator.province}
-									</span>
-								)}
-								{creator.team && (
-									<span>
-										<Briefcase size={14} />
-										{creator.team}
-									</span>
-								)}
-							</div>
-							<div className={styles.creatorCard__availability}>
-								<Clock size={14} />
-								{creator.availability}
-							</div>
-							<div className={styles.creatorCard__experience}>
-								<Star size={14} />
-								Doświadczenie: {creator.experience === "none" && "Brak"}
-								{creator.experience === "beginner" && "Początkujący"}
-								{creator.experience === "intermediate" && "Średniozaawansowany"}
-								{creator.experience === "advanced" && "Zaawansowany"}
-							</div>
-						</div>
-						{canManage && (
-							<div className={styles.creatorCard__actions}>
-								<button
-									className={styles.creatorCard__editBtn}
-									onClick={() => onEditCreator?.(creator)}
-									title="Edytuj"
-								>
-									<Edit size={14} />
-								</button>
-								<button
-									className={styles.creatorCard__deleteBtn}
-									onClick={() => onDeleteCreator?.(creator.id)}
-									title="Usuń"
-								>
-									<Trash2 size={14} />
-								</button>
-							</div>
-						)}
-					</div>
-				))}
-			</div>
-		</section>
+			</form>
+		</ModalShell>
 	);
 }
 
-function PublicationsSection({
-	publications,
-	canManage,
-	onAddPublication,
-	onEditPublication,
-	onDeletePublication,
-}: PublicationsSectionProps) {
-	const [searchTerm, setSearchTerm] = useState("");
-	const [selectedStatus, setSelectedStatus] = useState<
-		PublicationStatus | "all"
-	>("all");
-	const [selectedPlatform, setSelectedPlatform] = useState<Platform | "all">(
-		"all",
+export default function SocialMedia({ title }: { title?: string }) {
+	const [activeSection, setActiveSection] = useState<SectionKey>("team");
+	const [loading, setLoading] = useState(true);
+	const [refreshing, setRefreshing] = useState(false);
+	const [canManage, setCanManage] = useState(false);
+
+	const [members, setMembers] = useState<TeamMember[]>([]);
+	const [creators, setCreators] = useState<ContentCreator[]>([]);
+	const [publications, setPublications] = useState<Publication[]>([]);
+	const [materials, setMaterials] = useState<Material[]>([]);
+	const [tasks, setTasks] = useState<Task[]>([]);
+	const [contacts, setContacts] = useState<MediaContact[]>([]);
+	const [greenScreen, setGreenScreen] = useState<GreenScreenEntry[]>([]);
+	const [onboardingContacts, setOnboardingContacts] = useState<
+		OnboardingContact[]
+	>([]);
+	const [availableUsers, setAvailableUsers] = useState<SimpleUser[]>([]);
+
+	// Filtry lokalne
+	const [teamQuery, setTeamQuery] = useState("");
+	const [teamRole, setTeamRole] = useState<SocialRole | "all">("all");
+	const [creatorQuery, setCreatorQuery] = useState("");
+	const [pubQuery, setPubQuery] = useState("");
+	const [pubStatus, setPubStatus] = useState<PublicationStatus | "all">("all");
+	const [pubPlatform, setPubPlatform] = useState<Platform | "all">("all");
+	const [taskQuery, setTaskQuery] = useState("");
+	const [taskStatus, setTaskStatus] = useState<TaskStatus | "all">("all");
+	const [gsQuery, setGsQuery] = useState("");
+	const [onboardQuery, setOnboardQuery] = useState("");
+
+	// Modale
+	const [memberModalOpen, setMemberModalOpen] = useState(false);
+	const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
+	const [memberUserId, setMemberUserId] = useState("");
+	const [memberRole, setMemberRole] = useState<SocialRole>("content_creator");
+
+	const [creatorModalOpen, setCreatorModalOpen] = useState(false);
+	const [editingCreator, setEditingCreator] = useState<ContentCreator | null>(
+		null,
+	);
+	const [creatorForm, setCreatorForm] = useState<CreatorFormData>({
+		user_id: "",
+		availability: "",
+		experience: "beginner",
+	});
+
+	const [materialModalOpen, setMaterialModalOpen] = useState(false);
+	const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
+
+	const [pubModalOpen, setPubModalOpen] = useState(false);
+	const [editingPub, setEditingPub] = useState<Publication | null>(null);
+
+	const [taskModalOpen, setTaskModalOpen] = useState(false);
+	const [editingTask, setEditingTask] = useState<Task | null>(null);
+
+	const [contactModalOpen, setContactModalOpen] = useState(false);
+	const [editingContact, setEditingContact] = useState<MediaContact | null>(
+		null,
 	);
 
-	const filteredPublications = useMemo(() => {
-		return publications.filter((p) => {
-			const matchesSearch = p.title
-				.toLowerCase()
-				.includes(searchTerm.toLowerCase());
-			const matchesStatus =
-				selectedStatus === "all" || p.status === selectedStatus;
-			const matchesPlatform =
-				selectedPlatform === "all" || p.platform === selectedPlatform;
-			return matchesSearch && matchesStatus && matchesPlatform;
-		});
-	}, [publications, searchTerm, selectedStatus, selectedPlatform]);
+	const [gsModalOpen, setGsModalOpen] = useState(false);
+	const [editingGs, setEditingGs] = useState<GreenScreenEntry | null>(null);
+	const [gsForm, setGsForm] = useState({
+		userId: "",
+		takenAt: "",
+		notes: "",
+		photoUrl: "",
+	});
 
-	const formatDate = (date: string) => {
-		return new Date(date).toLocaleDateString("pl-PL", {
-			year: "numeric",
-			month: "short",
-			day: "numeric",
-		});
+	const [confirmState, setConfirmState] = useState<{
+		isOpen: boolean;
+		title: string;
+		message: string;
+		onConfirm: () => Promise<void>;
+	}>({
+		isOpen: false,
+		title: "",
+		message: "",
+		onConfirm: async () => {},
+	});
+
+	const askConfirm = (
+		title: string,
+		message: string,
+		onConfirm: () => Promise<void>,
+	) => {
+		setConfirmState({ isOpen: true, title, message, onConfirm });
 	};
 
-	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>Planowanie publikacji</h2>
-					<p className={styles.section__subtitle}>
-						Organizacja przyszłych publikacji w mediach społecznościowych.
-					</p>
-				</div>
-				{canManage && (
-					<button className={styles.section__addBtn} onClick={onAddPublication}>
-						<Plus size={18} />
-						Dodaj publikację
-					</button>
-				)}
-			</div>
-			<div className={styles.section__filters}>
-				<div className={styles.section__search}>
-					<Search size={18} className={styles.section__searchIcon} />
-					<input
-						type="text"
-						className={styles.section__searchInput}
-						placeholder="Szukaj po tytule..."
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-				</div>
-				<select
-					className={styles.section__select}
-					value={selectedStatus}
-					onChange={(e) =>
-						setSelectedStatus(e.target.value as PublicationStatus | "all")
-					}
-				>
-					<option value="all">Wszystkie statusy</option>
-					{Object.entries(STATUS_LABELS).map(([key, label]) => (
-						<option key={key} value={key}>
-							{label}
-						</option>
-					))}
-				</select>
-				<select
-					className={styles.section__select}
-					value={selectedPlatform}
-					onChange={(e) =>
-						setSelectedPlatform(e.target.value as Platform | "all")
-					}
-				>
-					<option value="all">Wszystkie platformy</option>
-					{Object.entries(PLATFORM_LABELS).map(([key, label]) => (
-						<option key={key} value={key}>
-							{label}
-						</option>
-					))}
-				</select>
-			</div>
-			<div className={styles.publicationsGrid}>
-				{filteredPublications.map((pub) => (
-					<div key={pub.id} className={styles.publicationCard}>
-						<div className={styles.publicationCard__header}>
-							<h3 className={styles.publicationCard__title}>{pub.title}</h3>
-							<div className={styles.publicationCard__actions}>
-								<span
-									className={`${styles.publicationCard__status} ${styles[STATUS_COLORS[pub.status]]}`}
-								>
-									{STATUS_LABELS[pub.status]}
-								</span>
-								{canManage && (
-									<>
-										<button
-											className={styles.publicationCard__editBtn}
-											onClick={() => onEditPublication?.(pub)}
-											title="Edytuj"
-										>
-											<Edit size={14} />
-										</button>
-										<button
-											className={styles.publicationCard__deleteBtn}
-											onClick={() => onDeletePublication?.(pub.id)}
-											title="Usuń"
-										>
-											<Trash2 size={14} />
-										</button>
-									</>
-								)}
-							</div>
-						</div>
-						<div className={styles.publicationCard__body}>
-							<div className={styles.publicationCard__meta}>
-								<span>
-									{PLATFORM_ICONS[pub.platform]}
-									{PLATFORM_LABELS[pub.platform]}
-								</span>
-								<span>
-									<Tag size={14} />
-									{CONTENT_TYPE_LABELS[pub.type]}
-								</span>
-								<span>
-									<User size={14} />
-									{pub.responsible}
-								</span>
-								<span>
-									<Calendar size={14} />
-									{formatDate(pub.dueDate)}
-								</span>
-							</div>
-							{pub.description && (
-								<p className={styles.publicationCard__description}>
-									{pub.description}
-								</p>
-							)}
-						</div>
-					</div>
-				))}
-			</div>
-		</section>
-	);
-}
+	const loadAll = useCallback(async (isRefresh = false) => {
+		try {
+			if (isRefresh) setRefreshing(true);
+			else setLoading(true);
 
-function MaterialsBoard({
-	materials,
-	canManage = false,
-	onAddMaterial,
-	onEditMaterial,
-	onDeleteMaterial,
-}: MaterialsBoardProps) {
-	const stages: MaterialStage[] = [
-		"ideas",
-		"recording",
-		"editing",
-		"approval",
-		"ready",
-	];
+			const headers = getAuthHeaders();
+			const profileRes = await fetch("/api/profile", { headers });
+			if (profileRes.ok) {
+				const profile = await profileRes.json();
+				const role = String(profile?.role || "").toLowerCase();
+				setCanManage(
+					role === "admin" || role === "coordinator" || role === "board" || role === "zarząd",
+				);
+			}
 
-	const getMaterialsByStage = (stage: MaterialStage) => {
-		return materials.filter((m) => m.stage === stage);
-	};
+			const [
+				membersRes,
+				creatorsRes,
+				pubsRes,
+				materialsRes,
+				tasksRes,
+				contactsRes,
+				usersRes,
+				gsRes,
+				onboardRes,
+			] = await Promise.all([
+				fetch("/api/social/members", { headers }),
+				fetch("/api/social/creators", { headers }),
+				fetch("/api/social/publications", { headers }),
+				fetch("/api/social/materials", { headers }),
+				fetch("/api/social/tasks", { headers }),
+				fetch("/api/social/contacts", { headers }),
+				fetch("/api/users", { headers }),
+				fetch("/api/social/green-screen", { headers }),
+				fetch("/api/admin/onboarding-contacts", { headers }),
+			]);
 
-	const getPriorityColor = (priority: string) => {
-		switch (priority) {
-			case "high":
-				return styles.priorityHigh;
-			case "medium":
-				return styles.priorityMedium;
-			case "low":
-				return styles.priorityLow;
-			default:
-				return "";
+			if (membersRes.ok) setMembers(await membersRes.json());
+			if (creatorsRes.ok) setCreators(await creatorsRes.json());
+			if (pubsRes.ok) setPublications(await pubsRes.json());
+			if (materialsRes.ok) setMaterials(await materialsRes.json());
+			if (tasksRes.ok) setTasks(await tasksRes.json());
+			if (contactsRes.ok) setContacts(await contactsRes.json());
+			if (usersRes.ok) setAvailableUsers(await usersRes.json());
+			if (gsRes.ok) setGreenScreen(await gsRes.json());
+			if (onboardRes.ok) setOnboardingContacts(await onboardRes.json());
+		} catch (err) {
+			logger.error("[SocialMedia] Błąd pobierania danych:", err);
+			toast.error("Nie udało się pobrać danych");
+		} finally {
+			setLoading(false);
+			setRefreshing(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		loadAll(false);
+	}, [loadAll]);
+
+	// CRUD: Zespół
+	const saveMember = async (e: React.FormEvent) => {
+		e.preventDefault();
+		try {
+			if (editingMember) {
+				const res = await fetch(`/api/social/members/${editingMember.id}`, {
+					method: "PUT",
+					headers: getAuthHeaders(),
+					body: JSON.stringify({ role: memberRole }),
+				});
+				if (!res.ok) throw new Error("Błąd aktualizacji");
+				const updated = await res.json();
+				setMembers((prev) =>
+					prev.map((m) => (m.id === editingMember.id ? updated : m)),
+				);
+				toast.success("Członek zaktualizowany");
+			} else {
+				if (!memberUserId) {
+					toast.error("Wybierz użytkownika");
+					return;
+				}
+				const res = await fetch("/api/social/members", {
+					method: "POST",
+					headers: getAuthHeaders(),
+					body: JSON.stringify({ user_id: memberUserId, role: memberRole }),
+				});
+				if (!res.ok) throw new Error("Błąd dodawania");
+				toast.success("Członek dodany");
+				await loadAll(true);
+			}
+			setMemberModalOpen(false);
+			setEditingMember(null);
+		} catch {
+			toast.error("Nie udało się zapisać członka zespołu");
 		}
 	};
 
+	// CRUD: Twórcy
+	const saveCreator = async (e: React.FormEvent) => {
+		e.preventDefault();
+		try {
+			if (editingCreator) {
+				const res = await fetch(`/api/social/creators/${editingCreator.id}`, {
+					method: "PUT",
+					headers: getAuthHeaders(),
+					body: JSON.stringify({
+						availability: creatorForm.availability,
+						experience: creatorForm.experience,
+					}),
+				});
+				if (!res.ok) throw new Error("Błąd aktualizacji");
+				const updated = await res.json();
+				setCreators((prev) =>
+					prev.map((c) => (c.id === editingCreator.id ? updated : c)),
+				);
+				toast.success("Twórca zaktualizowany");
+			} else {
+				if (!creatorForm.user_id || !creatorForm.availability) {
+					toast.error("Wypełnij wymagane pola");
+					return;
+				}
+				const res = await fetch("/api/social/creators", {
+					method: "POST",
+					headers: getAuthHeaders(),
+					body: JSON.stringify(creatorForm),
+				});
+				if (!res.ok) throw new Error("Błąd dodawania");
+				const created = await res.json();
+				setCreators((prev) => [...prev, created]);
+				toast.success("Twórca dodany");
+			}
+			setCreatorModalOpen(false);
+			setEditingCreator(null);
+		} catch {
+			toast.error("Nie udało się zapisać twórcy");
+		}
+	};
+
+	// CRUD: Materiały
+	const saveMaterial = async (data: MaterialFormData, id?: string) => {
+		try {
+			const res = await fetch(
+				id ? `/api/social/materials/${id}` : "/api/social/materials",
+				{
+					method: id ? "PUT" : "POST",
+					headers: getAuthHeaders(),
+					body: JSON.stringify(data),
+				},
+			);
+			if (!res.ok) throw new Error("Błąd zapisu");
+			const saved = await res.json();
+			setMaterials((prev) =>
+				id ? prev.map((m) => (m.id === id ? saved : m)) : [...prev, saved],
+			);
+			toast.success(id ? "Materiał zaktualizowany" : "Materiał dodany");
+		} catch {
+			toast.error("Nie udało się zapisać materiału");
+		}
+	};
+
+	// CRUD: Publikacje
+	const savePublication = async (data: PublicationFormData, id?: string) => {
+		try {
+			const res = await fetch(
+				id ? `/api/social/publications/${id}` : "/api/social/publications",
+				{
+					method: id ? "PUT" : "POST",
+					headers: getAuthHeaders(),
+					body: JSON.stringify(data),
+				},
+			);
+			if (!res.ok) throw new Error("Błąd zapisu");
+			const saved = await res.json();
+			setPublications((prev) =>
+				id ? prev.map((p) => (p.id === id ? saved : p)) : [...prev, saved],
+			);
+			toast.success(id ? "Publikacja zaktualizowana" : "Publikacja dodana");
+		} catch {
+			toast.error("Nie udało się zapisać publikacji");
+		}
+	};
+
+	// CRUD: Zadania
+	const saveTask = async (data: TaskFormData, id?: string) => {
+		try {
+			const res = await fetch(
+				id ? `/api/social/tasks/${id}` : "/api/social/tasks",
+				{
+					method: id ? "PUT" : "POST",
+					headers: getAuthHeaders(),
+					body: JSON.stringify(data),
+				},
+			);
+			if (!res.ok) throw new Error("Błąd zapisu");
+			const saved = await res.json();
+			setTasks((prev) =>
+				id ? prev.map((t) => (t.id === id ? saved : t)) : [...prev, saved],
+			);
+			toast.success(id ? "Zadanie zaktualizowane" : "Zadanie dodane");
+		} catch {
+			toast.error("Nie udało się zapisać zadania");
+		}
+	};
+
+	// CRUD: Kontakty
+	const saveContact = async (data: ContactFormData, id?: string) => {
+		try {
+			const res = await fetch(
+				id ? `/api/social/contacts/${id}` : "/api/social/contacts",
+				{
+					method: id ? "PUT" : "POST",
+					headers: getAuthHeaders(),
+					body: JSON.stringify(data),
+				},
+			);
+			if (!res.ok) throw new Error("Błąd zapisu");
+			const saved = await res.json();
+			setContacts((prev) =>
+				id ? prev.map((c) => (c.id === id ? saved : c)) : [...prev, saved],
+			);
+			toast.success(id ? "Kontakt zaktualizowany" : "Kontakt dodany");
+		} catch {
+			toast.error("Nie udało się zapisać kontaktu");
+		}
+	};
+
+	// CRUD: Green screen
+	const saveGreenScreen = async (e: React.FormEvent) => {
+		e.preventDefault();
+		try {
+			if (editingGs) {
+				const res = await fetch(`/api/social/green-screen/${editingGs.id}`, {
+					method: "PUT",
+					headers: getAuthHeaders(),
+					body: JSON.stringify({
+						takenAt: gsForm.takenAt,
+						notes: gsForm.notes,
+						photoUrl: gsForm.photoUrl,
+					}),
+				});
+				if (!res.ok) throw new Error("Błąd zapisu");
+				const updated = await res.json();
+				setGreenScreen((prev) =>
+					prev.map((item) => (item.id === editingGs.id ? updated : item)),
+				);
+				toast.success("Zapisano wpis");
+			} else {
+				if (!gsForm.userId) {
+					toast.error("Wybierz osobę");
+					return;
+				}
+				const res = await fetch("/api/social/green-screen", {
+					method: "POST",
+					headers: getAuthHeaders(),
+					body: JSON.stringify(gsForm),
+				});
+				if (!res.ok) throw new Error("Błąd dodawania");
+				const created = await res.json();
+				setGreenScreen((prev) => [created, ...prev]);
+				toast.success("Dodano osobę");
+			}
+			setGsModalOpen(false);
+			setEditingGs(null);
+		} catch {
+			toast.error("Nie udało się zapisać wpisu");
+		}
+	};
+
+	const deleteItem = (
+		endpoint: string,
+		label: string,
+		onRemoved: () => void,
+	) => {
+		askConfirm(
+			`Usuń ${label}`,
+			`Czy na pewno chcesz usunąć ten element? Tej operacji nie można cofnąć.`,
+			async () => {
+				const res = await fetch(endpoint, {
+					method: "DELETE",
+					headers: getAuthHeaders(),
+				});
+				if (!res.ok) {
+					toast.error("Nie udało się usunąć elementu");
+					return;
+				}
+				onRemoved();
+				toast.success("Usunięto");
+			},
+		);
+	};
+
+	const filteredMembers = useMemo(() => {
+		const q = teamQuery.trim().toLowerCase();
+		return members.filter((m) => {
+			if (teamRole !== "all" && m.role !== teamRole) return false;
+			if (!q) return true;
+			return `${m.firstName} ${m.lastName} ${m.province} ${m.team}`
+				.toLowerCase()
+				.includes(q);
+		});
+	}, [members, teamQuery, teamRole]);
+
+	const filteredCreators = useMemo(() => {
+		const q = creatorQuery.trim().toLowerCase();
+		if (!q) return creators;
+		return creators.filter((c) =>
+			`${c.firstName} ${c.lastName} ${c.province} ${c.availability}`
+				.toLowerCase()
+				.includes(q),
+		);
+	}, [creators, creatorQuery]);
+
+	const filteredPubs = useMemo(() => {
+		const q = pubQuery.trim().toLowerCase();
+		return publications.filter((p) => {
+			if (pubStatus !== "all" && p.status !== pubStatus) return false;
+			if (pubPlatform !== "all" && p.platform !== pubPlatform) return false;
+			if (!q) return true;
+			return `${p.title} ${p.responsible}`.toLowerCase().includes(q);
+		});
+	}, [publications, pubQuery, pubStatus, pubPlatform]);
+
+	const filteredTasks = useMemo(() => {
+		const q = taskQuery.trim().toLowerCase();
+		return tasks.filter((t) => {
+			if (taskStatus !== "all" && t.status !== taskStatus) return false;
+			if (!q) return true;
+			return `${t.name} ${t.responsible}`.toLowerCase().includes(q);
+		});
+	}, [tasks, taskQuery, taskStatus]);
+
+	const filteredGs = useMemo(() => {
+		const q = gsQuery.trim().toLowerCase();
+		if (!q) return greenScreen;
+		return greenScreen.filter((e) =>
+			`${e.firstName} ${e.lastName} ${e.email}`.toLowerCase().includes(q),
+		);
+	}, [greenScreen, gsQuery]);
+
+	const filteredOnboarding = useMemo(() => {
+		const withData = onboardingContacts.filter(
+			(c) =>
+				c.salaContacts.length > 0 ||
+				c.mpContacts.length > 0 ||
+				c.institutionContacts.length > 0 ||
+				c.otherContacts.length > 0,
+		);
+		const q = onboardQuery.trim().toLowerCase();
+		if (!q) return withData;
+		return withData.filter((c) =>
+			[
+				c.userName,
+				c.email,
+				c.phone || "",
+				c.province,
+				...c.salaContacts,
+				...c.mpContacts,
+				...c.institutionContacts,
+				...c.otherContacts,
+			]
+				.join(" ")
+				.toLowerCase()
+				.includes(q),
+		);
+	}, [onboardingContacts, onboardQuery]);
+
+	const sectionCounts: Record<SectionKey, number> = {
+		team: members.length,
+		creators: creators.length,
+		materials: materials.length,
+		publications: publications.length,
+		tasks: tasks.length,
+		contacts: contacts.length,
+		greenscreen: greenScreen.length,
+		onboarding: filteredOnboarding.length,
+	};
+
+	if (loading) {
+		return <div className={styles.stateBox}>Ładowanie modułu Social Media…</div>;
+	}
+
 	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>Tablica materiałów</h2>
-					<p className={styles.section__subtitle}>
-						Organizacja pracy zespołu - etapy realizacji materiałów.
+		<div className={styles.wrapper}>
+			<div className={styles.topBar}>
+				<div className={styles.headerText}>
+					<h2 className={styles.title}>{title ?? "Social Media"}</h2>
+					<p className={styles.subtitle}>
+						Koordynacja zespołu, publikacji, materiałów i kontaktów medialnych.
 					</p>
 				</div>
-				{canManage && (
-					<button className={styles.section__addBtn} onClick={onAddMaterial}>
-						<Plus size={18} />
-						Dodaj materiał
+				<div className={styles.toolbarActions}>
+					<button
+						type="button"
+						className={`${styles.btn} ${styles.btnGhost}`}
+						onClick={() => loadAll(true)}
+						disabled={refreshing}
+					>
+						<RefreshCw
+							size={15}
+							className={refreshing ? styles.spinIcon : undefined}
+						/>{" "}
+						Odśwież
 					</button>
-				)}
+				</div>
 			</div>
-			<div className={styles.board}>
-				{stages.map((stage) => (
-					<div key={stage} className={styles.board__column}>
-						<div className={styles.board__columnHeader}>
-							<h3 className={styles.board__columnTitle}>
-								{STAGE_LABELS[stage]}
-							</h3>
-							<span className={styles.board__columnCount}>
-								{getMaterialsByStage(stage).length}
-							</span>
+
+			<div className={styles.metaStrip}>
+				<span>
+					Zespół: <strong>{members.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Twórcy: <strong>{creators.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Materiały: <strong>{materials.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Publikacje: <strong>{publications.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Zadania: <strong>{tasks.length}</strong>
+				</span>
+			</div>
+
+			<nav className={styles.tabs} aria-label="Sekcje Social Media">
+				{SECTIONS.map((sec) => (
+					<button
+						key={sec.key}
+						type="button"
+						className={`${styles.tab} ${
+							activeSection === sec.key ? styles.tabActive : ""
+						}`}
+						onClick={() => setActiveSection(sec.key)}
+					>
+						{sec.label}
+						<span className={styles.tabCount}>{sectionCounts[sec.key]}</span>
+					</button>
+				))}
+			</nav>
+
+			<section className={styles.panel}>
+				{activeSection === "team" && (
+					<>
+						<div className={styles.toolbar}>
+							<div className={styles.searchBox}>
+								<Search size={16} className={styles.searchIcon} />
+								<input
+									className={styles.searchInput}
+									value={teamQuery}
+									onChange={(e) => setTeamQuery(e.target.value)}
+									placeholder="Szukaj w zespole..."
+								/>
+							</div>
+							<select
+								className={styles.select}
+								value={teamRole}
+								onChange={(e) =>
+									setTeamRole(e.target.value as SocialRole | "all")
+								}
+							>
+								<option value="all">Wszystkie role</option>
+								{Object.entries(ROLE_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
+									</option>
+								))}
+							</select>
+							{canManage && (
+								<button
+									type="button"
+									className={`${styles.btn} ${styles.btnPrimary}`}
+									onClick={() => {
+										setEditingMember(null);
+										setMemberUserId("");
+										setMemberRole("content_creator");
+										setMemberModalOpen(true);
+									}}
+								>
+									<Plus size={15} /> Dodaj członka
+								</button>
+							)}
 						</div>
-						<div className={styles.board__columnBody}>
-							{getMaterialsByStage(stage).map((material) => (
-								<div key={material.id} className={styles.board__card}>
-									<div className={styles.board__cardHeader}>
-										<h4 className={styles.board__cardTitle}>{material.name}</h4>
+						<div className={styles.rows}>
+							{filteredMembers.map((m) => (
+								<div key={m.id} className={styles.rowItem}>
+									<div className={styles.rowMain}>
+										<div className={styles.avatar}>
+											{m.avatar || initials(m.firstName, m.lastName)}
+										</div>
+										<div className={styles.rowContent}>
+											<div className={styles.rowTitle}>
+												{m.firstName} {m.lastName}
+											</div>
+											<div className={styles.rowMeta}>
+												<span className={styles.inlineMeta}>
+													{ROLE_ICONS[m.role]} {ROLE_LABELS[m.role]}
+												</span>
+												{m.province && (
+													<span className={styles.inlineMeta}>
+														<MapPin size={13} /> {m.province}
+													</span>
+												)}
+												{m.team && (
+													<span className={styles.inlineMeta}>
+														<Briefcase size={13} /> {m.team}
+													</span>
+												)}
+												<a href={`mailto:${m.email}`} className={styles.link}>
+													<Mail size={13} /> {m.email}
+												</a>
+												{m.phone && (
+													<a href={`tel:${m.phone}`} className={styles.link}>
+														<Phone size={13} /> {m.phone}
+													</a>
+												)}
+											</div>
+										</div>
+									</div>
+									<div className={styles.rowSide}>
+										<span
+											className={`${styles.badge} ${
+												m.status === "vacation" ? styles.badgeWarn : styles.badgeOk
+											}`}
+										>
+											{m.status === "vacation" ? "Urlop" : "Aktywny"}
+										</span>
 										{canManage && (
-											<div className={styles.board__cardActions}>
+											<div className={styles.rowActions}>
 												<button
-													className={styles.board__cardEditBtn}
-													onClick={() => onEditMaterial?.(material)}
+													type="button"
+													className={styles.iconBtn}
+													onClick={() => {
+														setEditingMember(m);
+														setMemberRole(m.role);
+														setMemberModalOpen(true);
+													}}
 													title="Edytuj"
 												>
 													<Edit size={14} />
 												</button>
 												<button
-													className={styles.board__cardDeleteBtn}
-													onClick={() => onDeleteMaterial?.(material.id)}
+													type="button"
+													className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+													onClick={() =>
+														deleteItem(
+															`/api/social/members/${m.id}`,
+															"członka zespołu",
+															() =>
+																setMembers((prev) =>
+																	prev.filter((x) => x.id !== m.id),
+																),
+														)
+													}
 													title="Usuń"
 												>
 													<Trash2 size={14} />
@@ -2713,1769 +1797,963 @@ function MaterialsBoard({
 											</div>
 										)}
 									</div>
-									<p className={styles.board__cardDescription}>
-										{material.description}
-									</p>
-									<div className={styles.board__cardMeta}>
-										<span>
-											<User size={12} />
-											{material.responsible}
-										</span>
-										<span>
-											<Calendar size={12} />
-											{new Date(material.deadline).toLocaleDateString("pl-PL", {
-												day: "2-digit",
-												month: "2-digit",
-												year: "numeric",
-											})}
-										</span>
-									</div>
-									<span
-										className={`${styles.board__cardPriority} ${getPriorityColor(material.priority)}`}
-									>
-										{material.priority === "high" && "Wysoki"}
-										{material.priority === "medium" && "Średni"}
-										{material.priority === "low" && "Niski"}
-									</span>
 								</div>
 							))}
 						</div>
-					</div>
-				))}
-			</div>
-		</section>
-	);
-}
-
-function TasksSection({
-	tasks,
-	canManage,
-	onAddTask,
-	onEditTask,
-	onDeleteTask,
-}: TasksSectionProps & {
-	onEditTask?: (task: Task) => void;
-	onDeleteTask?: (id: string) => void;
-}) {
-	const [searchTerm, setSearchTerm] = useState("");
-	const [selectedStatus, setSelectedStatus] = useState<TaskStatus | "all">(
-		"all",
-	);
-
-	const filteredTasks = useMemo(() => {
-		return tasks.filter((t) => {
-			const matchesSearch = t.name
-				.toLowerCase()
-				.includes(searchTerm.toLowerCase());
-			const matchesStatus =
-				selectedStatus === "all" || t.status === selectedStatus;
-			return matchesSearch && matchesStatus;
-		});
-	}, [tasks, searchTerm, selectedStatus]);
-
-	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>Zadania zespołu</h2>
-					<p className={styles.section__subtitle}>
-						Lista aktualnych zadań dla osób zajmujących się social mediami.
-					</p>
-				</div>
-				{canManage && (
-					<button className={styles.section__addBtn} onClick={onAddTask}>
-						<Plus size={18} />
-						Dodaj zadanie
-					</button>
+					</>
 				)}
-			</div>
-			<div className={styles.section__filters}>
-				<div className={styles.section__search}>
-					<Search size={18} className={styles.section__searchIcon} />
-					<input
-						type="text"
-						className={styles.section__searchInput}
-						placeholder="Szukaj po nazwie..."
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-				</div>
-				<select
-					className={styles.section__select}
-					value={selectedStatus}
-					onChange={(e) =>
-						setSelectedStatus(e.target.value as TaskStatus | "all")
-					}
-				>
-					<option value="all">Wszystkie statusy</option>
-					{Object.entries(TASK_STATUS_LABELS).map(([key, label]) => (
-						<option key={key} value={key}>
-							{label}
-						</option>
-					))}
-				</select>
-			</div>
-			<div className={styles.tasksGrid}>
-				{filteredTasks.map((task) => (
-					<div key={task.id} className={styles.taskCard}>
-						<div className={styles.taskCard__header}>
-							<h3 className={styles.taskCard__title}>{task.name}</h3>
-							<div className={styles.taskCard__actions}>
-								<span
-									className={`${styles.taskCard__status} ${
-										task.status === "done"
-											? styles.taskStatusDone
-											: task.status === "in_progress"
-												? styles.taskStatusInProgress
-												: styles.taskStatusPending
-									}`}
-								>
-									{TASK_STATUS_LABELS[task.status]}
-								</span>
-								{canManage && (
-									<>
-										<button
-											className={styles.taskCard__editBtn}
-											onClick={() => onEditTask?.(task)}
-											title="Edytuj"
-										>
-											<Edit size={14} />
-										</button>
-										<button
-											className={styles.taskCard__deleteBtn}
-											onClick={() => onDeleteTask?.(task.id)}
-											title="Usuń"
-										>
-											<Trash2 size={14} />
-										</button>
-									</>
-								)}
-							</div>
-						</div>
-						<div className={styles.taskCard__body}>
-							<div className={styles.taskCard__meta}>
-								<span>
-									<User size={14} />
-									{task.responsible}
-								</span>
-								<span>
-									<Calendar size={14} />
-									{new Date(task.deadline).toLocaleDateString("pl-PL")}
-								</span>
-							</div>
-							{task.description && (
-								<p className={styles.taskCard__description}>
-									{task.description}
-								</p>
-							)}
-						</div>
-					</div>
-				))}
-			</div>
-		</section>
-	);
-}
 
-function ContactsSection({
-	contacts,
-	canManage,
-	onAddContact,
-	onEditContact,
-	onDeleteContact,
-}: ContactsSectionProps) {
-	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>Współprace i kontakty</h2>
-					<p className={styles.section__subtitle}>
-						Osoby odpowiedzialne za kontakty medialne.
-					</p>
-				</div>
-				{canManage && (
-					<button className={styles.section__addBtn} onClick={onAddContact}>
-						<Plus size={18} />
-						Dodaj kontakt
-					</button>
-				)}
-			</div>
-			<div className={styles.contactsGrid}>
-				{contacts.map((contact) => (
-					<div key={contact.id} className={styles.contactCard}>
-						<div className={styles.contactCard__header}>
-							<h3 className={styles.contactCard__name}>{contact.name}</h3>
-							<div className={styles.contactCard__actions}>
-								<span className={styles.contactCard__channel}>
-									{contact.channel}
-								</span>
-								{canManage && (
-									<>
-										<button
-											className={styles.contactCard__editBtn}
-											onClick={() => onEditContact?.(contact)}
-											title="Edytuj"
-										>
-											<Edit size={14} />
-										</button>
-										<button
-											className={styles.contactCard__deleteBtn}
-											onClick={() => onDeleteContact?.(contact.id)}
-											title="Usuń"
-										>
-											<Trash2 size={14} />
-										</button>
-									</>
-								)}
-							</div>
-						</div>
-						<div className={styles.contactCard__body}>
-							<div className={styles.contactCard__responsible}>
-								<User size={14} />
-								Osoba odpowiedzialna: <strong>{contact.responsible}</strong>
-							</div>
-							{contact.email && (
-								<a
-									href={`mailto:${contact.email}`}
-									className={styles.contactCard__link}
-								>
-									<Mail size={14} />
-									{contact.email}
-								</a>
-							)}
-							{contact.phone && (
-								<a
-									href={`tel:${contact.phone}`}
-									className={styles.contactCard__link}
-								>
-									<Phone size={14} />
-									{contact.phone}
-								</a>
-							)}
-							{contact.notes && (
-								<p className={styles.contactCard__notes}>{contact.notes}</p>
-							)}
-						</div>
-					</div>
-				))}
-			</div>
-		</section>
-	);
-}
-
-function GreenScreenSection({
-	entries,
-	canManage,
-	onAdd,
-	onEdit,
-	onDelete,
-}: {
-	entries: GreenScreenEntry[];
-	canManage: boolean;
-	onAdd: () => void;
-	onEdit: (entry: GreenScreenEntry) => void;
-	onDelete: (id: string) => void;
-}) {
-	const [searchTerm, setSearchTerm] = useState("");
-
-	const filteredEntries = useMemo(() => {
-		return entries.filter((e) => {
-			const term = searchTerm.toLowerCase();
-			return (
-				`${e.firstName} ${e.lastName}`.toLowerCase().includes(term) ||
-				e.email.toLowerCase().includes(term)
-			);
-		});
-	}, [entries, searchTerm]);
-
-	const fmtDate = (d: string | null) => {
-		if (!d) return "nie podano daty";
-		return new Date(d).toLocaleDateString("pl-PL", {
-			day: "2-digit",
-			month: "2-digit",
-			year: "numeric",
-		});
-	};
-
-	return (
-		<section className={styles.section}>
-			<div className={styles.section__header}>
-				<div className={styles.section__headerLeft}>
-					<h2 className={styles.section__title}>
-						Zdjęcia na green screenie
-						<span className={styles.section__badge}>{entries.length}</span>
-					</h2>
-					<p className={styles.section__subtitle}>
-						Osoby, które mają już zrobione zdjęcie na green screenie.
-					</p>
-				</div>
-				{canManage && (
-					<button className={styles.section__addBtn} onClick={onAdd}>
-						<Plus size={18} />
-						Dodaj osobę
-					</button>
-				)}
-			</div>
-
-			{entries.length > 0 && (
-				<div className={styles.section__filters}>
-					<div className={styles.section__search}>
-						<Search size={18} className={styles.section__searchIcon} />
-						<input
-							type="text"
-							className={styles.section__searchInput}
-							placeholder="Szukaj po imieniu, nazwisku, emailu..."
-							value={searchTerm}
-							onChange={(e) => setSearchTerm(e.target.value)}
-						/>
-						{searchTerm && (
-							<button
-								className={styles.searchClear}
-								onClick={() => setSearchTerm("")}
-							>
-								<X size={14} />
-							</button>
-						)}
-					</div>
-				</div>
-			)}
-
-			{filteredEntries.length === 0 ? (
-				<div className={styles.emptyState}>
-					<Camera size={48} className={styles.emptyState__icon} />
-					<h3 className={styles.emptyState__title}>
-						{searchTerm ? "Brak wyników" : "Lista jest pusta"}
-					</h3>
-					<p className={styles.emptyState__description}>
-						{searchTerm
-							? "Nie znaleziono osób spełniających kryteria."
-							: "Dodaj pierwszą osobę, żeby zacząć."}
-					</p>
-				</div>
-			) : (
-				<div className={styles.greenScreenGrid}>
-					{filteredEntries.map((entry) => (
-						<div key={entry.id} className={styles.greenScreenCard}>
-							<div className={styles.greenScreenCard__header}>
-								<div className={styles.greenScreenCard__avatar}>
-									{entry.firstName[0]}
-									{entry.lastName[0]}
-								</div>
-								<div className={styles.greenScreenCard__info}>
-									<h3 className={styles.greenScreenCard__name}>
-										{entry.firstName} {entry.lastName}
-									</h3>
-									<span className={styles.greenScreenCard__email}>
-										{entry.email}
-									</span>
-								</div>
-							</div>
-
-							<div className={styles.greenScreenCard__body}>
-								<div className={styles.greenScreenCard__row}>
-									<Calendar size={14} />
-									<span>Zdjęcie: {fmtDate(entry.taken_at)}</span>
-								</div>
-								{entry.photo_url && (
-									<a
-										href={entry.photo_url}
-										target="_blank"
-										rel="noopener noreferrer"
-										className={styles.greenScreenCard__link}
-									>
-										<Camera size={14} />
-										<span>Zobacz zdjęcie</span>
-									</a>
-								)}
-								{entry.notes && (
-									<div className={styles.greenScreenCard__notes}>
-										{entry.notes}
-									</div>
-								)}
-							</div>
-
-							{canManage && (
-								<div className={styles.greenScreenCard__actions}>
-									<button
-										className={styles.greenScreenCard__editBtn}
-										onClick={() => onEdit(entry)}
-										title="Edytuj"
-									>
-										<Edit size={14} />
-									</button>
-									<button
-										className={styles.greenScreenCard__deleteBtn}
-										onClick={() => onDelete(entry.id)}
-										title="Usuń"
-									>
-										<Trash2 size={14} />
-									</button>
-								</div>
-							)}
-						</div>
-					))}
-				</div>
-			)}
-		</section>
-	);
-}
-interface EditMemberModalProps {
-	isOpen: boolean;
-	member: TeamMember | null;
-	onClose: () => void;
-	onSave: (id: string, data: { role: SocialRole }) => void;
-}
-
-function EditMemberModal({
-	isOpen,
-	member,
-	onClose,
-	onSave,
-}: EditMemberModalProps) {
-	const [role, setRole] = useState<SocialRole>("content_creator");
-
-	useEffect(() => {
-		if (member) {
-			setRole(member.role);
-		}
-	}, [member]);
-
-	if (!isOpen || !member) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		onSave(member.id, { role });
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>
-						Edytuj członka: {member.firstName} {member.lastName}
-					</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Rola *</label>
-						<select
-							className={styles.modal__select}
-							value={role}
-							onChange={(e) => setRole(e.target.value as SocialRole)}
-							required
-						>
-							{Object.entries(ROLE_LABELS).map(([key, label]) => (
-								<option key={key} value={key}>
-									{label}
-								</option>
-							))}
-						</select>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Zapisz zmiany
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-
-interface EditCreatorModalProps {
-	isOpen: boolean;
-	creator: ContentCreator | null;
-	onClose: () => void;
-	onSave: (
-		id: string,
-		data: { availability: string; experience: string },
-	) => void;
-}
-
-function EditCreatorModal({
-	isOpen,
-	creator,
-	onClose,
-	onSave,
-}: EditCreatorModalProps) {
-	const [availability, setAvailability] = useState("");
-	const [experience, setExperience] = useState<string>("none");
-
-	useEffect(() => {
-		if (creator) {
-			setAvailability(creator.availability || "");
-			setExperience(creator.experience || "none");
-		}
-	}, [creator]);
-
-	if (!isOpen || !creator) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		onSave(creator.id, { availability, experience });
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>
-						Edytuj twórcę: {creator.firstName} {creator.lastName}
-					</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Dostępność *</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={availability}
-							onChange={(e) => setAvailability(e.target.value)}
-							placeholder="np. Codziennie, Weekendy..."
-							required
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Doświadczenie</label>
-						<select
-							className={styles.modal__select}
-							value={experience}
-							onChange={(e) => setExperience(e.target.value)}
-						>
-							<option value="none">Brak</option>
-							<option value="beginner">Początkujący</option>
-							<option value="intermediate">Średniozaawansowany</option>
-							<option value="advanced">Zaawansowany</option>
-						</select>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Zapisz zmiany
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-function AddGreenScreenModal({
-	isOpen,
-	onClose,
-	onSave,
-	availableUsers,
-}: {
-	isOpen: boolean;
-	onClose: () => void;
-	onSave: (data: {
-		userId: string;
-		takenAt: string;
-		notes: string;
-		photoUrl: string;
-	}) => void;
-	availableUsers: any[];
-}) {
-	const [userId, setUserId] = useState("");
-	const [takenAt, setTakenAt] = useState("");
-	const [notes, setNotes] = useState("");
-	const [photoUrl, setPhotoUrl] = useState("");
-	const [searchTerm, setSearchTerm] = useState("");
-	const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-	const dropdownRef = useRef<HTMLDivElement>(null);
-
-	const filteredUsers = useMemo(() => {
-		if (!searchTerm.trim()) return availableUsers;
-		const term = searchTerm.toLowerCase();
-		return availableUsers.filter(
-			(u) =>
-				(u.name || "").toLowerCase().includes(term) ||
-				(u.email || "").toLowerCase().includes(term),
-		);
-	}, [availableUsers, searchTerm]);
-
-	const selectedUser = availableUsers.find((u) => u.id === userId);
-	const inputValue = selectedUser
-		? `${selectedUser.name} (${selectedUser.email})`
-		: searchTerm;
-
-	useEffect(() => {
-		const handleClickOutside = (e: MouseEvent) => {
-			if (
-				dropdownRef.current &&
-				!dropdownRef.current.contains(e.target as Node)
-			) {
-				setIsDropdownOpen(false);
-			}
-		};
-		document.addEventListener("mousedown", handleClickOutside);
-		return () => document.removeEventListener("mousedown", handleClickOutside);
-	}, []);
-
-	useEffect(() => {
-		if (!isOpen) {
-			setUserId("");
-			setTakenAt("");
-			setNotes("");
-			setPhotoUrl("");
-			setSearchTerm("");
-		}
-	}, [isOpen]);
-
-	if (!isOpen) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!userId) {
-			toast.error("Wybierz osobę");
-			return;
-		}
-		onSave({ userId, takenAt, notes, photoUrl });
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>Dodaj osobę</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Osoba *</label>
-						<div className={styles.searchableSelect} ref={dropdownRef}>
-							<div className={styles.searchableSelect__inputWrapper}>
+				{activeSection === "creators" && (
+					<>
+						<div className={styles.toolbar}>
+							<div className={styles.searchBox}>
+								<Search size={16} className={styles.searchIcon} />
 								<input
-									type="text"
-									className={styles.searchableSelect__input}
-									placeholder="Szukaj użytkownika..."
-									value={inputValue}
-									onChange={(e) => {
-										setSearchTerm(e.target.value);
-										setIsDropdownOpen(true);
-										if (userId) setUserId("");
-									}}
-									onFocus={() => {
-										if (!userId) setIsDropdownOpen(true);
-									}}
+									className={styles.searchInput}
+									value={creatorQuery}
+									onChange={(e) => setCreatorQuery(e.target.value)}
+									placeholder="Szukaj twórcy..."
 								/>
-								{selectedUser && (
-									<button
-										type="button"
-										className={styles.searchableSelect__clear}
-										onClick={() => {
-											setUserId("");
-											setSearchTerm("");
-										}}
-									>
-										<X size={14} />
-									</button>
-								)}
 							</div>
-							{isDropdownOpen && !selectedUser && (
-								<div className={styles.searchableSelect__dropdown}>
-									{filteredUsers.length === 0 ? (
-										<div className={styles.searchableSelect__empty}>
-											Brak wyników
+							{canManage && (
+								<button
+									type="button"
+									className={`${styles.btn} ${styles.btnPrimary}`}
+									onClick={() => {
+										setEditingCreator(null);
+										setCreatorForm({
+											user_id: "",
+											availability: "",
+											experience: "beginner",
+										});
+										setCreatorModalOpen(true);
+									}}
+								>
+									<Plus size={15} /> Dodaj twórcę
+								</button>
+							)}
+						</div>
+						<div className={styles.rows}>
+							{filteredCreators.map((c) => (
+								<div key={c.id} className={styles.rowItem}>
+									<div className={styles.rowMain}>
+										<div className={styles.avatar}>
+											{initials(c.firstName, c.lastName)}
 										</div>
-									) : (
-										filteredUsers.map((user) => (
-											<div
-												key={user.id}
-												className={styles.searchableSelect__item}
-												onClick={() => {
-													setUserId(user.id);
-													setSearchTerm("");
-													setIsDropdownOpen(false);
-												}}
-											>
-												<span className={styles.searchableSelect__itemName}>
-													{user.name} ({user.email})
+										<div className={styles.rowContent}>
+											<div className={styles.rowTitle}>
+												{c.firstName} {c.lastName}
+											</div>
+											<div className={styles.rowMeta}>
+												{c.province && (
+													<span className={styles.inlineMeta}>
+														<MapPin size={13} /> {c.province}
+													</span>
+												)}
+												<span className={styles.inlineMeta}>
+													<Clock size={13} /> {c.availability}
+												</span>
+												<span className={styles.inlineMeta}>
+													<Star size={13} /> {EXPERIENCE_LABELS[c.experience]}
 												</span>
 											</div>
-										))
+										</div>
+									</div>
+									{canManage && (
+										<div className={styles.rowActions}>
+											<button
+												type="button"
+												className={styles.iconBtn}
+												onClick={() => {
+													setEditingCreator(c);
+													setCreatorForm({
+														user_id: c.id,
+														availability: c.availability || "",
+														experience: c.experience || "none",
+													});
+													setCreatorModalOpen(true);
+												}}
+												title="Edytuj"
+											>
+												<Edit size={14} />
+											</button>
+											<button
+												type="button"
+												className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+												onClick={() =>
+													deleteItem(
+														`/api/social/creators/${c.id}`,
+														"twórcę",
+														() =>
+															setCreators((prev) =>
+																prev.filter((x) => x.id !== c.id),
+															),
+													)
+												}
+												title="Usuń"
+											>
+												<Trash2 size={14} />
+											</button>
+										</div>
 									)}
 								</div>
+							))}
+						</div>
+					</>
+				)}
+
+				{activeSection === "materials" && (
+					<>
+						<div className={styles.toolbar}>
+							<span className={styles.muted}>
+								Etapy realizacji materiałów wideo i graficznych.
+							</span>
+							{canManage && (
+								<button
+									type="button"
+									className={`${styles.btn} ${styles.btnPrimary}`}
+									onClick={() => {
+										setEditingMaterial(null);
+										setMaterialModalOpen(true);
+									}}
+								>
+									<Plus size={15} /> Dodaj materiał
+								</button>
 							)}
 						</div>
-					</div>
+						<div className={styles.board}>
+							{(
+								[
+									"ideas",
+									"recording",
+									"editing",
+									"approval",
+									"ready",
+								] as MaterialStage[]
+							).map((stage) => {
+								const items = materials.filter((m) => m.stage === stage);
+								return (
+									<div key={stage} className={styles.boardCol}>
+										<div className={styles.boardColHead}>
+											<span>{STAGE_LABELS[stage]}</span>
+											<span className={styles.tabCount}>{items.length}</span>
+										</div>
+										<div className={styles.boardColBody}>
+											{items.map((mat) => (
+												<div key={mat.id} className={styles.boardCard}>
+													<div className={styles.boardCardHead}>
+														<strong className={styles.boardCardTitle}>
+															{mat.name}
+														</strong>
+														{canManage && (
+															<div className={styles.rowActions}>
+																<button
+																	type="button"
+																	className={styles.iconBtnSm}
+																	onClick={() => {
+																		setEditingMaterial(mat);
+																		setMaterialModalOpen(true);
+																	}}
+																	title="Edytuj"
+																>
+																	<Edit size={13} />
+																</button>
+																<button
+																	type="button"
+																	className={`${styles.iconBtnSm} ${styles.iconBtnDanger}`}
+																	onClick={() =>
+																		deleteItem(
+																			`/api/social/materials/${mat.id}`,
+																			"materiał",
+																			() =>
+																				setMaterials((prev) =>
+																					prev.filter((x) => x.id !== mat.id),
+																				),
+																		)
+																	}
+																	title="Usuń"
+																>
+																	<Trash2 size={13} />
+																</button>
+															</div>
+														)}
+													</div>
+													{mat.description && (
+														<p className={styles.boardCardDesc}>
+															{mat.description}
+														</p>
+													)}
+													<div className={styles.boardCardMeta}>
+														<span>
+															<User size={12} /> {mat.responsible}
+														</span>
+														<span>
+															<Calendar size={12} /> {formatDate(mat.deadline)}
+														</span>
+													</div>
+												</div>
+											))}
+										</div>
+									</div>
+								);
+							})}
+						</div>
+					</>
+				)}
 
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Data zdjęcia</label>
-						<input
-							type="date"
-							className={styles.modal__input}
-							value={takenAt}
-							onChange={(e) => setTakenAt(e.target.value)}
-						/>
-						<span className={styles.modal__helper}>
-							Zostaw puste, jeśli jeszcze nie zrobione
-						</span>
-					</div>
+				{activeSection === "publications" && (
+					<>
+						<div className={styles.toolbar}>
+							<div className={styles.searchBox}>
+								<Search size={16} className={styles.searchIcon} />
+								<input
+									className={styles.searchInput}
+									value={pubQuery}
+									onChange={(e) => setPubQuery(e.target.value)}
+									placeholder="Szukaj publikacji..."
+								/>
+							</div>
+							<select
+								className={styles.select}
+								value={pubStatus}
+								onChange={(e) =>
+									setPubStatus(e.target.value as PublicationStatus | "all")
+								}
+							>
+								<option value="all">Wszystkie statusy</option>
+								{Object.entries(STATUS_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
+									</option>
+								))}
+							</select>
+							<select
+								className={styles.select}
+								value={pubPlatform}
+								onChange={(e) =>
+									setPubPlatform(e.target.value as Platform | "all")
+								}
+							>
+								<option value="all">Wszystkie platformy</option>
+								{Object.entries(PLATFORM_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
+									</option>
+								))}
+							</select>
+							{canManage && (
+								<button
+									type="button"
+									className={`${styles.btn} ${styles.btnPrimary}`}
+									onClick={() => {
+										setEditingPub(null);
+										setPubModalOpen(true);
+									}}
+								>
+									<Plus size={15} /> Dodaj publikację
+								</button>
+							)}
+						</div>
+						<div className={styles.rows}>
+							{filteredPubs.map((pub) => (
+								<div key={pub.id} className={styles.rowItem}>
+									<div className={styles.rowContent}>
+										<div className={styles.rowTitle}>{pub.title}</div>
+										<div className={styles.rowMeta}>
+											<span className={styles.inlineMeta}>
+												{PLATFORM_ICONS[pub.platform]}{" "}
+												{PLATFORM_LABELS[pub.platform]}
+											</span>
+											<span className={styles.inlineMeta}>
+												<Tag size={13} /> {CONTENT_TYPE_LABELS[pub.type]}
+											</span>
+											<span className={styles.inlineMeta}>
+												<User size={13} /> {pub.responsible}
+											</span>
+											<span className={styles.inlineMeta}>
+												<Calendar size={13} /> {formatDate(pub.dueDate)}
+											</span>
+										</div>
+										{pub.description && (
+											<p className={styles.rowDesc}>{pub.description}</p>
+										)}
+									</div>
+									<div className={styles.rowSide}>
+										<span
+											className={`${styles.badge} ${STATUS_CLASSES[pub.status]}`}
+										>
+											{STATUS_LABELS[pub.status]}
+										</span>
+										{canManage && (
+											<div className={styles.rowActions}>
+												<button
+													type="button"
+													className={styles.iconBtn}
+													onClick={() => {
+														setEditingPub(pub);
+														setPubModalOpen(true);
+													}}
+													title="Edytuj"
+												>
+													<Edit size={14} />
+												</button>
+												<button
+													type="button"
+													className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+													onClick={() =>
+														deleteItem(
+															`/api/social/publications/${pub.id}`,
+															"publikację",
+															() =>
+																setPublications((prev) =>
+																	prev.filter((x) => x.id !== pub.id),
+																),
+														)
+													}
+													title="Usuń"
+												>
+													<Trash2 size={14} />
+												</button>
+											</div>
+										)}
+									</div>
+								</div>
+							))}
+						</div>
+					</>
+				)}
 
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Link do zdjęcia</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={photoUrl}
-							onChange={(e) => setPhotoUrl(e.target.value)}
-							placeholder="np. https://drive.google.com/..."
-						/>
-					</div>
+				{activeSection === "tasks" && (
+					<>
+						<div className={styles.toolbar}>
+							<div className={styles.searchBox}>
+								<Search size={16} className={styles.searchIcon} />
+								<input
+									className={styles.searchInput}
+									value={taskQuery}
+									onChange={(e) => setTaskQuery(e.target.value)}
+									placeholder="Szukaj zadania..."
+								/>
+							</div>
+							<select
+								className={styles.select}
+								value={taskStatus}
+								onChange={(e) =>
+									setTaskStatus(e.target.value as TaskStatus | "all")
+								}
+							>
+								<option value="all">Wszystkie statusy</option>
+								{Object.entries(TASK_STATUS_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
+									</option>
+								))}
+							</select>
+							{canManage && (
+								<button
+									type="button"
+									className={`${styles.btn} ${styles.btnPrimary}`}
+									onClick={() => {
+										setEditingTask(null);
+										setTaskModalOpen(true);
+									}}
+								>
+									<Plus size={15} /> Dodaj zadanie
+								</button>
+							)}
+						</div>
+						<div className={styles.rows}>
+							{filteredTasks.map((t) => (
+								<div key={t.id} className={styles.rowItem}>
+									<div className={styles.rowContent}>
+										<div className={styles.rowTitle}>{t.name}</div>
+										<div className={styles.rowMeta}>
+											<span className={styles.inlineMeta}>
+												<User size={13} /> {t.responsible}
+											</span>
+											<span className={styles.inlineMeta}>
+												<Calendar size={13} /> {formatDate(t.deadline)}
+											</span>
+										</div>
+										{t.description && (
+											<p className={styles.rowDesc}>{t.description}</p>
+										)}
+									</div>
+									<div className={styles.rowSide}>
+										<span
+											className={`${styles.badge} ${
+												t.status === "done"
+													? styles.badgeOk
+													: t.status === "in_progress"
+														? styles.badgeAccent
+														: styles.badgeWarn
+											}`}
+										>
+											{TASK_STATUS_LABELS[t.status]}
+										</span>
+										{canManage && (
+											<div className={styles.rowActions}>
+												<button
+													type="button"
+													className={styles.iconBtn}
+													onClick={() => {
+														setEditingTask(t);
+														setTaskModalOpen(true);
+													}}
+													title="Edytuj"
+												>
+													<Edit size={14} />
+												</button>
+												<button
+													type="button"
+													className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+													onClick={() =>
+														deleteItem(
+															`/api/social/tasks/${t.id}`,
+															"zadanie",
+															() =>
+																setTasks((prev) =>
+																	prev.filter((x) => x.id !== t.id),
+																),
+														)
+													}
+													title="Usuń"
+												>
+													<Trash2 size={14} />
+												</button>
+											</div>
+										)}
+									</div>
+								</div>
+							))}
+						</div>
+					</>
+				)}
 
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Notatki</label>
-						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={notes}
-							onChange={(e) => setNotes(e.target.value)}
-							rows={3}
-							placeholder="np. Zdjęcie zrobione na evencie 15.10..."
-						/>
-					</div>
+				{activeSection === "contacts" && (
+					<>
+						<div className={styles.toolbar}>
+							<span className={styles.muted}>
+								Kontakty medialne i redakcyjne.
+							</span>
+							{canManage && (
+								<button
+									type="button"
+									className={`${styles.btn} ${styles.btnPrimary}`}
+									onClick={() => {
+										setEditingContact(null);
+										setContactModalOpen(true);
+									}}
+								>
+									<Plus size={15} /> Dodaj kontakt
+								</button>
+							)}
+						</div>
+						<div className={styles.rows}>
+							{contacts.map((c) => (
+								<div key={c.id} className={styles.rowItem}>
+									<div className={styles.rowContent}>
+										<div className={styles.rowTitle}>{c.name}</div>
+										<div className={styles.rowMeta}>
+											<span className={styles.badgeNeutral}>{c.channel}</span>
+											<span className={styles.inlineMeta}>
+												<User size={13} /> {c.responsible}
+											</span>
+											{c.email && (
+												<a href={`mailto:${c.email}`} className={styles.link}>
+													<Mail size={13} /> {c.email}
+												</a>
+											)}
+											{c.phone && (
+												<a href={`tel:${c.phone}`} className={styles.link}>
+													<Phone size={13} /> {c.phone}
+												</a>
+											)}
+										</div>
+										{c.notes && <p className={styles.rowDesc}>{c.notes}</p>}
+									</div>
+									{canManage && (
+										<div className={styles.rowActions}>
+											<button
+												type="button"
+												className={styles.iconBtn}
+												onClick={() => {
+													setEditingContact(c);
+													setContactModalOpen(true);
+												}}
+												title="Edytuj"
+											>
+												<Edit size={14} />
+											</button>
+											<button
+												type="button"
+												className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+												onClick={() =>
+													deleteItem(
+														`/api/social/contacts/${c.id}`,
+														"kontakt",
+														() =>
+															setContacts((prev) =>
+																prev.filter((x) => x.id !== c.id),
+															),
+													)
+												}
+												title="Usuń"
+											>
+												<Trash2 size={14} />
+											</button>
+										</div>
+									)}
+								</div>
+							))}
+						</div>
+					</>
+				)}
 
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Dodaj
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-function EditGreenScreenModal({
-	isOpen,
-	entry,
-	onClose,
-	onSave,
-}: {
-	isOpen: boolean;
-	entry: GreenScreenEntry | null;
-	onClose: () => void;
-	onSave: (
-		id: string,
-		data: { takenAt: string; notes: string; photoUrl: string },
-	) => void;
-}) {
-	const [takenAt, setTakenAt] = useState("");
-	const [notes, setNotes] = useState("");
-	const [photoUrl, setPhotoUrl] = useState("");
+				{activeSection === "greenscreen" && (
+					<>
+						<div className={styles.toolbar}>
+							<div className={styles.searchBox}>
+								<Search size={16} className={styles.searchIcon} />
+								<input
+									className={styles.searchInput}
+									value={gsQuery}
+									onChange={(e) => setGsQuery(e.target.value)}
+									placeholder="Szukaj po osobie lub e-mailu..."
+								/>
+							</div>
+							{canManage && (
+								<button
+									type="button"
+									className={`${styles.btn} ${styles.btnPrimary}`}
+									onClick={() => {
+										setEditingGs(null);
+										setGsForm({
+											userId: "",
+											takenAt: "",
+											notes: "",
+											photoUrl: "",
+										});
+										setGsModalOpen(true);
+									}}
+								>
+									<Plus size={15} /> Dodaj osobę
+								</button>
+							)}
+						</div>
+						<div className={styles.rows}>
+							{filteredGs.map((entry) => (
+								<div key={entry.id} className={styles.rowItem}>
+									<div className={styles.rowMain}>
+										<div className={styles.avatar}>
+											{initials(entry.firstName, entry.lastName)}
+										</div>
+										<div className={styles.rowContent}>
+											<div className={styles.rowTitle}>
+												{entry.firstName} {entry.lastName}
+											</div>
+											<div className={styles.rowMeta}>
+												<span className={styles.muted}>{entry.email}</span>
+												<span className={styles.inlineMeta}>
+													<Calendar size={13} /> {formatDate(entry.taken_at)}
+												</span>
+												{entry.photo_url && (
+													<a
+														href={entry.photo_url}
+														target="_blank"
+														rel="noreferrer"
+														className={styles.link}
+													>
+														<Camera size={13} /> Zobacz zdjęcie
+													</a>
+												)}
+											</div>
+											{entry.notes && (
+												<p className={styles.rowDesc}>{entry.notes}</p>
+											)}
+										</div>
+									</div>
+									{canManage && (
+										<div className={styles.rowActions}>
+											<button
+												type="button"
+												className={styles.iconBtn}
+												onClick={() => {
+													setEditingGs(entry);
+													setGsForm({
+														userId: entry.userId,
+														takenAt: entry.taken_at?.slice(0, 10) || "",
+														notes: entry.notes || "",
+														photoUrl: entry.photo_url || "",
+													});
+													setGsModalOpen(true);
+												}}
+												title="Edytuj"
+											>
+												<Edit size={14} />
+											</button>
+											<button
+												type="button"
+												className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+												onClick={() =>
+													deleteItem(
+														`/api/social/green-screen/${entry.id}`,
+														"wpis",
+														() =>
+															setGreenScreen((prev) =>
+																prev.filter((x) => x.id !== entry.id),
+															),
+													)
+												}
+												title="Usuń"
+											>
+												<Trash2 size={14} />
+											</button>
+										</div>
+									)}
+								</div>
+							))}
+						</div>
+					</>
+				)}
 
-	useEffect(() => {
-		if (entry) {
-			setTakenAt(entry.taken_at ? entry.taken_at.split("T")[0] : "");
-			setNotes(entry.notes || "");
-			setPhotoUrl(entry.photo_url || "");
-		}
-	}, [entry]);
+				{activeSection === "onboarding" && (
+					<>
+						<div className={styles.toolbar}>
+							<div className={styles.searchBox}>
+								<Search size={16} className={styles.searchIcon} />
+								<input
+									className={styles.searchInput}
+									value={onboardQuery}
+									onChange={(e) => setOnboardQuery(e.target.value)}
+									placeholder="Szukaj po osobie, województwie lub kontakcie..."
+								/>
+							</div>
+						</div>
+						<div className={styles.rows}>
+							{filteredOnboarding.map((c) => (
+								<div key={c.id} className={styles.rowItem}>
+									<div className={styles.rowContent}>
+										<div className={styles.rowTitle}>
+											{c.userName}{" "}
+											<span className={styles.muted}>
+												· {c.province || "Brak woj."}
+											</span>
+										</div>
+										{c.phone && (
+											<div className={styles.rowMeta}>
+												<a href={`tel:${c.phone}`} className={styles.link}>
+													<Phone size={13} /> {c.phone}
+												</a>
+											</div>
+										)}
+										<div className={styles.tagsWrap}>
+											{c.salaContacts.map((item) => (
+												<span key={item} className={styles.tag}>
+													Sala: {item}
+												</span>
+											))}
+											{c.mpContacts.map((item) => (
+												<span key={item} className={styles.tag}>
+													Poseł: {item}
+												</span>
+											))}
+											{c.institutionContacts.map((item) => (
+												<span key={item} className={styles.tag}>
+													Instytucja: {item}
+												</span>
+											))}
+											{c.otherContacts.map((item) => (
+												<span key={item} className={styles.tag}>
+													{item}
+												</span>
+											))}
+										</div>
+									</div>
+								</div>
+							))}
+						</div>
+					</>
+				)}
+			</section>
 
-	if (!isOpen || !entry) return null;
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		onSave(entry.id, { takenAt, notes, photoUrl });
-		onClose();
-	};
-
-	return (
-		<div className={styles.modalOverlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modal__header}>
-					<h2 className={styles.modal__title}>
-						Edytuj: {entry.firstName} {entry.lastName}
-					</h2>
-					<button className={styles.modal__close} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-				<form onSubmit={handleSubmit} className={styles.modal__form}>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Data zdjęcia</label>
-						<input
-							type="date"
-							className={styles.modal__input}
-							value={takenAt}
-							onChange={(e) => setTakenAt(e.target.value)}
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Link do zdjęcia</label>
-						<input
-							type="text"
-							className={styles.modal__input}
-							value={photoUrl}
-							onChange={(e) => setPhotoUrl(e.target.value)}
-						/>
-					</div>
-					<div className={styles.modal__field}>
-						<label className={styles.modal__label}>Notatki</label>
-						<textarea
-							className={`${styles.modal__input} ${styles.modal__textarea}`}
-							value={notes}
-							onChange={(e) => setNotes(e.target.value)}
-							rows={3}
-						/>
-					</div>
-					<div className={styles.modal__actions}>
-						<button
-							type="button"
-							className={styles.modal__btnCancel}
-							onClick={onClose}
-						>
-							Anuluj
-						</button>
-						<button type="submit" className={styles.modal__btnSave}>
-							Zapisz zmiany
-						</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	);
-}
-export default function SocialMedia({ title }: { title?: string }) {
-	const [members, setMembers] = useState<TeamMember[]>([]);
-	const [creators, setCreators] = useState<ContentCreator[]>([]);
-	const [publications, setPublications] = useState<Publication[]>([]);
-	const [materials, setMaterials] = useState<Material[]>([]);
-	const [onboardingContacts, setOnboardingContacts] = useState<
-		OnboardingContact[]
-	>([]);
-	const [greenScreenEntries, setGreenScreenEntries] = useState<
-		GreenScreenEntry[]
-	>([]);
-	const [isGreenScreenModalOpen, setIsGreenScreenModalOpen] = useState(false);
-	const [editingGreenScreen, setEditingGreenScreen] =
-		useState<GreenScreenEntry | null>(null);
-	const [isEditGreenScreenModalOpen, setIsEditGreenScreenModalOpen] =
-		useState(false);
-	const [tasks, setTasks] = useState<Task[]>([]);
-
-	const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
-	const [isEditMemberModalOpen, setIsEditMemberModalOpen] = useState(false);
-	const [editingCreator, setEditingCreator] = useState<ContentCreator | null>(
-		null,
-	);
-	const [isEditCreatorModalOpen, setIsEditCreatorModalOpen] = useState(false);
-	const [contacts, setContacts] = useState<MediaContact[]>([]);
-	const [loading, setLoading] = useState(true);
-	const [canManage, setCanManage] = useState(false);
-	const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
-	const [isPublicationModalOpen, setIsPublicationModalOpen] = useState(false);
-	const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
-	const [isCreatorModalOpen, setIsCreatorModalOpen] = useState(false);
-	const [_canView, setCanView] = useState(false);
-	const [isContactModalOpen, setIsContactModalOpen] = useState(false);
-	const [availableUsers, setAvailableUsers] = useState<any[]>([]);
-	const [editingPublication, setEditingPublication] =
-		useState<Publication | null>(null);
-	const [editingTask, setEditingTask] = useState<Task | null>(null);
-	const [editingContact, setEditingContact] = useState<MediaContact | null>(
-		null,
-	);
-	const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
-	const [isEditMaterialModalOpen, setIsEditMaterialModalOpen] = useState(false);
-	const [isMaterialModalOpen, setIsMaterialModalOpen] = useState(false);
-	const handleEditMaterial = (material: Material) => {
-		setEditingMaterial(material);
-		setIsEditMaterialModalOpen(true);
-	};
-	const handleUpdateMember = async (id: string, data: { role: SocialRole }) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/social/members/${id}`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd aktualizacji");
-			const updated = await response.json();
-			setMembers(members.map((m) => (m.id === id ? updated : m)));
-			toast.success("Członek zaktualizowany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się zaktualizować członka");
-		}
-	};
-
-	const handleUpdateCreator = async (
-		id: string,
-		data: { availability: string; experience: string },
-	) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/social/creators/${id}`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd aktualizacji");
-			const updated = await response.json();
-			setCreators(creators.map((c) => (c.id === id ? updated : c)));
-			toast.success("Twórca zaktualizowany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się zaktualizować twórcy");
-		}
-	};
-	const fetchOnboardingContacts = async () => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/admin/onboarding-contacts", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-
-			if (response.ok) {
-				const data = await response.json();
-
-				setOnboardingContacts(data);
-			} else {
-				const error = await response.json();
-				logger.error(" [onboarding] Błąd:", error);
-			}
-		} catch (error) {
-			logger.error(" Błąd pobierania kontaktów onboardingu:", error);
-		}
-	};
-	const handleAddCreator = async (data: CreatorFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/social/creators", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd dodawania twórcy");
-			const newCreator = await response.json();
-			setCreators([...creators, newCreator]);
-			toast.success("Twórca dodany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się dodać twórcy");
-		}
-	};
-	const handleEditMember = (member: TeamMember) => {
-		setEditingMember(member);
-		setIsEditMemberModalOpen(true);
-	};
-
-	const handleDeleteMember = async (id: string) => {
-		showConfirm(
-			"Usuń członka zespołu",
-			"Czy na pewno chcesz usunąć tego członka?",
-			"Usuń",
-			async () => {
-				try {
-					const token = localStorage.getItem("accessToken");
-					const response = await fetch(`/api/social/members/${id}`, {
-						method: "DELETE",
-						headers: { Authorization: `Bearer ${token}` },
-					});
-					if (!response.ok) throw new Error("Błąd usuwania");
-					setMembers(members.filter((m) => m.id !== id));
-					toast.success("Członek usunięty!");
-				} catch (error) {
-					toast.error("Nie udało się usunąć członka");
-				}
-			},
-		);
-	};
-
-	const handleEditCreator = (creator: ContentCreator) => {
-		setEditingCreator(creator);
-		setIsEditCreatorModalOpen(true);
-	};
-
-	const handleDeleteCreator = async (id: string) => {
-		showConfirm(
-			"Usuń twórcę",
-			"Czy na pewno chcesz usunąć tego twórcę?",
-			"Usuń",
-			async () => {
-				try {
-					const token = localStorage.getItem("accessToken");
-					const response = await fetch(`/api/social/creators/${id}`, {
-						method: "DELETE",
-						headers: { Authorization: `Bearer ${token}` },
-					});
-					if (!response.ok) throw new Error("Błąd usuwania");
-					setCreators(creators.filter((c) => c.id !== id));
-					toast.success("Twórca usunięty!");
-				} catch (error) {
-					toast.error("Nie udało się usunąć twórcy");
-				}
-			},
-		);
-	};
-	const handleUpdateMaterial = async (id: string, data: MaterialFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/social/materials/${id}`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd aktualizacji materiału");
-			const updated = await response.json();
-			setMaterials(materials.map((m) => (m.id === id ? updated : m)));
-			toast.success("Materiał zaktualizowany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się zaktualizować materiału");
-		}
-	};
-
-	const handleDeleteMaterial = (id: string) => {
-		showConfirm(
-			"Usuń materiał",
-			"Czy na pewno chcesz usunąć ten materiał? Tej operacji nie można cofnąć.",
-			"Usuń",
-			async () => {
-				try {
-					const token = localStorage.getItem("accessToken");
-					const response = await fetch(`/api/social/materials/${id}`, {
-						method: "DELETE",
-						headers: { Authorization: `Bearer ${token}` },
-					});
-					if (!response.ok) throw new Error("Błąd usuwania materiału");
-					setMaterials(materials.filter((m) => m.id !== id));
-					toast.success("Materiał usunięty!");
-				} catch (error) {
-					logger.error(" Błąd:", error);
-					toast.error("Nie udało się usunąć materiału");
-				}
-			},
-		);
-	};
-	const [isEditPublicationModalOpen, setIsEditPublicationModalOpen] =
-		useState(false);
-	const [isEditTaskModalOpen, setIsEditTaskModalOpen] = useState(false);
-	const [isEditContactModalOpen, setIsEditContactModalOpen] = useState(false);
-
-	const handleAddMaterial = async (data: MaterialFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/social/materials", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd dodawania materiału");
-			const newMaterial = await response.json();
-			setMaterials([...materials, newMaterial]);
-			toast.success("Materiał dodany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się dodać materiału");
-		}
-	};
-	const [confirmDialog, setConfirmDialog] = useState<{
-		isOpen: boolean;
-		title: string;
-		message: string;
-		confirmText: string;
-		onConfirm: () => void;
-		onCancel: () => void;
-	}>({
-		isOpen: false,
-		title: "",
-		message: "",
-		confirmText: "Potwierdź",
-		onConfirm: () => {},
-		onCancel: () => {},
-	});
-	useEffect(() => {
-		const fetchAllData = async () => {
-			try {
-				setLoading(true);
-				const token = localStorage.getItem("accessToken");
-
-				const userRes = await fetch("/api/profile", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				const userData = await userRes.json();
-				const role = userData.role?.toLowerCase();
-				const isAdmin = role === "admin";
-				const isCoordinator = role === "coordinator";
-				const isBoard = role === "board" || role === "zarząd";
-
-				const canManageAll = isAdmin || isCoordinator || isBoard;
-
-				setCanManage(canManageAll);
-				setCanView(canManageAll);
-				const [
-					membersRes,
-					creatorsRes,
-					publicationsRes,
-					materialsRes,
-					tasksRes,
-					contactsRes,
-					usersRes,
-					greenScreenRes,
-				] = await Promise.all([
-					fetch("/api/social/members", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-					fetch("/api/social/creators", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-					fetch("/api/social/publications", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-					fetch("/api/social/materials", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-					fetch("/api/social/tasks", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-					fetch("/api/social/contacts", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-					fetch("/api/users", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-					fetch("/api/social/green-screen", {
-						headers: { Authorization: `Bearer ${token}` },
-					}),
-				]);
-
-				if (membersRes.ok) setMembers(await membersRes.json());
-				if (creatorsRes.ok) setCreators(await creatorsRes.json());
-				if (publicationsRes.ok) setPublications(await publicationsRes.json());
-				if (materialsRes.ok) setMaterials(await materialsRes.json());
-				if (tasksRes.ok) setTasks(await tasksRes.json());
-				if (contactsRes.ok) setContacts(await contactsRes.json());
-				if (usersRes.ok) setAvailableUsers(await usersRes.json());
-				if (greenScreenRes.ok)
-					setGreenScreenEntries(await greenScreenRes.json());
-				await fetchOnboardingContacts();
-			} catch (error) {
-				logger.error(" Błąd pobierania danych:", error);
-				toast.error("Nie udało się pobrać danych");
-			} finally {
-				setLoading(false);
-			}
-		};
-
-		fetchAllData();
-	}, []);
-
-	const handleEditPublication = (publication: Publication) => {
-		setEditingPublication(publication);
-		setIsEditPublicationModalOpen(true);
-	};
-
-	const handleEditTask = (task: Task) => {
-		setEditingTask(task);
-		setIsEditTaskModalOpen(true);
-	};
-
-	const handleEditContact = (contact: MediaContact) => {
-		setEditingContact(contact);
-		setIsEditContactModalOpen(true);
-	};
-
-	const handleUpdatePublication = async (
-		id: string,
-		data: PublicationFormData,
-	) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/social/publications/${id}`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd aktualizacji publikacji");
-			const updated = await response.json();
-			setPublications(publications.map((p) => (p.id === id ? updated : p)));
-			toast.success("Publikacja zaktualizowana!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się zaktualizować publikacji");
-		}
-	};
-
-	const handleUpdateTask = async (id: string, data: TaskFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/social/tasks/${id}`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd aktualizacji zadania");
-			const updated = await response.json();
-			setTasks(tasks.map((t) => (t.id === id ? updated : t)));
-			toast.success("Zadanie zaktualizowane!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się zaktualizować zadania");
-		}
-	};
-
-	const handleUpdateContact = async (id: string, data: ContactFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch(`/api/social/contacts/${id}`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd aktualizacji kontaktu");
-			const updated = await response.json();
-			setContacts(contacts.map((c) => (c.id === id ? updated : c)));
-			toast.success("Kontakt zaktualizowany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się zaktualizować kontaktu");
-		}
-	};
-	const showConfirm = (
-		title: string,
-		message: string,
-		confirmText: string,
-		onConfirm: () => void,
-		onCancel?: () => void,
-	) => {
-		setConfirmDialog({
-			isOpen: true,
-			title,
-			message,
-			confirmText,
-			onConfirm: () => {
-				onConfirm();
-				setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
-			},
-			onCancel: () => {
-				if (onCancel) onCancel();
-				setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
-			},
-		});
-	};
-
-	const handleDeletePublication = (id: string) => {
-		showConfirm(
-			"Usuń publikację",
-			"Czy na pewno chcesz usunąć tę publikację? Tej operacji nie można cofnąć.",
-			"Usuń",
-			async () => {
-				try {
-					const token = localStorage.getItem("accessToken");
-					const response = await fetch(`/api/social/publications/${id}`, {
-						method: "DELETE",
-						headers: { Authorization: `Bearer ${token}` },
-					});
-					if (!response.ok) throw new Error("Błąd usuwania publikacji");
-					setPublications(publications.filter((p) => p.id !== id));
-					toast.success("Publikacja usunięta!");
-				} catch (error) {
-					logger.error(" Błąd:", error);
-					toast.error("Nie udało się usunąć publikacji");
-				}
-			},
-		);
-	};
-
-	const handleDeleteTask = (id: string) => {
-		showConfirm(
-			"Usuń zadanie",
-			"Czy na pewno chcesz usunąć to zadanie? Tej operacji nie można cofnąć.",
-			"Usuń",
-			async () => {
-				try {
-					const token = localStorage.getItem("accessToken");
-					const response = await fetch(`/api/social/tasks/${id}`, {
-						method: "DELETE",
-						headers: { Authorization: `Bearer ${token}` },
-					});
-					if (!response.ok) throw new Error("Błąd usuwania zadania");
-					setTasks(tasks.filter((t) => t.id !== id));
-					toast.success("Zadanie usunięte!");
-				} catch (error) {
-					logger.error(" Błąd:", error);
-					toast.error("Nie udało się usunąć zadania");
-				}
-			},
-		);
-	};
-
-	const handleDeleteContact = (id: string) => {
-		showConfirm(
-			"Usuń kontakt",
-			"Czy na pewno chcesz usunąć ten kontakt? Tej operacji nie można cofnąć.",
-			"Usuń",
-			async () => {
-				try {
-					const token = localStorage.getItem("accessToken");
-					const response = await fetch(`/api/social/contacts/${id}`, {
-						method: "DELETE",
-						headers: { Authorization: `Bearer ${token}` },
-					});
-					if (!response.ok) throw new Error("Błąd usuwania kontaktu");
-					setContacts(contacts.filter((c) => c.id !== id));
-					toast.success("Kontakt usunięty!");
-				} catch (error) {
-					logger.error(" Błąd:", error);
-					toast.error("Nie udało się usunąć kontaktu");
-				}
-			},
-		);
-	};
-	const handleAddMember = async (data: MemberFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/social/members", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-
-			if (!response.ok) {
-				const error = await response.json();
-				throw new Error(error.error || "Błąd dodawania członka");
-			}
-
-			const newMember = await response.json();
-
-			setMembers([...members, newMember]);
-
-			const membersResponse = await fetch("/api/social/members", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-			if (membersResponse.ok) {
-				const freshMembers = await membersResponse.json();
-				setMembers(freshMembers);
-			}
-
-			toast.success("Członek dodany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error(
-				error instanceof Error ? error.message : "Nie udało się dodać członka",
-			);
-		}
-	};
-
-	const handleAddPublication = async (data: PublicationFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/social/publications", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd dodawania publikacji");
-			const newPublication = await response.json();
-			setPublications([...publications, newPublication]);
-			toast.success("Publikacja dodana!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się dodać publikacji");
-		}
-	};
-
-	const handleAddTask = async (data: TaskFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/social/tasks", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd dodawania zadania");
-			const newTask = await response.json();
-			setTasks([...tasks, newTask]);
-			toast.success("Zadanie dodane!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się dodać zadania");
-		}
-	};
-
-	const handleAddContact = async (data: ContactFormData) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const response = await fetch("/api/social/contacts", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!response.ok) throw new Error("Błąd dodawania kontaktu");
-			const newContact = await response.json();
-			setContacts([...contacts, newContact]);
-			toast.success("Kontakt dodany!");
-		} catch (error) {
-			logger.error(" Błąd:", error);
-			toast.error("Nie udało się dodać kontaktu");
-		}
-	};
-	const handleAddGreenScreen = async (data: {
-		userId: string;
-		takenAt: string;
-		notes: string;
-		photoUrl: string;
-	}) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const res = await fetch("/api/social/green-screen", {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!res.ok) {
-				const err = await res.json();
-				throw new Error(err.error || "Błąd dodawania");
-			}
-			const created = await res.json();
-			setGreenScreenEntries([created, ...greenScreenEntries]);
-			toast.success("Dodano!");
-		} catch (error) {
-			logger.error(error);
-			toast.error(error instanceof Error ? error.message : "Błąd");
-		}
-	};
-
-	const handleUpdateGreenScreen = async (
-		id: string,
-		data: { takenAt: string; notes: string; photoUrl: string },
-	) => {
-		try {
-			const token = localStorage.getItem("accessToken");
-			const res = await fetch(`/api/social/green-screen/${id}`, {
-				method: "PUT",
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(data),
-			});
-			if (!res.ok) throw new Error("Błąd zapisu");
-			const updated = await res.json();
-			setGreenScreenEntries(
-				greenScreenEntries.map((e) => (e.id === id ? updated : e)),
-			);
-			toast.success("Zapisano!");
-		} catch (error) {
-			toast.error("Nie udało się zapisać");
-		}
-	};
-
-	const handleDeleteGreenScreen = (id: string) => {
-		showConfirm(
-			"Usuń wpis",
-			"Czy na pewno chcesz usunąć tę osobę z listy?",
-			"Usuń",
-			async () => {
-				try {
-					const token = localStorage.getItem("accessToken");
-					const res = await fetch(`/api/social/green-screen/${id}`, {
-						method: "DELETE",
-						headers: { Authorization: `Bearer ${token}` },
-					});
-					if (!res.ok) throw new Error("Błąd");
-					setGreenScreenEntries(greenScreenEntries.filter((e) => e.id !== id));
-					toast.success("Usunięto");
-				} catch (error) {
-					toast.error("Nie udało się usunąć");
-				}
-			},
-		);
-	};
-	if (loading) {
-		return (
-			<div className={styles.loadingContainer}>
-				<div className={styles.loading__spinner}></div>
-			</div>
-		);
-	}
-
-	return (
-		<div className={styles.socialMedia}>
-			<div className={styles.header}>
-				<div className={styles.header__left}>
-					<h1 className={styles.header__title}>{title ?? "Social Media"}</h1>
-					<p className={styles.header__subtitle}>
-						Centrum zarządzania działaniami komunikacyjnymi, tworzeniem treści
-						oraz zespołem odpowiedzialnym za media społecznościowe
-						Stowarzyszenia Siła Młodych.
-					</p>
-				</div>
+			<div className={styles.infoNotice}>
+				<AlertCircle size={16} />
+				<span>
+					Dostęp do zakładki mają osoby z zespołu Social Media oraz osoby z
+					odpowiednimi uprawnieniami.
+				</span>
 			</div>
 
-			<TeamSection
-				members={members}
-				canManage={canManage}
-				onAddMember={() => setIsMemberModalOpen(true)}
-				onEditMember={handleEditMember}
-				onDeleteMember={handleDeleteMember}
-			/>
-
-			<CreatorsSection
-				creators={creators}
-				canManage={canManage}
-				onAddCreator={() => setIsCreatorModalOpen(true)}
-				onEditCreator={handleEditCreator}
-				onDeleteCreator={handleDeleteCreator}
-			/>
-
-			<MaterialsBoard
-				materials={materials}
-				canManage={canManage}
-				onAddMaterial={() => setIsMaterialModalOpen(true)}
-				onEditMaterial={handleEditMaterial}
-				onDeleteMaterial={handleDeleteMaterial}
-			/>
-			<EditMaterialModal
-				isOpen={isEditMaterialModalOpen}
-				material={editingMaterial}
+			{/* Modal: Członek zespołu */}
+			<ModalShell
+				isOpen={memberModalOpen}
+				title={
+					editingMember
+						? `Edytuj członka: ${editingMember.firstName} ${editingMember.lastName}`
+						: "Dodaj członka zespołu"
+				}
 				onClose={() => {
-					setIsEditMaterialModalOpen(false);
+					setMemberModalOpen(false);
+					setEditingMember(null);
+				}}
+			>
+				<form onSubmit={saveMember} className={styles.modalForm}>
+					<div className={styles.modalBody}>
+						{!editingMember && (
+							<div className={styles.field}>
+								<label className={styles.label}>Użytkownik *</label>
+								<SearchableUserSelect
+									users={availableUsers}
+									value={memberUserId}
+									onChange={setMemberUserId}
+								/>
+							</div>
+						)}
+						<div className={styles.field}>
+							<label className={styles.label}>Rola *</label>
+							<select
+								className={styles.select}
+								value={memberRole}
+								onChange={(e) => setMemberRole(e.target.value as SocialRole)}
+							>
+								{Object.entries(ROLE_LABELS).map(([k, lbl]) => (
+									<option key={k} value={k}>
+										{lbl}
+									</option>
+								))}
+							</select>
+						</div>
+					</div>
+					<div className={styles.modalFooter}>
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnSecondary}`}
+							onClick={() => setMemberModalOpen(false)}
+						>
+							Anuluj
+						</button>
+						<button
+							type="submit"
+							className={`${styles.btn} ${styles.btnPrimary}`}
+						>
+							{editingMember ? "Zapisz zmiany" : "Dodaj członka"}
+						</button>
+					</div>
+				</form>
+			</ModalShell>
+
+			{/* Modal: Twórca rolek */}
+			<ModalShell
+				isOpen={creatorModalOpen}
+				title={
+					editingCreator
+						? `Edytuj twórcę: ${editingCreator.firstName} ${editingCreator.lastName}`
+						: "Dodaj twórcę rolek"
+				}
+				onClose={() => {
+					setCreatorModalOpen(false);
+					setEditingCreator(null);
+				}}
+			>
+				<form onSubmit={saveCreator} className={styles.modalForm}>
+					<div className={styles.modalBody}>
+						{!editingCreator && (
+							<div className={styles.field}>
+								<label className={styles.label}>Użytkownik *</label>
+								<SearchableUserSelect
+									users={availableUsers.filter((u) => u.role !== "admin")}
+									value={creatorForm.user_id}
+									onChange={(id) =>
+										setCreatorForm((p) => ({ ...p, user_id: id }))
+									}
+								/>
+							</div>
+						)}
+						<div className={styles.field}>
+							<label className={styles.label}>Dostępność *</label>
+							<input
+								className={styles.input}
+								value={creatorForm.availability}
+								onChange={(e) =>
+									setCreatorForm((p) => ({
+										...p,
+										availability: e.target.value,
+									}))
+								}
+								placeholder="np. Codziennie, Weekendy..."
+								required
+							/>
+						</div>
+						<div className={styles.field}>
+							<label className={styles.label}>Doświadczenie</label>
+							<select
+								className={styles.select}
+								value={creatorForm.experience}
+								onChange={(e) =>
+									setCreatorForm((p) => ({
+										...p,
+										experience: e.target.value as CreatorFormData["experience"],
+									}))
+								}
+							>
+								<option value="none">Brak</option>
+								<option value="beginner">Początkujący</option>
+								<option value="intermediate">Średniozaawansowany</option>
+								<option value="advanced">Zaawansowany</option>
+							</select>
+						</div>
+					</div>
+					<div className={styles.modalFooter}>
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnSecondary}`}
+							onClick={() => setCreatorModalOpen(false)}
+						>
+							Anuluj
+						</button>
+						<button
+							type="submit"
+							className={`${styles.btn} ${styles.btnPrimary}`}
+						>
+							{editingCreator ? "Zapisz zmiany" : "Dodaj twórcę"}
+						</button>
+					</div>
+				</form>
+			</ModalShell>
+
+			{/* Modal: Green screen */}
+			<ModalShell
+				isOpen={gsModalOpen}
+				title={
+					editingGs
+						? `Edytuj: ${editingGs.firstName} ${editingGs.lastName}`
+						: "Dodaj osobę (green screen)"
+				}
+				onClose={() => {
+					setGsModalOpen(false);
+					setEditingGs(null);
+				}}
+			>
+				<form onSubmit={saveGreenScreen} className={styles.modalForm}>
+					<div className={styles.modalBody}>
+						{!editingGs && (
+							<div className={styles.field}>
+								<label className={styles.label}>Osoba *</label>
+								<SearchableUserSelect
+									users={availableUsers}
+									value={gsForm.userId}
+									onChange={(id) => setGsForm((p) => ({ ...p, userId: id }))}
+								/>
+							</div>
+						)}
+						<div className={styles.field}>
+							<label className={styles.label}>Data zdjęcia</label>
+							<input
+								type="date"
+								className={styles.input}
+								value={gsForm.takenAt}
+								onChange={(e) =>
+									setGsForm((p) => ({ ...p, takenAt: e.target.value }))
+								}
+							/>
+						</div>
+						<div className={styles.field}>
+							<label className={styles.label}>Link do zdjęcia</label>
+							<input
+								className={styles.input}
+								value={gsForm.photoUrl}
+								onChange={(e) =>
+									setGsForm((p) => ({ ...p, photoUrl: e.target.value }))
+								}
+								placeholder="https://..."
+							/>
+						</div>
+						<div className={styles.field}>
+							<label className={styles.label}>Notatki</label>
+							<textarea
+								className={styles.textarea}
+								rows={3}
+								value={gsForm.notes}
+								onChange={(e) =>
+									setGsForm((p) => ({ ...p, notes: e.target.value }))
+								}
+							/>
+						</div>
+					</div>
+					<div className={styles.modalFooter}>
+						<button
+							type="button"
+							className={`${styles.btn} ${styles.btnSecondary}`}
+							onClick={() => setGsModalOpen(false)}
+						>
+							Anuluj
+						</button>
+						<button
+							type="submit"
+							className={`${styles.btn} ${styles.btnPrimary}`}
+						>
+							{editingGs ? "Zapisz zmiany" : "Dodaj"}
+						</button>
+					</div>
+				</form>
+			</ModalShell>
+
+			<MaterialModal
+				isOpen={materialModalOpen}
+				material={editingMaterial}
+				teamMembers={members}
+				onClose={() => {
+					setMaterialModalOpen(false);
 					setEditingMaterial(null);
 				}}
-				onSave={handleUpdateMaterial}
+				onSave={saveMaterial}
+			/>
+
+			<PublicationModal
+				isOpen={pubModalOpen}
+				publication={editingPub}
 				teamMembers={members}
-			/>
-			<AddMaterialModal
-				isOpen={isMaterialModalOpen}
-				onClose={() => setIsMaterialModalOpen(false)}
-				onSave={handleAddMaterial}
-				teamMembers={members}
-			/>
-			<AddCreatorModal
-				isOpen={isCreatorModalOpen}
-				onClose={() => setIsCreatorModalOpen(false)}
-				onSave={handleAddCreator}
-				availableUsers={availableUsers}
-			/>
-
-			<PublicationsSection
-				publications={publications}
-				canManage={canManage}
-				onAddPublication={() => setIsPublicationModalOpen(true)}
-				onEditPublication={handleEditPublication}
-				onDeletePublication={handleDeletePublication}
-			/>
-
-			<TasksSection
-				tasks={tasks}
-				canManage={canManage}
-				onAddTask={() => setIsTaskModalOpen(true)}
-				onEditTask={handleEditTask}
-				onDeleteTask={handleDeleteTask}
-			/>
-
-			<ContactsSection
-				contacts={contacts}
-				canManage={canManage}
-				onAddContact={() => setIsContactModalOpen(true)}
-				onEditContact={handleEditContact}
-				onDeleteContact={handleDeleteContact}
-			/>
-			<GreenScreenSection
-				entries={greenScreenEntries}
-				canManage={canManage}
-				onAdd={() => setIsGreenScreenModalOpen(true)}
-				onEdit={(entry) => {
-					setEditingGreenScreen(entry);
-					setIsEditGreenScreenModalOpen(true);
-				}}
-				onDelete={handleDeleteGreenScreen}
-			/>
-			<OnboardingContactsSection
-				contacts={onboardingContacts}
-				canManage={canManage}
-			/>
-			<section className={styles.section__infobox}>
-				<div className={styles.infoBox}>
-					<div className={styles.infoBox__icon}>
-						<AlertCircle size={24} />
-					</div>
-					<div className={styles.infoBox__content}>
-						<h3 className={styles.infoBox__title}>Informacje organizacyjne</h3>
-						<p className={styles.infoBox__text}>
-							Dostęp do zakładki posiadają osoby zajmujące się mediami
-							społecznościowymi oraz osoby z odpowiednimi uprawnieniami.
-							Administrator główny oraz zarząd mogą przydzielać role i
-							uprawnienia. Zakładka służy do koordynacji działań medialnych,
-							planowania publikacji oraz organizacji pracy zespołu.
-						</p>
-					</div>
-				</div>
-			</section>
-			<AddMemberModal
-				isOpen={isMemberModalOpen}
-				onClose={() => setIsMemberModalOpen(false)}
-				onSave={handleAddMember}
-				availableUsers={availableUsers}
-			/>
-
-			<AddPublicationModal
-				isOpen={isPublicationModalOpen}
-				onClose={() => setIsPublicationModalOpen(false)}
-				onSave={handleAddPublication}
-				teamMembers={members}
-			/>
-
-			<AddTaskModal
-				isOpen={isTaskModalOpen}
-				onClose={() => setIsTaskModalOpen(false)}
-				onSave={handleAddTask}
-				teamMembers={members}
-			/>
-
-			<AddContactModal
-				isOpen={isContactModalOpen}
-				onClose={() => setIsContactModalOpen(false)}
-				onSave={handleAddContact}
-				teamMembers={members}
-			/>
-			<EditPublicationModal
-				isOpen={isEditPublicationModalOpen}
-				publication={editingPublication}
 				onClose={() => {
-					setIsEditPublicationModalOpen(false);
-					setEditingPublication(null);
+					setPubModalOpen(false);
+					setEditingPub(null);
 				}}
-				onSave={handleUpdatePublication}
-				teamMembers={members}
+				onSave={savePublication}
 			/>
-			<ConfirmDialog
-				isOpen={confirmDialog.isOpen}
-				title={confirmDialog.title}
-				message={confirmDialog.message}
-				confirmText={confirmDialog.confirmText}
-				onConfirm={confirmDialog.onConfirm}
-				onCancel={confirmDialog.onCancel}
-			/>
-			<EditTaskModal
-				isOpen={isEditTaskModalOpen}
+
+			<TaskModal
+				isOpen={taskModalOpen}
 				task={editingTask}
+				teamMembers={members}
 				onClose={() => {
-					setIsEditTaskModalOpen(false);
+					setTaskModalOpen(false);
 					setEditingTask(null);
 				}}
-				onSave={handleUpdateTask}
-				teamMembers={members}
+				onSave={saveTask}
 			/>
-			{isEditMemberModalOpen && editingMember && (
-				<EditMemberModal
-					isOpen={isEditMemberModalOpen}
-					member={editingMember}
-					onClose={() => {
-						setIsEditMemberModalOpen(false);
-						setEditingMember(null);
-					}}
-					onSave={handleUpdateMember}
-				/>
-			)}
 
-			{isEditCreatorModalOpen && editingCreator && (
-				<EditCreatorModal
-					isOpen={isEditCreatorModalOpen}
-					creator={editingCreator}
-					onClose={() => {
-						setIsEditCreatorModalOpen(false);
-						setEditingCreator(null);
-					}}
-					onSave={handleUpdateCreator}
-				/>
-			)}
-			<EditContactModal
-				isOpen={isEditContactModalOpen}
+			<ContactModal
+				isOpen={contactModalOpen}
 				contact={editingContact}
+				teamMembers={members}
 				onClose={() => {
-					setIsEditContactModalOpen(false);
+					setContactModalOpen(false);
 					setEditingContact(null);
 				}}
-				onSave={handleUpdateContact}
-				teamMembers={members}
-			/>
-			<AddGreenScreenModal
-				isOpen={isGreenScreenModalOpen}
-				onClose={() => setIsGreenScreenModalOpen(false)}
-				onSave={handleAddGreenScreen}
-				availableUsers={availableUsers}
+				onSave={saveContact}
 			/>
 
-			<EditGreenScreenModal
-				isOpen={isEditGreenScreenModalOpen}
-				entry={editingGreenScreen}
-				onClose={() => {
-					setIsEditGreenScreenModalOpen(false);
-					setEditingGreenScreen(null);
+			<ConfirmDialog
+				isOpen={confirmState.isOpen}
+				title={confirmState.title}
+				message={confirmState.message}
+				confirmText="Usuń"
+				onConfirm={async () => {
+					const fn = confirmState.onConfirm;
+					setConfirmState((p) => ({ ...p, isOpen: false }));
+					await fn();
 				}}
-				onSave={handleUpdateGreenScreen}
+				onCancel={() => setConfirmState((p) => ({ ...p, isOpen: false }))}
 			/>
 		</div>
 	);

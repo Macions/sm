@@ -1526,3 +1526,16 @@ model OnboardingUserState {
   @@index([user_id, snoozed_until], map: "idx_onboarding_state_snooze")
   @@map("onboarding_user_states")
 }
+
+model EmergencyAccessCode {
+  id         Int       @id @default(autoincrement())
+  code_hash  String    @unique @db.VarChar(255)
+  label      String?   @db.VarChar(100)
+  is_active  Boolean   @default(true)
+  expires_at DateTime? @db.DateTime(0)
+  used_at    DateTime? @db.DateTime(0)
+  created_at DateTime  @default(now()) @db.Timestamp(0)
+
+  @@index([is_active, expires_at], map: "idx_emergency_codes_active_exp")
+  @@map("emergency_access_codes")
+}

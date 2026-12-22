@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from "react";
-import { X, Save } from "lucide-react";
+import { Save, X } from "lucide-react";
 import toast from "react-hot-toast";
 import type { Grant } from "./GrantCard";
 import { logger } from "@/utils/logger";
@@ -18,7 +18,7 @@ interface Props {
 	isOpen: boolean;
 	grant?: Grant;
 	onClose: () => void;
-	onSaved: () => void;
+	onSaved: () => void | Promise<void>;
 }
 
 const EMPTY_FORM = {
@@ -59,6 +59,15 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 
 	useEffect(() => {
 		if (!isOpen) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape" && !saving) onClose();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [isOpen, saving, onClose]);
+
+	useEffect(() => {
+		if (!isOpen) return;
 
 		setForm({
 			name: grant?.name ?? "",
@@ -85,21 +94,22 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 			responsibleUserId: grant?.responsibleUser?.id ?? "",
 		});
 
-		const fetchMembers = async () => {
-			try {
-				const token = localStorage.getItem("accessToken");
-				const res = await fetch("/api/grant-team/members", {
-					headers: { Authorization: `Bearer ${token}` },
-				});
-				if (res.ok) {
-					const data = await res.json();
-					setMembers(data.members || []);
-				}
-			} catch (e) {
-				logger.error(e);
-			}
-		};
-		fetchMembers();
+		const controller = new AbortController();
+		const token = localStorage.getItem("accessToken");
+		const headers: Record<string, string> = token
+			? { Authorization: `Bearer ${token}` }
+			: {};
+
+		fetch("/api/grant-team/members", { headers, signal: controller.signal })
+			.then((res) => (res.ok ? res.json() : { members: [] }))
+			.then((data) => {
+				if (!controller.signal.aborted) setMembers(data.members || []);
+			})
+			.catch((e) => {
+				if (e?.name !== "AbortError") logger.error(e);
+			});
+
+		return () => controller.abort();
 	}, [isOpen, grant]);
 
 	if (!isOpen) return null;
@@ -118,13 +128,13 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 			const url = isEdit ? `/api/grants/${grant!.id}` : "/api/grants";
 			const method = isEdit ? "PUT" : "POST";
 
-			const payload: any = {
+			const payload = {
 				name: form.name.trim(),
 				description: form.description.trim() || null,
 				category: form.category,
 				workStatus: form.workStatus,
-				amountMin: form.amountMin !== "" ? form.amountMin : null,
-				amountMax: form.amountMax !== "" ? form.amountMax : null,
+				amountMin: form.amountMin !== "" ? Number(form.amountMin) : null,
+				amountMax: form.amountMax !== "" ? Number(form.amountMax) : null,
 				submissionDeadline: form.submissionDeadline || null,
 				projectStartDate: form.projectStartDate || null,
 				projectEndDate: form.projectEndDate || null,
@@ -143,23 +153,24 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 				responsibleUserId: form.responsibleUserId || null,
 			};
 
+			const headers: Record<string, string> = {
+				"Content-Type": "application/json",
+				...(token ? { Authorization: `Bearer ${token}` } : {}),
+			};
 			const res = await fetch(url, {
 				method,
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
+				headers,
 				body: JSON.stringify(payload),
 			});
 
 			if (!res.ok) {
-				const err = await res.json();
+				const err = await res.json().catch(() => ({}));
 				throw new Error(err.error || "Błąd zapisu");
 			}
 
 			toast.success(isEdit ? "Zapisano zmiany" : "Grant dodany");
 			onClose();
-			onSaved();
+			await onSaved();
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "Nie udało się zapisać");
 		} finally {
@@ -168,20 +179,31 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 	};
 
 	return (
-		<div className={styles.overlay} onClick={onClose}>
+		<div className={styles.overlay} onClick={() => !saving && onClose()}>
 			<div
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="grant-modal-title"
 				className={`${styles.modal} ${styles.modalWide}`}
 				onClick={(e) => e.stopPropagation()}
 			>
 				<div className={styles.modalHeader}>
-					<h2>{isEdit ? "Edytuj grant" : "Dodaj nowy grant"}</h2>
-					<button className={styles.closeBtn} onClick={onClose}>
-						<X size={20} />
+					<h2 id="grant-modal-title">
+						{isEdit ? "Edytuj grant" : "Dodaj nowy grant"}
+					</h2>
+					<button
+						type="button"
+						className={styles.closeBtn}
+						onClick={onClose}
+						disabled={saving}
+						aria-label="Zamknij"
+					>
+						<X size={20} aria-hidden="true" />
 					</button>
 				</div>
 
 				<div className={styles.modalBody}>
-					<div className={styles.sectionTitle}>Podstawowe informacje</div>
+					<div className={styles.modalSectionTitle}>Podstawowe informacje</div>
 
 					<label className={styles.field}>
 						<span>Nazwa grantu *</span>
@@ -230,7 +252,9 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 						</label>
 					</div>
 
-					<div className={styles.sectionTitle}>Dofinansowanie i terminy</div>
+					<div className={styles.modalSectionTitle}>
+						Dofinansowanie i terminy
+					</div>
 
 					<div className={styles.row}>
 						<label className={styles.field}>
@@ -283,7 +307,7 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 						</label>
 					</div>
 
-					<div className={styles.sectionTitle}>Linki</div>
+					<div className={styles.modalSectionTitle}>Linki</div>
 
 					<label className={styles.field}>
 						<span>Oficjalna strona</span>
@@ -313,7 +337,7 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 						/>
 					</label>
 
-					<div className={styles.sectionTitle}>
+					<div className={styles.modalSectionTitle}>
 						Obszar tematyczny i wymagania
 					</div>
 
@@ -399,7 +423,7 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 						/>
 					</label>
 
-					<div className={styles.sectionTitle}>Odpowiedzialność</div>
+					<div className={styles.modalSectionTitle}>Odpowiedzialność</div>
 
 					<label className={styles.field}>
 						<span>Osoba odpowiedzialna za grant</span>
@@ -420,6 +444,7 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 
 				<div className={styles.modalFooter}>
 					<button
+						type="button"
 						className={styles.cancelBtn}
 						onClick={onClose}
 						disabled={saving}
@@ -427,11 +452,12 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 						Anuluj
 					</button>
 					<button
+						type="button"
 						className={styles.saveBtn}
 						onClick={handleSave}
 						disabled={saving}
 					>
-						<Save size={14} />
+						<Save size={14} aria-hidden="true" />
 						{saving ? "Zapisywanie..." : isEdit ? "Zapisz" : "Dodaj"}
 					</button>
 				</div>

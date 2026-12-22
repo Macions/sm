@@ -20,6 +20,14 @@ export function ManageIdeaModal({ idea, onClose, onSaved }: Props) {
 		setAdminNote(idea.adminNote ?? "");
 	}, [idea]);
 
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape" && !saving) onClose();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [saving, onClose]);
+
 	const handleSave = async () => {
 		setSaving(true);
 		try {
@@ -34,7 +42,7 @@ export function ManageIdeaModal({ idea, onClose, onSaved }: Props) {
 			});
 
 			if (!res.ok) {
-				const err = await res.json();
+				const err = await res.json().catch(() => ({}));
 				throw new Error(err.error || "Błąd zapisu");
 			}
 
@@ -49,12 +57,23 @@ export function ManageIdeaModal({ idea, onClose, onSaved }: Props) {
 	};
 
 	return (
-		<div className={styles.overlay} onClick={onClose}>
+		<div
+			className={styles.overlay}
+			role="dialog"
+			aria-modal="true"
+			onClick={saving ? undefined : onClose}
+		>
 			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 				<div className={styles.modalHeader}>
 					<h2>Zarządzaj pomysłem</h2>
-					<button className={styles.closeBtn} onClick={onClose}>
-						<X size={20} />
+					<button
+						type="button"
+						className={styles.closeBtn}
+						onClick={onClose}
+						disabled={saving}
+						aria-label="Zamknij"
+					>
+						<X size={20} aria-hidden="true" />
 					</button>
 				</div>
 
@@ -90,16 +109,22 @@ export function ManageIdeaModal({ idea, onClose, onSaved }: Props) {
 				</div>
 
 				<div className={styles.modalFooter}>
-					<button className={styles.cancelBtn} onClick={onClose}>
+					<button
+						type="button"
+						className={styles.cancelBtn}
+						onClick={onClose}
+						disabled={saving}
+					>
 						Anuluj
 					</button>
 					<button
+						type="button"
 						className={styles.saveBtn}
 						onClick={handleSave}
 						disabled={saving}
 					>
-						<Save size={14} />
-						{saving ? "Zapisywanie..." : "Zapisz"}
+						<Save size={14} aria-hidden="true" />
+						{saving ? "Zapisywanie…" : "Zapisz"}
 					</button>
 				</div>
 			</div>

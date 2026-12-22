@@ -35,6 +35,15 @@ export default function Requests() {
 
 	return (
 		<div className={styles.page}>
+			<header className={styles.header}>
+				<div className={styles.titleBlock}>
+					<h1 className={styles.title}>Wnioski</h1>
+					<p className={styles.subtitle}>
+						Urlopy, zmiany filaru oraz zwolnienia ze składek w jednym miejscu.
+					</p>
+				</div>
+			</header>
+
 			<div className={styles.tabs} role="tablist" aria-label="Rodzaj wniosku">
 				<button
 					type="button"
@@ -43,7 +52,7 @@ export default function Requests() {
 					className={`${styles.tab} ${tab === "leave" ? styles.tabActive : ""}`}
 					onClick={() => switchTab("leave")}
 				>
-					<CalendarOff size={16} />
+					<CalendarOff size={15} />
 					Urlop
 				</button>
 				<button
@@ -55,7 +64,7 @@ export default function Requests() {
 					}`}
 					onClick={() => switchTab("pillar-change")}
 				>
-					<Users size={16} />
+					<Users size={15} />
 					Zmiana filaru
 				</button>
 				<button
@@ -67,7 +76,7 @@ export default function Requests() {
 					}`}
 					onClick={() => switchTab("contribution-exemption")}
 				>
-					<Receipt size={16} />
+					<Receipt size={15} />
 					Zwolnienie ze składek
 				</button>
 			</div>

@@ -15,6 +15,7 @@ import { runBoardContributionDebtCheck } from "./jobs/notifyBoardContributionDeb
 import cookieParser from "cookie-parser";
 import { checkAndSendOverdueTaskEmails } from "./jobs/checkOverdueTasks";
 import { syncAttendance } from "./jobs/syncAttendance";
+import crypto from "crypto";
 import { inactiveReminderTemplate } from "./emails/inactiveReminderTemplate";
 import { sendMail } from "./lib/sendMail";
 import cron from "node-cron";
@@ -61,7 +62,13 @@ dotenv.config();
 /* ═══════════════════════════════════════════════════════════
    FREKWENCJA — helpery (definicje muszą być PRZED użyciem)
    ═══════════════════════════════════════════════════════════ */
-
+function hashEmergencyCode(code: string): string {
+	const pepper = process.env.EMERGENCY_CODE_PEPPER || "";
+	return crypto
+		.createHash("sha256")
+		.update(`${pepper}:${code.trim()}`)
+		.digest("hex");
+}
 const PILLAR_LABEL_MAP: Record<string, string> = {
 	Projektowy: "Filar Projektowy",
 	Konferencyjny: "Filar Konferencyjny",
@@ -460,6 +467,97 @@ const parseOnboardingArray = (raw: string | null): string[] => {
 		return [];
 	}
 };
+app.post("/api/auth/emergency-check", async (req, res) => {
+	try {
+		const rawCode = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+		if (!rawCode) {
+			return res.status(400).json({ error: "Brak kodu awaryjnego" });
+		}
+
+		const codeHash = hashEmergencyCode(rawCode);
+		const now = new Date();
+
+		const record = await prisma.emergencyAccessCode.findUnique({
+			where: { code_hash: codeHash },
+		});
+
+		const isExpired = record?.expires_at ? record.expires_at <= now : false;
+		const isUsed = Boolean(record?.used_at);
+
+		if (!record || !record.is_active || isExpired || isUsed) {
+			try {
+				await prisma.systemLog.create({
+					data: {
+						user_id: 0,
+						user_name: "emergency-unlock",
+						user_role: "unknown",
+						action_type: "LOGIN",
+						category: "AUTH",
+						endpoint: "/api/auth/emergency-check",
+						method: "POST",
+						entity_name: "Nieudane odblokowanie formularza awaryjnego",
+						changes: JSON.stringify({
+							reason: !record
+								? "not_found"
+								: !record.is_active
+									? "inactive"
+									: isExpired
+										? "expired"
+										: "used",
+						}),
+						ip_address:
+							(req.headers["x-forwarded-for"] as string) ||
+							req.socket?.remoteAddress ||
+							null,
+						user_agent: req.headers["user-agent"] || null,
+						status: "error",
+						error_message: "Nieprawidłowy lub nieaktywny kod awaryjny",
+					},
+				});
+			} catch (logError) {
+				logger.error("Błąd zapisu logu:", logError);
+			}
+
+			return res.status(401).json({ error: "Nieprawidłowy kod awaryjny" });
+		}
+
+		// Jeśli kod ma być jednorazowy, oznacz użycie (dla wielorazowego usuń ten update):
+		await prisma.emergencyAccessCode.update({
+			where: { id: record.id },
+			data: { used_at: now },
+		});
+
+		try {
+			await prisma.systemLog.create({
+				data: {
+					user_id: 0,
+					user_name: record.label || "emergency-unlock",
+					user_role: "system",
+					action_type: "LOGIN",
+					category: "AUTH",
+					endpoint: "/api/auth/emergency-check",
+					method: "POST",
+					entity_id: String(record.id),
+					entity_name: `Odblokowano formularz awaryjny (${record.label || record.id})`,
+					ip_address:
+						(req.headers["x-forwarded-for"] as string) ||
+						req.socket?.remoteAddress ||
+						null,
+					user_agent: req.headers["user-agent"] || null,
+					status: "success",
+				},
+			});
+		} catch (logError) {
+			logger.error("Błąd zapisu logu:", logError);
+		}
+
+		return res.json({ ok: true });
+	} catch (error) {
+		logger.error("[EMERGENCY CHECK] Błąd:", error);
+		return res.status(500).json({ error: "Błąd weryfikacji kodu awaryjnego" });
+	}
+});
+
 // 1. Pobierz serię aktywnych pytań uzupełniających dla zalogowanego usera
 app.get(
 	"/api/followup-questions/pending",

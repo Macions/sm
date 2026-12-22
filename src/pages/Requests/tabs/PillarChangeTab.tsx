@@ -269,7 +269,7 @@ export default function PillarChangeTab() {
 
 	return (
 		<div className={styles.wrapper}>
-			<div className={styles.header}>
+			<div className={styles.topBar}>
 				<div className={styles.headerText}>
 					<h2 className={styles.title}>Zmiana filaru</h2>
 					<p className={styles.subtitle}>
@@ -281,18 +281,32 @@ export default function PillarChangeTab() {
 				{!formOpen && !myPendingRequest && (
 					<button
 						type="button"
-						className={styles.primaryBtn}
+						className={`${styles.btn} ${styles.btnPrimary}`}
 						onClick={() => setFormOpen(true)}
 					>
-						<Plus size={16} />
+						<Plus size={15} />
 						Zgłoś zmianę filaru
 					</button>
 				)}
 			</div>
 
+			<div className={styles.metaStrip}>
+				<span>
+					Łącznie: <strong>{counts.all}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Oczekujące: <strong>{counts.pending}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Zatwierdzone: <strong>{counts.approved}</strong>
+				</span>
+			</div>
+
 			{myPendingRequest && !formOpen && (
 				<div className={styles.infoBox}>
-					<Clock size={18} />
+					<Clock size={16} />
 					<span>
 						Masz już wniosek w trakcie rozpatrywania. Poczekaj na decyzję
 						zarządu.
@@ -301,12 +315,12 @@ export default function PillarChangeTab() {
 			)}
 
 			{formOpen && (
-				<div className={styles.formCard}>
+				<div className={styles.formPanel}>
 					<div className={styles.formHeader}>
 						<h3 className={styles.formTitle}>Nowy wniosek</h3>
 						<button
 							type="button"
-							className={styles.closeBtn}
+							className={styles.iconBtn}
 							onClick={() => {
 								setFormOpen(false);
 								setSubmitError(null);
@@ -318,9 +332,12 @@ export default function PillarChangeTab() {
 					</div>
 
 					<div className={styles.formBody}>
-						<label className={styles.label}>
-							Filar docelowy
+						<div className={styles.field}>
+							<label className={styles.label} htmlFor="pillar-target">
+								Filar docelowy
+							</label>
 							<select
+								id="pillar-target"
 								className={styles.select}
 								value={toPillarId}
 								onChange={(e) => setToPillarId(e.target.value)}
@@ -332,18 +349,21 @@ export default function PillarChangeTab() {
 									</option>
 								))}
 							</select>
-						</label>
+						</div>
 
-						<label className={styles.label}>
-							Powód (opcjonalnie)
+						<div className={styles.field}>
+							<label className={styles.label} htmlFor="pillar-reason">
+								Powód (opcjonalnie)
+							</label>
 							<textarea
+								id="pillar-reason"
 								className={styles.textarea}
 								value={reason}
 								onChange={(e) => setReason(e.target.value)}
 								rows={4}
 								placeholder="Dlaczego chcesz zmienić filar?"
 							/>
-						</label>
+						</div>
 
 						{submitError && (
 							<div className={styles.errorBox}>
@@ -356,7 +376,7 @@ export default function PillarChangeTab() {
 					<div className={styles.formFooter}>
 						<button
 							type="button"
-							className={styles.secondaryBtn}
+							className={`${styles.btn} ${styles.btnSecondary}`}
 							onClick={() => setFormOpen(false)}
 							disabled={submitting}
 						>
@@ -364,7 +384,7 @@ export default function PillarChangeTab() {
 						</button>
 						<button
 							type="button"
-							className={styles.primaryBtn}
+							className={`${styles.btn} ${styles.btnPrimary}`}
 							onClick={handleSubmit}
 							disabled={submitting}
 						>
@@ -374,34 +394,40 @@ export default function PillarChangeTab() {
 				</div>
 			)}
 
-			<div className={styles.tabsBar}>
-				{FILTER_OPTIONS.map((opt) => (
-					<button
-						key={opt.key}
-						type="button"
-						className={`${styles.filterChip} ${
-							statusFilter === opt.key ? styles.filterChipActive : ""
-						}`}
-						onClick={() => setStatusFilter(opt.key)}
-					>
-						<span>{opt.label}</span>
-						<span className={styles.filterCount}>{counts[opt.key]}</span>
-					</button>
-				))}
-			</div>
+			<section className={styles.panel}>
+				<div className={styles.tabsBar} role="tablist">
+					{FILTER_OPTIONS.map((opt) => (
+						<button
+							key={opt.key}
+							type="button"
+							role="tab"
+							aria-selected={statusFilter === opt.key}
+							className={`${styles.filterTab} ${
+								statusFilter === opt.key ? styles.filterTabActive : ""
+							}`}
+							onClick={() => setStatusFilter(opt.key)}
+						>
+							<span>{opt.label}</span>
+							<span className={styles.countPill}>{counts[opt.key]}</span>
+						</button>
+					))}
+				</div>
 
-			<div className={styles.listSection}>
-				<h3 className={styles.listTitle}>
-					{isAdminOrBoard ? "Wszystkie wnioski" : "Moje wnioski"}
-					<span className={styles.listCount}>({filteredRequests.length})</span>
-				</h3>
+				<div className={styles.listHeader}>
+					<h3 className={styles.listTitle}>
+						{isAdminOrBoard ? "Wszystkie wnioski" : "Moje wnioski"}
+						<span className={styles.countPill}>
+							({filteredRequests.length})
+						</span>
+					</h3>
+				</div>
 
 				{filteredRequests.length === 0 ? (
 					<div className={styles.stateBox}>Brak wniosków.</div>
 				) : (
 					<div className={styles.list}>
 						{filteredRequests.map((r) => (
-							<div key={r.id} className={styles.requestCard}>
+							<article key={r.id} className={styles.requestRow}>
 								<div className={styles.requestHeader}>
 									<div className={styles.requestUser}>
 										<div className={styles.avatar}>{initials(r.user)}</div>
@@ -467,7 +493,7 @@ export default function PillarChangeTab() {
 												<div className={styles.reviewButtons}>
 													<button
 														type="button"
-														className={styles.approveBtn}
+														className={`${styles.btn} ${styles.btnApprove} ${styles.btnSm}`}
 														onClick={() => handleReview(r.id, "approved")}
 														disabled={reviewSubmitting}
 													>
@@ -476,7 +502,7 @@ export default function PillarChangeTab() {
 													</button>
 													<button
 														type="button"
-														className={styles.rejectBtn}
+														className={`${styles.btn} ${styles.btnDanger} ${styles.btnSm}`}
 														onClick={() => handleReview(r.id, "rejected")}
 														disabled={reviewSubmitting}
 													>
@@ -485,7 +511,7 @@ export default function PillarChangeTab() {
 													</button>
 													<button
 														type="button"
-														className={styles.secondaryBtn}
+														className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
 														onClick={() => {
 															setReviewingId(null);
 															setReviewComment("");
@@ -499,7 +525,7 @@ export default function PillarChangeTab() {
 										) : (
 											<button
 												type="button"
-												className={styles.primaryBtn}
+												className={`${styles.btn} ${styles.btnPrimary} ${styles.btnSm}`}
 												onClick={() => {
 													setReviewingId(r.id);
 													setReviewComment("");
@@ -520,7 +546,7 @@ export default function PillarChangeTab() {
 													<span>Na pewno anulować ten wniosek?</span>
 													<button
 														type="button"
-														className={styles.rejectBtn}
+														className={`${styles.btn} ${styles.btnDanger} ${styles.btnSm}`}
 														onClick={() => handleCancel(r.id)}
 														disabled={cancellingId === r.id}
 													>
@@ -530,7 +556,7 @@ export default function PillarChangeTab() {
 													</button>
 													<button
 														type="button"
-														className={styles.secondaryBtn}
+														className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
 														onClick={() => setConfirmCancelId(null)}
 														disabled={cancellingId === r.id}
 													>
@@ -540,7 +566,7 @@ export default function PillarChangeTab() {
 											) : (
 												<button
 													type="button"
-													className={styles.secondaryBtn}
+													className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
 													onClick={() => setConfirmCancelId(r.id)}
 												>
 													Anuluj wniosek
@@ -548,11 +574,11 @@ export default function PillarChangeTab() {
 											)}
 										</div>
 									)}
-							</div>
+							</article>
 						))}
 					</div>
 				)}
-			</div>
+			</section>
 		</div>
 	);
 }

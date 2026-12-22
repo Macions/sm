@@ -1,25 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-	AlertCircle,
-	AlertTriangle,
 	CheckCircle2,
-	Clock,
 	Clock3,
-	Edit2,
 	LayoutGrid,
 	Lightbulb,
 	List,
-	Loader2,
 	Plus,
 	RefreshCw,
-	Save,
 	Search,
-	Send,
-	Trash2,
 	X,
 	XCircle,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { ConfirmModal } from "./ConfirmModal";
+import { IdeaCard } from "./IdeaCard";
+import { IdeaModal } from "./IdeaModal";
+import { ManageIdeaModal } from "./ManageIdeaModal";
 import styles from "./Ideas.module.css";
 import { logger } from "@/utils/logger";
 
@@ -56,22 +52,6 @@ const STATUS_LABEL: Record<IdeaStatus, string> = {
 	rejected: "Odrzucony",
 };
 
-const STATUS_COLORS: Record<string, string> = {
-	pending: "#2563eb",
-	planned: "#7c3aed",
-	in_progress: "#0891b2",
-	done: "#059669",
-	rejected: "#dc2626",
-};
-
-const STATUS_ICONS: Record<string, React.ReactNode> = {
-	pending: <Lightbulb size={13} />,
-	planned: <AlertCircle size={13} />,
-	in_progress: <Clock size={13} />,
-	done: <CheckCircle2 size={13} />,
-	rejected: <XCircle size={13} />,
-};
-
 const TAB_ITEMS: Array<[StatusTab, string]> = [
 	["all", "Wszystkie"],
 	["pending", "Oczekuje"],
@@ -81,502 +61,18 @@ const TAB_ITEMS: Array<[StatusTab, string]> = [
 	["rejected", "Odrzucone"],
 ];
 
-const SUGGESTED_CATEGORIES = [
-	"UI / Wygląd",
-	"UX / Nawigacja",
-	"Funkcjonalność",
-	"Wydajność",
-	"Dostępność",
-	"SEO",
-	"Integracje / API",
-	"Treści",
-	"Bezpieczeństwo",
-	"Mobilne",
-	"Inne",
-];
-
 type ConfirmState = {
 	title?: string;
 	message: string;
 	confirmLabel?: string;
 	variant?: "default" | "danger";
-	onConfirm: () => Promise<void> | void;
+	onConfirm: () => Promise<void>;
 };
 
 const authHeaders = (): Record<string, string> => {
 	const token = localStorage.getItem("accessToken");
 	return token ? { Authorization: `Bearer ${token}` } : {};
 };
-
-function IdeaCardItem({
-	idea,
-	canManage,
-	busy = false,
-	onEdit,
-	onManage,
-	onDelete,
-	onQuickDone,
-	onQuickReject,
-}: {
-	idea: SystemIdea;
-	canManage: boolean;
-	busy?: boolean;
-	onEdit: (idea: SystemIdea) => void;
-	onManage: (idea: SystemIdea) => void;
-	onDelete: (idea: SystemIdea) => void;
-	onQuickDone?: (idea: SystemIdea) => void;
-	onQuickReject?: (idea: SystemIdea) => void;
-}) {
-	const canEdit = !canManage && idea.status === "pending";
-
-	return (
-		<article className={`${styles.card} ${busy ? styles.cardBusy : ""}`}>
-			<div className={styles.cardHeader}>
-				<div className={styles.cardTitleRow}>
-					<h3 className={styles.cardTitle}>{idea.title}</h3>
-					<span
-						className={styles.badge}
-						style={{
-							backgroundColor: STATUS_COLORS[idea.status] || "#6b7280",
-						}}
-					>
-						{STATUS_ICONS[idea.status]}
-						<span>{idea.statusLabel || STATUS_LABEL[idea.status as IdeaStatus] || idea.status}</span>
-					</span>
-				</div>
-
-				<div className={styles.authorLine}>
-					{canManage && (
-						<>
-							{idea.author.firstName} {idea.author.lastName} •{" "}
-						</>
-					)}
-					Dodano {new Date(idea.createdAt).toLocaleDateString("pl-PL")}
-					{idea.status === "done" && idea.completedAt && (
-						<>
-							{" "}• Wykonano{" "}
-							{new Date(idea.completedAt).toLocaleDateString("pl-PL")}
-						</>
-					)}
-				</div>
-			</div>
-
-			<p className={styles.cardDescription}>{idea.description}</p>
-
-			{idea.adminNote && (
-				<div className={styles.adminNote}>
-					<strong>Notatka od IT:</strong> {idea.adminNote}
-				</div>
-			)}
-
-			<div className={styles.cardFooter}>
-				<div className={styles.meta}>
-					{idea.category && <span className={styles.tag}>{idea.category}</span>}
-				</div>
-
-				<div className={styles.actions}>
-					{canManage ? (
-						<>
-							{onQuickDone && idea.status !== "done" && (
-								<button
-									type="button"
-									className={`${styles.actionBtn} ${styles.success}`}
-									onClick={() => onQuickDone(idea)}
-									disabled={busy}
-									title="Oznacz jako wykonany"
-								>
-									{busy ? (
-										<Loader2 size={14} className={styles.spin} />
-									) : (
-										<CheckCircle2 size={14} />
-									)}
-									Wykonany
-								</button>
-							)}
-							{onQuickReject && idea.status !== "rejected" && (
-								<button
-									type="button"
-									className={`${styles.actionBtn} ${styles.danger}`}
-									onClick={() => onQuickReject(idea)}
-									disabled={busy}
-									title="Odrzuć pomysł"
-								>
-									{busy ? (
-										<Loader2 size={14} className={styles.spin} />
-									) : (
-										<XCircle size={14} />
-									)}
-									Odrzuć
-								</button>
-							)}
-							<button
-								type="button"
-								className={styles.actionBtn}
-								onClick={() => onManage(idea)}
-								disabled={busy}
-								title="Zarządzaj"
-							>
-								<Send size={14} />
-								Zarządzaj
-							</button>
-							<button
-								type="button"
-								className={`${styles.actionBtn} ${styles.danger}`}
-								onClick={() => onDelete(idea)}
-								disabled={busy}
-								title="Usuń"
-							>
-								<Trash2 size={14} />
-							</button>
-						</>
-					) : canEdit ? (
-						<>
-							<button
-								type="button"
-								className={styles.actionBtn}
-								onClick={() => onEdit(idea)}
-								title="Edytuj"
-							>
-								<Edit2 size={14} />
-							</button>
-							<button
-								type="button"
-								className={`${styles.actionBtn} ${styles.danger}`}
-								onClick={() => onDelete(idea)}
-								title="Usuń"
-							>
-								<Trash2 size={14} />
-							</button>
-						</>
-					) : null}
-				</div>
-			</div>
-		</article>
-	);
-}
-
-function IdeaFormModal({
-	isOpen,
-	idea,
-	onClose,
-	onSaved,
-}: {
-	isOpen: boolean;
-	idea?: SystemIdea | null;
-	onClose: () => void;
-	onSaved: () => Promise<void>;
-}) {
-	const isEdit = Boolean(idea);
-	const [form, setForm] = useState({ title: "", description: "", category: "" });
-	const [saving, setSaving] = useState(false);
-
-	useEffect(() => {
-		if (isOpen) {
-			setForm({
-				title: idea?.title ?? "",
-				description: idea?.description ?? "",
-				category: idea?.category ?? "",
-			});
-		}
-	}, [isOpen, idea]);
-
-	if (!isOpen) return null;
-
-	const handleSave = async () => {
-		if (!form.title.trim() || !form.description.trim()) {
-			toast.error("Uzupełnij tytuł i opis");
-			return;
-		}
-		setSaving(true);
-		try {
-			const res = await fetch(
-				isEdit ? `/api/system-ideas/${idea!.id}` : "/api/system-ideas",
-				{
-					method: isEdit ? "PUT" : "POST",
-					headers: {
-						...authHeaders(),
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify(form),
-				},
-			);
-			if (!res.ok) {
-				const err = await res.json().catch(() => ({}));
-				throw new Error(err.error || "Błąd zapisu");
-			}
-			toast.success(
-				isEdit ? "Zapisano zmiany" : "Pomysł na rozwój strony dodany",
-			);
-			onClose();
-			await onSaved();
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "Nie udało się zapisać");
-		} finally {
-			setSaving(false);
-		}
-	};
-
-	return (
-		<div className={styles.overlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modalHeader}>
-					<h2>
-						{isEdit
-							? "Edytuj pomysł na rozwój strony"
-							: "Zaproponuj rozwój strony"}
-					</h2>
-					<button type="button" className={styles.closeBtn} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-
-				<div className={styles.modalBody}>
-					{!isEdit && (
-						<p className={styles.modalHint}>
-							Opisz dodatek lub zmianę, którą chciałbyś zobaczyć na stronie.
-						</p>
-					)}
-					<label className={styles.field}>
-						<span>Tytuł *</span>
-						<input
-							type="text"
-							value={form.title}
-							onChange={(e) => setForm({ ...form, title: e.target.value })}
-							placeholder="np. Dodanie trybu ciemnego"
-							maxLength={200}
-						/>
-					</label>
-					<label className={styles.field}>
-						<span>Opis *</span>
-						<textarea
-							value={form.description}
-							onChange={(e) =>
-								setForm({ ...form, description: e.target.value })
-							}
-							placeholder="Co dodać / zmienić na stronie i po co?"
-							rows={6}
-						/>
-					</label>
-					<label className={styles.field}>
-						<span>Kategoria</span>
-						<input
-							type="text"
-							list="idea-categories"
-							value={form.category}
-							onChange={(e) => setForm({ ...form, category: e.target.value })}
-							placeholder="np. UI / Wygląd"
-						/>
-						<datalist id="idea-categories">
-							{SUGGESTED_CATEGORIES.map((c) => (
-								<option key={c} value={c} />
-							))}
-						</datalist>
-					</label>
-				</div>
-
-				<div className={styles.modalFooter}>
-					<button
-						type="button"
-						className={styles.cancelBtn}
-						onClick={onClose}
-						disabled={saving}
-					>
-						Anuluj
-					</button>
-					<button
-						type="button"
-						className={styles.saveBtn}
-						onClick={handleSave}
-						disabled={saving}
-					>
-						<Save size={14} />
-						{saving ? "Zapisywanie..." : isEdit ? "Zapisz" : "Dodaj"}
-					</button>
-				</div>
-			</div>
-		</div>
-	);
-}
-
-function ManageIdeaDialog({
-	idea,
-	onClose,
-	onSaved,
-}: {
-	idea: SystemIdea;
-	onClose: () => void;
-	onSaved: () => Promise<void>;
-}) {
-	const [status, setStatus] = useState(idea.status);
-	const [adminNote, setAdminNote] = useState(idea.adminNote ?? "");
-	const [saving, setSaving] = useState(false);
-
-	useEffect(() => {
-		setStatus(idea.status);
-		setAdminNote(idea.adminNote ?? "");
-	}, [idea]);
-
-	const handleSave = async () => {
-		setSaving(true);
-		try {
-			const res = await fetch(`/api/system-ideas/${idea.id}`, {
-				method: "PUT",
-				headers: {
-					...authHeaders(),
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ status, adminNote }),
-			});
-			if (!res.ok) {
-				const err = await res.json().catch(() => ({}));
-				throw new Error(err.error || "Błąd zapisu");
-			}
-			toast.success("Zaktualizowano");
-			onClose();
-			await onSaved();
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "Nie udało się zapisać");
-		} finally {
-			setSaving(false);
-		}
-	};
-
-	return (
-		<div className={styles.overlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-				<div className={styles.modalHeader}>
-					<h2>Zarządzaj pomysłem</h2>
-					<button type="button" className={styles.closeBtn} onClick={onClose}>
-						<X size={20} />
-					</button>
-				</div>
-
-				<div className={styles.modalBody}>
-					<div className={styles.ideaPreview}>
-						<strong>{idea.title}</strong>
-						<p>{idea.description}</p>
-						<small>
-							Autor: {idea.author.firstName} {idea.author.lastName}
-						</small>
-					</div>
-
-					<label className={styles.field}>
-						<span>Status</span>
-						<select value={status} onChange={(e) => setStatus(e.target.value)}>
-							<option value="pending">Oczekuje</option>
-							<option value="planned">W planach</option>
-							<option value="in_progress">W trakcie</option>
-							<option value="done">Wykonany</option>
-							<option value="rejected">Odrzucony</option>
-						</select>
-					</label>
-
-					<label className={styles.field}>
-						<span>Notatka od IT (widoczna dla autora)</span>
-						<textarea
-							value={adminNote}
-							onChange={(e) => setAdminNote(e.target.value)}
-							placeholder="np. Świetny pomysł, wdrażamy w przyszłym miesiącu..."
-							rows={4}
-						/>
-					</label>
-				</div>
-
-				<div className={styles.modalFooter}>
-					<button
-						type="button"
-						className={styles.cancelBtn}
-						onClick={onClose}
-						disabled={saving}
-					>
-						Anuluj
-					</button>
-					<button
-						type="button"
-						className={styles.saveBtn}
-						onClick={handleSave}
-						disabled={saving}
-					>
-						<Save size={14} />
-						{saving ? "Zapisywanie..." : "Zapisz"}
-					</button>
-				</div>
-			</div>
-		</div>
-	);
-}
-
-function ConfirmDialogModal({
-	state,
-	busy,
-	onConfirm,
-	onCancel,
-}: {
-	state: ConfirmState | null;
-	busy: boolean;
-	onConfirm: () => void;
-	onCancel: () => void;
-}) {
-	if (!state) return null;
-
-	return (
-		<div className={styles.overlay} onClick={busy ? undefined : onCancel}>
-			<div
-				className={`${styles.modal} ${styles.confirmModal}`}
-				onClick={(e) => e.stopPropagation()}
-			>
-				<div className={styles.modalHeader}>
-					<h2 className={styles.confirmTitle}>
-						<AlertTriangle
-							size={18}
-							className={
-								state.variant === "danger"
-									? styles.confirmIconDanger
-									: styles.confirmIcon
-							}
-						/>
-						{state.title ?? "Potwierdź"}
-					</h2>
-					<button
-						type="button"
-						className={styles.closeBtn}
-						onClick={onCancel}
-						disabled={busy}
-					>
-						<X size={20} />
-					</button>
-				</div>
-
-				<div className={styles.modalBody}>
-					<p className={styles.confirmMessage}>{state.message}</p>
-				</div>
-
-				<div className={styles.modalFooter}>
-					<button
-						type="button"
-						className={styles.cancelBtn}
-						onClick={onCancel}
-						disabled={busy}
-					>
-						Anuluj
-					</button>
-					<button
-						type="button"
-						className={
-							state.variant === "danger"
-								? `${styles.saveBtn} ${styles.danger}`
-								: styles.saveBtn
-						}
-						onClick={onConfirm}
-						disabled={busy}
-					>
-						{busy ? "..." : state.confirmLabel ?? "Tak"}
-					</button>
-				</div>
-			</div>
-		</div>
-	);
-}
 
 export default function Ideas() {
 	const [ideas, setIdeas] = useState<SystemIdea[]>([]);
@@ -596,29 +92,48 @@ export default function Ideas() {
 	const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 	const [confirmBusy, setConfirmBusy] = useState(false);
 
-	const fetchIdeas = useCallback(async (isManualRefresh = false) => {
-		try {
-			if (isManualRefresh) setRefreshing(true);
-			else setLoading(true);
+	const fetchIdeas = useCallback(
+		async (isManualRefresh = false, signal?: AbortSignal) => {
+			try {
+				if (isManualRefresh) setRefreshing(true);
+				else setLoading(true);
 
-			const res = await fetch("/api/system-ideas", {
-				headers: authHeaders(),
-			});
-			if (!res.ok) throw new Error("Błąd pobierania");
-			const data = await res.json();
-			setIdeas(Array.isArray(data.ideas) ? data.ideas : []);
-			setCanManage(Boolean(data.canManage));
-		} catch (err) {
-			logger.error(err);
-			toast.error("Nie udało się pobrać pomysłów");
-		} finally {
-			setLoading(false);
-			setRefreshing(false);
-		}
-	}, []);
+				const res = await fetch("/api/system-ideas", {
+					headers: authHeaders(),
+					signal,
+				});
+				if (!res.ok) throw new Error("Błąd pobierania");
+				const data = await res.json();
+				const list: SystemIdea[] = Array.isArray(data.ideas) ? data.ideas : [];
+				setIdeas(
+					list.map((item) => ({
+						...item,
+						statusLabel:
+							item.statusLabel ||
+							STATUS_LABEL[item.status as IdeaStatus] ||
+							item.status,
+					})),
+				);
+				setCanManage(Boolean(data.canManage));
+			} catch (err) {
+				if ((err as Error)?.name !== "AbortError") {
+					logger.error(err);
+					toast.error("Nie udało się pobrać pomysłów");
+				}
+			} finally {
+				if (!signal?.aborted) {
+					setLoading(false);
+					setRefreshing(false);
+				}
+			}
+		},
+		[],
+	);
 
 	useEffect(() => {
-		fetchIdeas(false);
+		const controller = new AbortController();
+		void fetchIdeas(false, controller.signal);
+		return () => controller.abort();
 	}, [fetchIdeas]);
 
 	const stats = useMemo(() => {
@@ -652,23 +167,16 @@ export default function Ideas() {
 	}, [ideas, activeTab, search]);
 
 	const runDelete = async (idea: SystemIdea) => {
-		try {
-			setConfirmBusy(true);
-			const res = await fetch(`/api/system-ideas/${idea.id}`, {
-				method: "DELETE",
-				headers: authHeaders(),
-			});
-			if (!res.ok) {
-				const err = await res.json().catch(() => ({}));
-				throw new Error(err.error || "Błąd usuwania");
-			}
-			toast.success("Pomysł usunięty");
-			await fetchIdeas(true);
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "Nie udało się usunąć");
-		} finally {
-			setConfirmBusy(false);
+		const res = await fetch(`/api/system-ideas/${idea.id}`, {
+			method: "DELETE",
+			headers: authHeaders(),
+		});
+		if (!res.ok) {
+			const err = await res.json().catch(() => ({}));
+			throw new Error(err.error || "Błąd usuwania");
 		}
+		toast.success("Pomysł usunięty");
+		await fetchIdeas(true);
 	};
 
 	const handleDelete = (idea: SystemIdea) => {
@@ -682,8 +190,8 @@ export default function Ideas() {
 	};
 
 	const runQuickStatus = async (idea: SystemIdea, status: IdeaStatus) => {
+		setBusyId(idea.id);
 		try {
-			setBusyId(idea.id);
 			const res = await fetch(`/api/system-ideas/${idea.id}/status`, {
 				method: "PATCH",
 				headers: {
@@ -698,10 +206,6 @@ export default function Ideas() {
 			}
 			toast.success(`Oznaczono jako: ${STATUS_LABEL[status]}`);
 			await fetchIdeas(true);
-		} catch (err) {
-			toast.error(
-				err instanceof Error ? err.message : "Nie udało się zmienić statusu",
-			);
 		} finally {
 			setBusyId(null);
 		}
@@ -718,29 +222,44 @@ export default function Ideas() {
 		});
 	};
 
+	const handleConfirmAction = async () => {
+		if (!confirmState) return;
+		setConfirmBusy(true);
+		try {
+			await confirmState.onConfirm();
+			setConfirmState(null);
+		} catch (err) {
+			toast.error(
+				err instanceof Error ? err.message : "Operacja nie powiodła się",
+			);
+		} finally {
+			setConfirmBusy(false);
+		}
+	};
+
 	if (loading) {
 		return (
-			<div className={styles.page}>
-				<div className={styles.loadingBox}>
+			<main className={styles.page}>
+				<div className={styles.loadingBox} role="status">
 					<div className={styles.spinner} />
-					<span>Ładowanie pomysłów...</span>
+					<span>Ładowanie pomysłów…</span>
 				</div>
-			</div>
+			</main>
 		);
 	}
 
 	return (
-		<div className={styles.page}>
+		<main className={styles.page}>
 			<header className={styles.header}>
 				<div className={styles.titleWrap}>
 					<span className={styles.titleIcon}>
-						<Lightbulb size={21} />
+						<Lightbulb size={20} aria-hidden="true" />
 					</span>
 					<div>
 						<h1 className={styles.title}>Pomysły na rozwój strony</h1>
 						<p className={styles.subtitle}>
 							{canManage
-								? "Zgłoszone dodatki, usprawnienia oraz statusy wdrożeń."
+								? "Kolejka zgłoszeń, priorytetów i statusów wdrożeń."
 								: "Twoje propozycje zmian na stronie oraz ich aktualny status."}
 						</p>
 					</div>
@@ -750,11 +269,12 @@ export default function Ideas() {
 					<button
 						type="button"
 						className={styles.secondaryBtn}
-						onClick={() => fetchIdeas(true)}
+						onClick={() => void fetchIdeas(true)}
 						disabled={refreshing}
 					>
 						<RefreshCw
 							size={15}
+							aria-hidden="true"
 							className={refreshing ? styles.spinIcon : undefined}
 						/>
 						Odśwież
@@ -764,115 +284,128 @@ export default function Ideas() {
 						className={styles.primaryBtn}
 						onClick={() => setIsCreateOpen(true)}
 					>
-						<Plus size={16} />
+						<Plus size={16} aria-hidden="true" />
 						Dodaj pomysł
 					</button>
 				</div>
 			</header>
 
 			{canManage && ideas.length > 0 && (
-				<section className={styles.kpiRow}>
-					<div className={styles.kpiCard}>
-						<span className={styles.kpiLabel}>
-							<Clock3 size={14} /> Oczekuje
-						</span>
-						<strong className={styles.kpiValue}>{stats.pending}</strong>
+				<section
+					className={styles.summaryStrip}
+					aria-label="Podsumowanie statusów"
+				>
+					<div className={styles.summaryItem}>
+						<Clock3 size={14} aria-hidden="true" />
+						<span>Oczekuje</span>
+						<strong>{stats.pending}</strong>
 					</div>
-					<div className={styles.kpiCard}>
-						<span className={styles.kpiLabel}>W planach</span>
-						<strong className={styles.kpiValue}>{stats.planned}</strong>
+					<div className={styles.summaryItem}>
+						<span>W planach</span>
+						<strong>{stats.planned}</strong>
 					</div>
-					<div className={styles.kpiCard}>
-						<span className={styles.kpiLabel}>W trakcie</span>
-						<strong className={styles.kpiValue}>{stats.in_progress}</strong>
+					<div className={styles.summaryItem}>
+						<span>W trakcie</span>
+						<strong>{stats.in_progress}</strong>
 					</div>
-					<div className={styles.kpiCard}>
-						<span className={styles.kpiLabel}>
-							<CheckCircle2 size={14} /> Wykonane
-						</span>
-						<strong className={styles.kpiValue}>{stats.done}</strong>
+					<div className={styles.summaryItem}>
+						<CheckCircle2 size={14} aria-hidden="true" />
+						<span>Wykonane</span>
+						<strong>{stats.done}</strong>
 					</div>
-					<div className={styles.kpiCard}>
-						<span className={styles.kpiLabel}>
-							<XCircle size={14} /> Odrzucone
-						</span>
-						<strong className={styles.kpiValue}>{stats.rejected}</strong>
+					<div className={styles.summaryItem}>
+						<XCircle size={14} aria-hidden="true" />
+						<span>Odrzucone</span>
+						<strong>{stats.rejected}</strong>
 					</div>
 				</section>
 			)}
 
-			<section className={styles.panel}>
-				<div className={styles.tabsBar}>
-					<div className={styles.tabs} role="tablist">
-						{TAB_ITEMS.map(([key, label]) => {
-							const count =
-								key === "all" ? ideas.length : stats[key as IdeaStatus];
-							return (
-								<button
-									key={key}
-									type="button"
-									role="tab"
-									aria-selected={activeTab === key}
-									onClick={() => setActiveTab(key)}
-									className={`${styles.tabBtn} ${
-										activeTab === key ? styles.tabBtnActive : ""
-									}`}
-								>
-									{label}
-									<span className={styles.countPill}>{count}</span>
-								</button>
-							);
-						})}
+			<div className={styles.toolbar}>
+				<div className={styles.tabs} role="tablist">
+					{TAB_ITEMS.map(([key, label]) => {
+						const count =
+							key === "all" ? ideas.length : stats[key as IdeaStatus];
+						return (
+							<button
+								key={key}
+								type="button"
+								role="tab"
+								aria-selected={activeTab === key}
+								onClick={() => setActiveTab(key)}
+								className={`${styles.tabBtn} ${
+									activeTab === key ? styles.tabBtnActive : ""
+								}`}
+							>
+								{label}
+								<span className={styles.countPill}>{count}</span>
+							</button>
+						);
+					})}
+				</div>
+
+				<div className={styles.toolbarRight}>
+					<div className={styles.searchBox}>
+						<Search
+							size={15}
+							className={styles.searchIcon}
+							aria-hidden="true"
+						/>
+						<input
+							type="search"
+							className={styles.searchInput}
+							placeholder="Szukaj po tytule, opisie, kategorii lub autorze…"
+							value={search}
+							onChange={(e) => setSearch(e.target.value)}
+						/>
+						{search && (
+							<button
+								type="button"
+								className={styles.searchClear}
+								onClick={() => setSearch("")}
+								aria-label="Wyczyść wyszukiwanie"
+							>
+								<X size={14} aria-hidden="true" />
+							</button>
+						)}
 					</div>
 
-					<div className={styles.viewSwitch}>
-						<button
-							type="button"
-							onClick={() => setViewMode("grid")}
-							className={`${styles.viewBtn} ${
-								viewMode === "grid" ? styles.viewBtnActive : ""
-							}`}
-						>
-							<LayoutGrid size={15} />
-							Siatka
-						</button>
+					<div
+						className={styles.viewSwitch}
+						role="group"
+						aria-label="Tryb widoku"
+					>
 						<button
 							type="button"
 							onClick={() => setViewMode("list")}
+							aria-pressed={viewMode === "list"}
 							className={`${styles.viewBtn} ${
 								viewMode === "list" ? styles.viewBtnActive : ""
 							}`}
 						>
-							<List size={15} />
+							<List size={15} aria-hidden="true" />
 							Lista
+						</button>
+						<button
+							type="button"
+							onClick={() => setViewMode("grid")}
+							aria-pressed={viewMode === "grid"}
+							className={`${styles.viewBtn} ${
+								viewMode === "grid" ? styles.viewBtnActive : ""
+							}`}
+						>
+							<LayoutGrid size={15} aria-hidden="true" />
+							Siatka
 						</button>
 					</div>
 				</div>
+			</div>
 
-				<div className={styles.searchBox}>
-					<Search size={16} className={styles.searchIcon} />
-					<input
-						className={styles.searchInput}
-						placeholder="Szukaj po tytule, opisie, kategorii lub autorze..."
-						value={search}
-						onChange={(e) => setSearch(e.target.value)}
-					/>
-					{search && (
-						<button
-							type="button"
-							className={styles.searchClear}
-							onClick={() => setSearch("")}
-							aria-label="Wyczyść wyszukiwanie"
-						>
-							<X size={14} />
-						</button>
-					)}
-				</div>
-
+			<section className={styles.queueSection} aria-label="Lista pomysłów">
 				{visibleIdeas.length === 0 ? (
 					<div className={styles.empty}>
 						<div className={styles.emptyIcon}>
-							<Lightbulb size={36} />
+							<Lightbulb size={28} aria-hidden="true" />
 						</div>
 						<h3>
 							{ideas.length === 0
@@ -892,7 +425,7 @@ export default function Ideas() {
 								className={styles.primaryBtn}
 								onClick={() => setIsCreateOpen(true)}
 							>
-								<Plus size={16} />
+								<Plus size={16} aria-hidden="true" />
 								Dodaj pierwszy pomysł
 							</button>
 						) : (
@@ -913,7 +446,7 @@ export default function Ideas() {
 				) : (
 					<div className={viewMode === "grid" ? styles.grid : styles.list}>
 						{visibleIdeas.map((idea) => (
-							<IdeaCardItem
+							<IdeaCard
 								key={idea.id}
 								idea={idea}
 								canManage={canManage}
@@ -937,38 +470,36 @@ export default function Ideas() {
 				)}
 			</section>
 
-			<IdeaFormModal
+			<IdeaModal
 				isOpen={isCreateOpen || Boolean(editingIdea)}
 				idea={editingIdea}
 				onClose={() => {
 					setIsCreateOpen(false);
 					setEditingIdea(null);
 				}}
-				onSaved={() => fetchIdeas(true)}
+				onSaved={() => void fetchIdeas(true)}
 			/>
 
 			{managingIdea && (
-				<ManageIdeaDialog
+				<ManageIdeaModal
 					idea={managingIdea}
 					onClose={() => setManagingIdea(null)}
-					onSaved={() => fetchIdeas(true)}
+					onSaved={() => void fetchIdeas(true)}
 				/>
 			)}
 
-			<ConfirmDialogModal
-				state={confirmState}
+			<ConfirmModal
+				isOpen={Boolean(confirmState)}
+				title={confirmState?.title}
+				message={confirmState?.message ?? ""}
+				confirmLabel={confirmState?.confirmLabel}
+				variant={confirmState?.variant}
 				busy={confirmBusy}
-				onConfirm={async () => {
-					if (!confirmState) return;
-					await confirmState.onConfirm();
-					setConfirmState(null);
-					setConfirmBusy(false);
-				}}
+				onConfirm={() => void handleConfirmAction()}
 				onCancel={() => {
-					setConfirmState(null);
-					setConfirmBusy(false);
+					if (!confirmBusy) setConfirmState(null);
 				}}
 			/>
-		</div>
+		</main>
 	);
 }

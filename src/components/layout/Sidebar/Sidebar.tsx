@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from "react";
 import { NAV_ITEMS } from "../../../data/navigation";
 import styles from "./Sidebar.module.css";
 import { LogOut, X } from "lucide-react";
@@ -16,6 +17,19 @@ interface SidebarProps {
 	onMobileMenuToggle?: () => void;
 }
 
+const ADMIN_OR_BOARD_ROLES = new Set(["admin", "board", "zarząd"]);
+
+function readTrialCoordinatorFlag(): boolean {
+	try {
+		const raw = localStorage.getItem("user");
+		if (!raw) return false;
+		const parsed = JSON.parse(raw) as { id?: unknown };
+		return String(parsed?.id ?? "") === "294";
+	} catch {
+		return false;
+	}
+}
+
 export default function Sidebar({
 	activeKey,
 	onSelect,
@@ -27,37 +41,58 @@ export default function Sidebar({
 	isMobileMenuOpen = false,
 	onMobileMenuToggle,
 }: SidebarProps) {
-	const isAdminOrBoard =
-		userRole === "admin" || userRole === "board" || userRole === "zarząd";
-	const isCoordinator = userRole === "coordinator";
+	const normalizedRole = userRole?.toLowerCase() ?? "";
+	const isAdminOrBoard = ADMIN_OR_BOARD_ROLES.has(normalizedRole);
+	const isCoordinator = normalizedRole === "coordinator";
+	const isTrialCoordinator = useMemo(() => readTrialCoordinatorFlag(), []);
 
-	const isTrialCoordinator = (() => {
-		try {
-			const u = JSON.parse(localStorage.getItem("user") || "{}");
-			return String(u.id) === "294";
-		} catch {
-			return false;
-		}
-	})();
+	const filteredNavItems = useMemo(
+		() =>
+			NAV_ITEMS.filter((item) => {
+				switch (item.key) {
+					case "social":
+						return isSocialMember || isAdminOrBoard;
+					case "admin":
+						return isAdminOrBoard;
+					case "myTeam":
+						return isAdminOrBoard || isCoordinator || isLeader;
+					case "trial-periods":
+						return isAdminOrBoard || isTrialCoordinator;
+					case "attendance":
+						return isAdminOrBoard || isAttendanceCoordinator;
+					default:
+						return true;
+				}
+			}),
+		[
+			isSocialMember,
+			isAdminOrBoard,
+			isCoordinator,
+			isLeader,
+			isTrialCoordinator,
+			isAttendanceCoordinator,
+		],
+	);
 
-	const filteredNavItems = NAV_ITEMS.filter((item) => {
-		if (item.key === "social") {
-			return isSocialMember || isAdminOrBoard;
-		}
-		if (item.key === "admin") {
-			return isAdminOrBoard;
-		}
-		if (item.key === "myTeam") {
-			return isAdminOrBoard || isCoordinator || isLeader;
-		}
-		if (item.key === "trial-periods") {
-			return isAdminOrBoard || isTrialCoordinator;
-		}
-		if (item.key === "attendance") {
-			return isAdminOrBoard || isAttendanceCoordinator;
-		}
-		return true;
-	});
+	useEffect(() => {
+		if (!isMobileMenuOpen) return;
+
+		const prevOverflow = document.body.style.overflow;
+		document.body.style.overflow = "hidden";
+
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				onMobileMenuToggle?.();
+			}
+		};
+
+		window.addEventListener("keydown", handleKeyDown);
+		return () => {
+			document.body.style.overflow = prevOverflow;
+			window.removeEventListener("keydown", handleKeyDown);
+		};
+	}, [isMobileMenuOpen, onMobileMenuToggle]);
+
 	const handleLogout = () => {
 		localStorage.removeItem("user");
 		window.location.href = "/login";
@@ -65,113 +100,136 @@ export default function Sidebar({
 
 	const handleMobileNav = (key: string) => {
 		onSelect(key);
-		if (onMobileMenuToggle) onMobileMenuToggle();
+		onMobileMenuToggle?.();
 	};
 
 	return (
 		<>
+			{isMobileMenuOpen && (
+				<div
+					className={styles.overlay}
+					onClick={onMobileMenuToggle}
+					aria-hidden="true"
+				/>
+			)}
+
 			<div
-				className={`${styles.mobileMenu} ${isMobileMenuOpen ? styles.mobileMenuOpen : ""
-					}`}
+				className={`${styles.mobileMenu} ${
+					isMobileMenuOpen ? styles.mobileMenuOpen : ""
+				}`}
+				role="dialog"
+				aria-modal="true"
+				aria-label="Nawigacja mobilna"
 			>
 				<div className={styles.mobileMenuHeader}>
-					<div className={styles.mobileMenuHeaderLeft}>
-						<div className={styles.logo__mark}>SM</div>
-						<span className={styles.logo__text}>Siła Młodych</span>
+					<div className={styles.brand}>
+						<img
+							src="/assets/images/sm-logo.png"
+							alt="Siła Młodych logo"
+							className={styles.brand__logo}
+						/>
+						<span className={styles.brand__text}>Siła Młodych</span>
 					</div>
 					<button
+						type="button"
 						className={styles.mobileMenuClose}
 						onClick={onMobileMenuToggle}
 						aria-label="Zamknij menu"
 					>
-						<X size={24} />
+						<X size={22} aria-hidden="true" />
 					</button>
 				</div>
 
 				<div className={styles.mobileNavWrapper}>
-					<nav className={styles.mobileNav}>
-						{filteredNavItems.map(({ key, label, icon: Icon }) => (
-							<button
-								key={key}
-								className={`${styles.mobileNav__item} ${activeKey === key ? styles.active : ""
+					<nav className={styles.mobileNav} aria-label="Menu główne">
+						{filteredNavItems.map(({ key, label, icon: Icon }) => {
+							const isActive = activeKey === key;
+							return (
+								<button
+									key={key}
+									type="button"
+									aria-current={isActive ? "page" : undefined}
+									className={`${styles.mobileNav__item} ${
+										isActive ? styles.active : ""
 									}`}
-								onClick={() => handleMobileNav(key)}
-							>
-								<Icon size={20} />
-								<span className={styles.mobileNav__label}>{label}</span>
-							</button>
-						))}
+									onClick={() => handleMobileNav(key)}
+								>
+									<Icon size={20} aria-hidden="true" />
+									<span className={styles.mobileNav__label}>{label}</span>
+								</button>
+							);
+						})}
 					</nav>
 				</div>
 
 				<div className={styles.mobileLogout}>
-					<button className={styles.mobileNav__item} onClick={handleLogout}>
-						<LogOut size={20} />
+					<button
+						type="button"
+						className={styles.mobileNav__item}
+						onClick={handleLogout}
+					>
+						<LogOut size={20} aria-hidden="true" />
 						<span className={styles.mobileNav__label}>Wyloguj</span>
 					</button>
 				</div>
 			</div>
 
-			{isMobileMenuOpen && (
-				<div className={styles.overlay} onClick={onMobileMenuToggle} />
-			)}
-
 			<aside
-				className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ""
-					}`}
+				aria-label="Pasek boczny"
+				className={`${styles.sidebar} ${
+					collapsed ? styles.sidebarCollapsed : ""
+				}`}
 			>
-				<div
-					className={`${styles.logo} ${collapsed ? styles.logoCollapsed : ""}`}
-				>
-					<div className={styles.logo__mark}>SM</div>
-					<span
-						className={`${styles.logo__text} ${collapsed ? styles.logo__textHidden : ""
-							}`}
-					>
-						Siła Młodych
-					</span>
+				<div className={styles.brandRow}>
+					<img
+						src="/assets/images/sm-logo.png"
+						alt="Siła Młodych logo"
+						className={styles.brand__logo}
+					/>
+					{!collapsed && (
+						<span className={styles.brand__text}>Siła Młodych</span>
+					)}
 				</div>
 
-				<nav className={styles.nav}>
-					{filteredNavItems.map(({ key, label, icon: Icon }) => (
-						<button
-							key={key}
-							className={`${styles.nav__item} ${activeKey === key ? styles.active : ""
-								} ${collapsed ? styles.nav__itemCollapsed : ""}`}
-							onClick={() => onSelect(key)}
-							title={collapsed ? label : ""}
-						>
-							<Icon size={18} />
-							<span
-								className={`${styles.nav__label} ${collapsed ? styles.nav__labelHidden : ""
-									}`}
+				<nav className={styles.nav} aria-label="Menu główne">
+					{filteredNavItems.map(({ key, label, icon: Icon }) => {
+						const isActive = activeKey === key;
+						return (
+							<button
+								key={key}
+								type="button"
+								aria-current={isActive ? "page" : undefined}
+								className={`${styles.nav__item} ${
+									isActive ? styles.active : ""
+								}`}
+								onClick={() => onSelect(key)}
+								title={collapsed ? label : undefined}
 							>
-								{label}
-							</span>
-						</button>
-					))}
+								<Icon size={19} aria-hidden="true" />
+								{!collapsed && (
+									<span className={styles.nav__label}>{label}</span>
+								)}
+							</button>
+						);
+					})}
 				</nav>
 
 				<div className={styles.logout}>
 					<button
-						className={`${styles.nav__item} ${collapsed ? styles.nav__itemCollapsed : ""
-							}`}
+						type="button"
+						className={styles.nav__item}
 						onClick={handleLogout}
-						title={collapsed ? "Wyloguj" : ""}
+						title={collapsed ? "Wyloguj" : undefined}
 					>
-						<LogOut size={18} />
-						<span
-							className={`${styles.nav__label} ${collapsed ? styles.nav__labelHidden : ""
-								}`}
-						>
-							Wyloguj
-						</span>
+						<LogOut size={19} aria-hidden="true" />
+						{!collapsed && <span className={styles.nav__label}>Wyloguj</span>}
 					</button>
 				</div>
 
-				<div
-					className={`${styles.footer} ${collapsed ? styles.footerCollapsed : ""
-						}`}
+				<footer
+					className={`${styles.footer} ${
+						collapsed ? styles.footerCollapsed : ""
+					}`}
 				>
 					{collapsed ? (
 						<>
@@ -186,7 +244,7 @@ export default function Sidebar({
 							</span>
 						</>
 					)}
-				</div>
+				</footer>
 			</aside>
 		</>
 	);

@@ -5,7 +5,6 @@ import {
 	ChevronDown,
 	ChevronsDownUp,
 	ChevronsUpDown,
-	HelpCircle,
 	Inbox,
 	Pencil,
 	Plus,
@@ -547,21 +546,16 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 	return (
 		<div className={styles.page}>
 			<header className={styles.header}>
-				<div className={styles.titleWrap}>
-					<span className={styles.titleIcon}>
-						<HelpCircle size={22} />
-					</span>
-					<div>
-						<h1 className={styles.title}>{title}</h1>
-						<p className={styles.subtitle}>
-							Baza odpowiedzi na najczęściej zadawane pytania zespołu.
-						</p>
-					</div>
+				<div className={styles.titleBlock}>
+					<h1 className={styles.title}>{title}</h1>
+					<p className={styles.subtitle}>
+						Baza odpowiedzi na najczęściej zadawane pytania zespołu.
+					</p>
 				</div>
 
 				<div className={styles.headerActions}>
 					<button
-						className={`${styles.btn} ${styles.btnSecondary}`}
+						className={`${styles.btn} ${styles.btnGhost}`}
 						onClick={() => loadAll(true)}
 						disabled={refreshing}
 						type="button"
@@ -598,25 +592,24 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 				</div>
 			</header>
 
-			<section className={styles.kpiRow}>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Wszystkie pytania</span>
-					<strong className={styles.kpiValue}>{items.length}</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Kategorie</span>
-					<strong className={styles.kpiValue}>{categories.length}</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Wyniki w widoku</span>
-					<strong className={styles.kpiValue}>{filtered.length}</strong>
-				</div>
-			</section>
+			<div className={styles.metaStrip}>
+				<span>
+					Pytania: <strong>{items.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Kategorie: <strong>{categories.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Widok: <strong>{filtered.length}</strong>
+				</span>
+			</div>
 
 			<section className={styles.panel}>
 				<div className={styles.toolbar}>
 					<div className={styles.searchBox}>
-						<Search size={17} className={styles.searchIcon} />
+						<Search size={16} className={styles.searchIcon} />
 						<input
 							className={styles.searchInput}
 							placeholder="Szukaj pytania lub odpowiedzi..."
@@ -639,7 +632,7 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 						<div className={styles.accordionControls}>
 							<button
 								type="button"
-								className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+								className={`${styles.btn} ${styles.btnGhost} ${styles.btnSm}`}
 								onClick={expandAll}
 							>
 								<ChevronsUpDown size={14} />
@@ -647,7 +640,7 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 							</button>
 							<button
 								type="button"
-								className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+								className={`${styles.btn} ${styles.btnGhost} ${styles.btnSm}`}
 								onClick={collapseAll}
 							>
 								<ChevronsDownUp size={14} />
@@ -660,8 +653,8 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 				{categories.length > 0 && (
 					<div className={styles.categoryFilters} role="tablist">
 						<button
-							className={`${styles.categoryChip} ${
-								activeCategory === "all" ? styles.categoryChipActive : ""
+							className={`${styles.categoryTab} ${
+								activeCategory === "all" ? styles.categoryTabActive : ""
 							}`}
 							onClick={() => setActiveCategory("all")}
 							type="button"
@@ -672,8 +665,8 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 						{categories.map((c) => (
 							<button
 								key={c.id}
-								className={`${styles.categoryChip} ${
-									activeCategory === c.id ? styles.categoryChipActive : ""
+								className={`${styles.categoryTab} ${
+									activeCategory === c.id ? styles.categoryTabActive : ""
 								}`}
 								onClick={() => setActiveCategory(c.id)}
 								type="button"
@@ -689,12 +682,11 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 
 				{loading ? (
 					<div className={styles.empty}>
-						<HelpCircle size={38} strokeWidth={1.5} />
 						<span>Ładowanie pytań...</span>
 					</div>
 				) : error ? (
 					<div className={styles.empty}>
-						<AlertCircle size={38} strokeWidth={1.5} />
+						<AlertCircle size={24} strokeWidth={1.6} />
 						<span>{error}</span>
 						<button
 							className={`${styles.btn} ${styles.btnSecondary}`}
@@ -706,7 +698,7 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 					</div>
 				) : filtered.length === 0 ? (
 					<div className={styles.empty}>
-						<Inbox size={38} strokeWidth={1.5} />
+						<Inbox size={24} strokeWidth={1.6} />
 						<span>Brak pytań spełniających kryteria.</span>
 					</div>
 				) : (
@@ -724,7 +716,7 @@ const FAQ = ({ title = "Najczęstsze pytania", userRole }: FAQProps) => {
 										aria-expanded={isOpen}
 										type="button"
 									>
-										<span className={styles.categoryBadge}>
+										<span className={styles.categoryTag}>
 											{getCategoryName(item.category)}
 										</span>
 										<span className={styles.question}>{item.question}</span>

@@ -24,71 +24,102 @@ export default function BoardSection() {
 	const [loading, setLoading] = useState(true);
 
 	useEffect(() => {
+		const controller = new AbortController();
 		const token =
 			localStorage.getItem("accessToken") || localStorage.getItem("token");
+
 		fetch("/api/board", {
+			signal: controller.signal,
 			headers: token ? { Authorization: `Bearer ${token}` } : {},
 			credentials: "include",
 		})
-			.then((r) => r.json())
-			.then((data) => setBoard(Array.isArray(data) ? data : []))
-			.catch(() => setBoard([]))
-			.finally(() => setLoading(false));
+			.then((res) => (res.ok ? res.json() : []))
+			.then((data) => {
+				if (!controller.signal.aborted) {
+					setBoard(Array.isArray(data) ? data : []);
+				}
+			})
+			.catch((err) => {
+				if (err instanceof Error && err.name === "AbortError") return;
+				if (!controller.signal.aborted) setBoard([]);
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setLoading(false);
+			});
+
+		return () => controller.abort();
 	}, []);
 
 	if (loading || board.length === 0) return null;
 
 	return (
-		<section className={styles.section}>
-			<div className={styles.sectionHeader}>
-				<Crown size={22} className={styles.sectionIcon} />
+		<section className={styles.section} aria-label="Zarząd Siły Młodych">
+			<header className={styles.sectionHeader}>
+				<span className={styles.sectionIcon} aria-hidden="true">
+					<Crown size={20} />
+				</span>
 				<h2 className={styles.sectionTitle}>Zarząd Siły Młodych</h2>
-			</div>
+			</header>
 
 			<div className={styles.grid}>
-				{board.map((b) => (
-					<div key={b.id} className={styles.card}>
-						<div className={styles.cardHeader}>
-							<div className={styles.avatar}>
-								{b.user.avatar ? (
-									<img src={b.user.avatar} alt="" />
-								) : (
-									<>
-										{b.user.first_name?.[0] || "?"}
-										{b.user.last_name?.[0] || ""}
-									</>
-								)}
-							</div>
-							<div className={styles.cardInfo}>
-								<div className={styles.cardName}>
-									{b.user.first_name} {b.user.last_name}
+				{board.map((member) => {
+					const initials = `${member.user.first_name?.[0] || "?"}${
+						member.user.last_name?.[0] || ""
+					}`;
+
+					return (
+						<article key={member.id} className={styles.card}>
+							<div className={styles.cardHeader}>
+								<div className={styles.avatar} aria-hidden="true">
+									{member.user.avatar ? (
+										<img
+											src={member.user.avatar}
+											alt=""
+											className={styles.avatar__img}
+										/>
+									) : (
+										initials
+									)}
 								</div>
-								<div className={styles.cardRole}>{b.role_title}</div>
+								<div className={styles.cardInfo}>
+									<h3 className={styles.cardName}>
+										{member.user.first_name} {member.user.last_name}
+									</h3>
+									<p className={styles.cardRole}>{member.role_title}</p>
+								</div>
 							</div>
-						</div>
 
-						{b.responsibilities && (
-							<div className={styles.responsibilities}>
-								{b.responsibilities}
-							</div>
-						)}
+							{member.responsibilities && (
+								<p className={styles.responsibilities}>
+									{member.responsibilities}
+								</p>
+							)}
 
-						<div className={styles.cardFooter}>
-							{b.user.email && (
-								<a href={`mailto:${b.user.email}`} className={styles.cardLink}>
-									<Mail size={14} />
-									<span>{b.user.email}</span>
-								</a>
+							{(member.user.email || member.user.phone) && (
+								<div className={styles.cardFooter}>
+									{member.user.email && (
+										<a
+											href={`mailto:${member.user.email}`}
+											className={styles.cardLink}
+										>
+											<Mail size={15} aria-hidden="true" />
+											<span>{member.user.email}</span>
+										</a>
+									)}
+									{member.user.phone && (
+										<a
+											href={`tel:${member.user.phone}`}
+											className={styles.cardLink}
+										>
+											<Phone size={15} aria-hidden="true" />
+											<span>{member.user.phone}</span>
+										</a>
+									)}
+								</div>
 							)}
-							{b.user.phone && (
-								<a href={`tel:${b.user.phone}`} className={styles.cardLink}>
-									<Phone size={14} />
-									<span>{b.user.phone}</span>
-								</a>
-							)}
-						</div>
-					</div>
-				))}
+						</article>
+					);
+				})}
 			</div>
 		</section>
 	);

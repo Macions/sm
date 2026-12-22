@@ -35,6 +35,27 @@ interface WhatsNewModalProps {
 
 const DEFAULT_RELEASES: ChangelogRelease[] = [
 	{
+		version: "v2.12.5",
+		date: "22.12.2026",
+		headline: "Nowy wygląd systemu i poprawki wniosków urlopowych",
+		items: [
+			{
+				id: "2.12.5-1",
+				category: "fix",
+				title: "Naprawa akceptowania wniosków urlopowych",
+				description:
+					"Naprawiono mechanizm akceptowania wniosków urlopowych, który nie działał prawidłowo.",
+			},
+			{
+				id: "2.12.5-2",
+				category: "improvement",
+				title: "Całkowita zmiana wyglądu systemu",
+				description:
+					"Przeprojektowano interfejs całego systemu, zmieniając układ elementów, wygląd poszczególnych widoków oraz ogólną estetykę aplikacji.",
+			},
+		],
+	},
+	{
 		version: "v2.12.4",
 		date: "21.12.2026",
 		headline: "Anonimowość ankiety ewaluacyjnej i podgląd zbiorczy odpowiedzi",

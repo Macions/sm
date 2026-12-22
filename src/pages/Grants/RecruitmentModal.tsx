@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from "react";
-import { X, Save } from "lucide-react";
+import { Save, X } from "lucide-react";
 import toast from "react-hot-toast";
 import styles from "./Grants.module.css";
 
@@ -19,7 +19,7 @@ interface Props {
 	grantId: string;
 	recruitment?: Recruitment;
 	onClose: () => void;
-	onSaved: () => void;
+	onSaved: () => void | Promise<void>;
 }
 
 const EMPTY = {
@@ -47,6 +47,15 @@ export function RecruitmentModal({
 	const isEdit = !!recruitment;
 	const [form, setForm] = useState({ ...EMPTY });
 	const [saving, setSaving] = useState(false);
+
+	useEffect(() => {
+		if (!isOpen) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape" && !saving) onClose();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [isOpen, saving, onClose]);
 
 	useEffect(() => {
 		if (!isOpen) return;
@@ -83,12 +92,13 @@ export function RecruitmentModal({
 				: `/api/grants/${grantId}/recruitments`;
 			const method = isEdit ? "PUT" : "POST";
 
+			const headers: Record<string, string> = {
+				"Content-Type": "application/json",
+				...(token ? { Authorization: `Bearer ${token}` } : {}),
+			};
 			const res = await fetch(url, {
 				method,
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-				},
+				headers,
 				body: JSON.stringify({
 					projectTitle: form.projectTitle.trim(),
 					projectDescription: form.projectDescription.trim() || null,
@@ -101,13 +111,13 @@ export function RecruitmentModal({
 			});
 
 			if (!res.ok) {
-				const err = await res.json();
+				const err = await res.json().catch(() => ({}));
 				throw new Error(err.error || "Błąd zapisu");
 			}
 
 			toast.success(isEdit ? "Zapisano" : "Rekrutacja dodana");
 			onClose();
-			onSaved();
+			await onSaved();
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "Nie udało się zapisać");
 		} finally {
@@ -116,16 +126,28 @@ export function RecruitmentModal({
 	};
 
 	return (
-		<div className={styles.overlay} onClick={onClose}>
-			<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+		<div className={styles.overlay} onClick={() => !saving && onClose()}>
+			<div
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="recruitment-modal-title"
+				className={styles.modal}
+				onClick={(e) => e.stopPropagation()}
+			>
 				<div className={styles.modalHeader}>
-					<h2>
+					<h2 id="recruitment-modal-title">
 						{isEdit
 							? "Edytuj rekrutację"
 							: "Dodaj rekrutację na Project Leadera"}
 					</h2>
-					<button className={styles.closeBtn} onClick={onClose}>
-						<X size={20} />
+					<button
+						type="button"
+						className={styles.closeBtn}
+						onClick={onClose}
+						disabled={saving}
+						aria-label="Zamknij"
+					>
+						<X size={20} aria-hidden="true" />
 					</button>
 				</div>
 
@@ -201,6 +223,7 @@ export function RecruitmentModal({
 
 				<div className={styles.modalFooter}>
 					<button
+						type="button"
 						className={styles.cancelBtn}
 						onClick={onClose}
 						disabled={saving}
@@ -208,11 +231,12 @@ export function RecruitmentModal({
 						Anuluj
 					</button>
 					<button
+						type="button"
 						className={styles.saveBtn}
 						onClick={handleSave}
 						disabled={saving}
 					>
-						<Save size={14} />
+						<Save size={14} aria-hidden="true" />
 						{saving ? "Zapisywanie..." : isEdit ? "Zapisz" : "Dodaj"}
 					</button>
 				</div>

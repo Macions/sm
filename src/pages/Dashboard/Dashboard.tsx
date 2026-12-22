@@ -23,24 +23,6 @@ import {
 } from "lucide-react";
 import styles from "./Dashboard.module.css";
 
-function getMonthName(month: number): string {
-	const months = [
-		"Styczeń",
-		"Luty",
-		"Marzec",
-		"Kwiecień",
-		"Maj",
-		"Czerwiec",
-		"Lipiec",
-		"Sierpień",
-		"Wrzesień",
-		"Październik",
-		"Listopad",
-		"Grudzień",
-	];
-	return months[month - 1] || month.toString();
-}
-
 type Birthday = {
 	id: number;
 	first_name: string;
@@ -60,10 +42,18 @@ type QuickAction = {
 	id: string;
 	label: string;
 	icon: React.ReactNode;
-	color: string;
+	tone: "primary" | "success" | "warning" | "accent";
 	link?: string;
 	roles?: string[];
 };
+
+type StatTone =
+	| "primary"
+	| "success"
+	| "warning"
+	| "muted"
+	| "accent"
+	| "alert";
 
 type Stat = {
 	id: string;
@@ -71,8 +61,7 @@ type Stat = {
 	value: string | React.ReactNode;
 	subtext?: string;
 	icon: React.ReactNode;
-	color: string;
-	bgColor: string;
+	tone: StatTone;
 };
 
 type DashboardStats = {
@@ -108,22 +97,6 @@ type ContributionStats = {
 	}>;
 };
 
-type RecentBadge = {
-	id: number;
-	title: string;
-	description?: string | null;
-	month: number;
-	year: number;
-	awarded_at: string;
-	user: {
-		id: string;
-		firstName: string;
-		lastName: string;
-		email: string;
-		avatar?: string | null;
-	};
-};
-
 type FollowUpQuestion = {
 	id: number;
 	title?: string | null;
@@ -157,6 +130,8 @@ type MonthlyAttendanceAlertResponse = {
 	missedDates: string[];
 };
 
+type AnswerDraftValue = string | string[];
+
 const PILLAR_MAP: Record<string, string> = {
 	Konferencyjny: "Filar Konferencyjny",
 	Projektowy: "Filar Projektowy",
@@ -169,7 +144,7 @@ const QUICK_ACTIONS: QuickAction[] = [
 		id: "projects",
 		label: "Projekty",
 		icon: <FolderKanban size={18} />,
-		color: "#4A6FE8",
+		tone: "primary",
 		link: "/projects",
 		roles: ["member", "board"],
 	},
@@ -177,7 +152,7 @@ const QUICK_ACTIONS: QuickAction[] = [
 		id: "add-project",
 		label: "Dodaj projekt",
 		icon: <Plus size={18} />,
-		color: "#4A6FE8",
+		tone: "primary",
 		link: "/projects",
 		roles: ["admin", "coordinator", "board", "prezes"],
 	},
@@ -185,7 +160,7 @@ const QUICK_ACTIONS: QuickAction[] = [
 		id: "leave-request",
 		label: "Zgłoś urlop",
 		icon: <CalendarPlus size={18} />,
-		color: "#2ECC71",
+		tone: "success",
 		link: "/leave/",
 		roles: ["admin", "coordinator", "member", "board", "prezes"],
 	},
@@ -193,7 +168,7 @@ const QUICK_ACTIONS: QuickAction[] = [
 		id: "search-member",
 		label: "Wyszukaj członka",
 		icon: <Search size={18} />,
-		color: "#F5A623",
+		tone: "warning",
 		link: "/members",
 		roles: ["admin", "coordinator", "member", "board", "prezes"],
 	},
@@ -201,7 +176,7 @@ const QUICK_ACTIONS: QuickAction[] = [
 		id: "browse-guides",
 		label: "Przeglądaj poradniki",
 		icon: <BookMarked size={18} />,
-		color: "#E84AA9",
+		tone: "accent",
 		link: "/guides",
 		roles: ["admin", "coordinator", "member", "board", "prezes"],
 	},
@@ -223,13 +198,13 @@ const ROLE_MAP: Record<string, string> = {
 	prezes: "Prezes",
 };
 
-const STATUS_COLOR_MAP: Record<string, string> = {
-	Aktywny: "#2ECC71",
-	Urlop: "#F5A623",
-	"Okres próbny": "#ff8989",
+const STATUS_MODIFIER_MAP: Record<string, string> = {
+	Aktywny: styles["status--active"],
+	Urlop: styles["status--vacation"],
+	"Okres próbny": styles["status--trial"],
 };
 
-const transformPillars = (pillars: unknown): string => {
+function transformPillars(pillars: unknown): string {
 	if (!pillars) return "";
 	const pillarList =
 		typeof pillars === "string"
@@ -244,15 +219,53 @@ const transformPillars = (pillars: unknown): string => {
 		.filter(Boolean)
 		.map((p) => PILLAR_MAP[p] || p)
 		.join(", ");
-};
+}
+
+function formatMembershipDuration(
+	joinDate: string | null | undefined,
+	isTrial: boolean,
+): string | null {
+	if (!joinDate || isTrial) return null;
+	const start = new Date(joinDate);
+	if (Number.isNaN(start.getTime())) return null;
+
+	const now = new Date();
+	let years = now.getFullYear() - start.getFullYear();
+	let months = now.getMonth() - start.getMonth();
+	if (months < 0) {
+		years--;
+		months += 12;
+	}
+
+	const days = Math.max(
+		0,
+		Math.floor((now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
+	);
+	const plural = (n: number, one: string, few: string, many: string) =>
+		n === 1 ? one : n >= 2 && n <= 4 ? few : many;
+
+	if (years > 0) {
+		const y = plural(years, "rok", "lata", "lat");
+		return months > 0
+			? `${years} ${y}, ${months} ${plural(months, "miesiąc", "miesiące", "miesięcy")}`
+			: `${years} ${y}`;
+	}
+	if (months > 0) {
+		return `${months} ${plural(months, "miesiąc", "miesiące", "miesięcy")}`;
+	}
+	return days > 0 ? `${days} dni` : "od dzisiaj";
+}
+
+function getGreeting(): string {
+	const hour = new Date().getHours();
+	return hour >= 4 && hour < 21 ? "Dzień dobry" : "Dobry wieczór";
+}
 
 export default function Dashboard() {
 	const navigate = useNavigate();
 	const { user, loading: userLoading } = useUser();
 
 	const displayName = user?.firstName || "Użytkowniku";
-	const [_recentBadges, setRecentBadges] = useState<RecentBadge[]>([]);
-	const [_loadingBadges, setLoadingBadges] = useState(true);
 	const [checkingOnboarding, setCheckingOnboarding] = useState(true);
 	const [fatalError, setFatalError] = useState<string | null>(null);
 	const [sectionErrors, setSectionErrors] = useState<string[]>([]);
@@ -263,21 +276,23 @@ export default function Dashboard() {
 		useState<ContributionStats | null>(null);
 	const [attendanceAlert, setAttendanceAlert] =
 		useState<MonthlyAttendanceAlertResponse | null>(null);
+	const [birthdays, setBirthdays] = useState<Birthday[]>([]);
 
 	const [loadingStats, setLoadingStats] = useState(true);
 	const [loadingNotifs, setLoadingNotifs] = useState(true);
 	const [loadingContributions, setLoadingContributions] = useState(true);
 	const [loadingAttendanceAlert, setLoadingAttendanceAlert] = useState(true);
+	const [loadingBirthdays, setLoadingBirthdays] = useState(true);
 	const [dismissedAttendanceAlert, setDismissedAttendanceAlert] =
 		useState(false);
-	const [birthdays, setBirthdays] = useState<Birthday[]>([]);
-	const [loadingBirthdays, setLoadingBirthdays] = useState(true);
 
 	const [pendingQuestions, setPendingQuestions] = useState<FollowUpQuestion[]>(
 		[],
 	);
 	const [questionIndex, setQuestionIndex] = useState(0);
-	const [answersDraft, setAnswersDraft] = useState<Record<number, any>>({});
+	const [answersDraft, setAnswersDraft] = useState<
+		Record<number, AnswerDraftValue>
+	>({});
 	const [submittingQuestion, setSubmittingQuestion] = useState(false);
 	const [questionError, setQuestionError] = useState<string | null>(null);
 
@@ -286,22 +301,23 @@ export default function Dashboard() {
 
 		const checkOnboarding = async () => {
 			try {
-				const cachedStatus = localStorage.getItem("onboardingCompleted");
-				const cachedData = localStorage.getItem("onboardingData");
 				const token = localStorage.getItem("accessToken");
-
 				if (!token) {
 					setCheckingOnboarding(false);
 					return;
 				}
 
+				const cachedStatus = localStorage.getItem("onboardingCompleted");
+				const cachedData = localStorage.getItem("onboardingData");
+				const headers = {
+					Authorization: `Bearer ${token}`,
+					"Content-Type": "application/json",
+				};
+
 				if (!(cachedStatus === "true" && cachedData)) {
 					const response = await fetch("/api/auth/onboarding-status", {
 						signal: controller.signal,
-						headers: {
-							Authorization: `Bearer ${token}`,
-							"Content-Type": "application/json",
-						},
+						headers,
 					});
 
 					if (response.ok) {
@@ -323,10 +339,7 @@ export default function Dashboard() {
 
 				const qRes = await fetch("/api/followup-questions/pending", {
 					signal: controller.signal,
-					headers: {
-						Authorization: `Bearer ${token}`,
-						"Content-Type": "application/json",
-					},
+					headers,
 				});
 
 				if (qRes.ok) {
@@ -366,124 +379,64 @@ export default function Dashboard() {
 		setSectionErrors([]);
 		setFatalError(null);
 
-		const fetchBirthdays = async () => {
+		const loadSection = async <T,>(
+			url: string,
+			errorMessage: string,
+			setLoading: (v: boolean) => void,
+			onSuccess: (data: T) => void,
+			options?: { allow404?: boolean },
+		) => {
 			try {
-				setLoadingBirthdays(true);
-				const res = await fetch("/api/dashboard/birthdays", {
-					signal: controller.signal,
-					headers,
-				});
-				if (!res.ok) throw new Error("Nie udało się pobrać urodzin");
-				const data = await res.json();
-				setBirthdays(Array.isArray(data) ? data : []);
-			} catch (err) {
-				if (err instanceof Error && err.name === "AbortError") return;
-				appendError("Nie udało się pobrać urodzin");
-			} finally {
-				if (!controller.signal.aborted) setLoadingBirthdays(false);
-			}
-		};
-
-		const fetchStats = async () => {
-			try {
-				setLoadingStats(true);
-				const res = await fetch("/api/dashboard/stats", {
-					signal: controller.signal,
-					headers,
-				});
-				if (!res.ok) throw new Error("Nie udało się pobrać statystyk");
-				const data = await res.json();
-				setStats(data ?? null);
-			} catch (err) {
-				if (err instanceof Error && err.name === "AbortError") return;
-				appendError("Nie udało się pobrać statystyk");
-			} finally {
-				if (!controller.signal.aborted) setLoadingStats(false);
-			}
-		};
-
-		const fetchContributions = async () => {
-			try {
-				setLoadingContributions(true);
-				const res = await fetch("/api/dashboard/contributions", {
-					signal: controller.signal,
-					headers,
-				});
-				if (!res.ok) throw new Error("Nie udało się pobrać statystyk składek");
-				const data = await res.json();
-				setContributionStats(data ?? null);
-			} catch (err) {
-				if (err instanceof Error && err.name === "AbortError") return;
-				appendError("Nie udało się pobrać statystyk składek");
-			} finally {
-				if (!controller.signal.aborted) setLoadingContributions(false);
-			}
-		};
-
-		const fetchNotifs = async () => {
-			try {
-				setLoadingNotifs(true);
-				const res = await fetch("/api/dashboard/notifications?limit=4", {
-					signal: controller.signal,
-					headers,
-				});
-				if (!res.ok) throw new Error("Nie udało się pobrać powiadomień");
-				const data = await res.json();
-				setNotifications(Array.isArray(data) ? data : []);
-			} catch (err) {
-				if (err instanceof Error && err.name === "AbortError") return;
-				appendError("Nie udało się pobrać powiadomień");
-			} finally {
-				if (!controller.signal.aborted) setLoadingNotifs(false);
-			}
-		};
-
-		const fetchAttendanceAlert = async () => {
-			try {
-				setLoadingAttendanceAlert(true);
-				const res = await fetch("/api/dashboard/monthly-attendance-alerts", {
-					signal: controller.signal,
-					headers,
-				});
-				if (res.status === 404) {
-					setAttendanceAlert(null);
+				setLoading(true);
+				const res = await fetch(url, { signal: controller.signal, headers });
+				if (options?.allow404 && res.status === 404) {
+					onSuccess(null as T);
 					return;
 				}
-				if (!res.ok) throw new Error("Nie udało się pobrać alertów frekwencji");
-				const data = await res.json();
-				setAttendanceAlert(data ?? null);
+				if (!res.ok) throw new Error(errorMessage);
+				const data = (await res.json()) as T;
+				onSuccess(data);
 			} catch (err) {
 				if (err instanceof Error && err.name === "AbortError") return;
-				appendError("Nie udało się pobrać alertów frekwencji");
+				appendError(errorMessage);
+				throw err;
 			} finally {
-				if (!controller.signal.aborted) setLoadingAttendanceAlert(false);
-			}
-		};
-
-		const fetchRecentBadges = async () => {
-			try {
-				setLoadingBadges(true);
-				const res = await fetch("/api/badges/recent?limit=5", {
-					signal: controller.signal,
-					headers,
-				});
-				if (!res.ok) throw new Error("Nie udało się pobrać wyróżnień");
-				const data = await res.json();
-				setRecentBadges(Array.isArray(data?.badges) ? data.badges : []);
-			} catch (err) {
-				if (err instanceof Error && err.name === "AbortError") return;
-			} finally {
-				if (!controller.signal.aborted) setLoadingBadges(false);
+				if (!controller.signal.aborted) setLoading(false);
 			}
 		};
 
 		Promise.allSettled([
-			fetchStats(),
-			fetchContributions(),
-			fetchNotifs(),
-			fetchBirthdays(),
-			fetchAttendanceAlert(),
-			fetchRecentBadges(),
+			loadSection<DashboardStats | null>(
+				"/api/dashboard/stats",
+				"Nie udało się pobrać statystyk",
+				setLoadingStats,
+				(data) => setStats(data ?? null),
+			),
+			loadSection<ContributionStats | null>(
+				"/api/dashboard/contributions",
+				"Nie udało się pobrać statystyk składek",
+				setLoadingContributions,
+				(data) => setContributionStats(data ?? null),
+			),
+			loadSection<Notification[]>(
+				"/api/dashboard/notifications?limit=4",
+				"Nie udało się pobrać powiadomień",
+				setLoadingNotifs,
+				(data) => setNotifications(Array.isArray(data) ? data : []),
+			),
+			loadSection<Birthday[]>(
+				"/api/dashboard/birthdays",
+				"Nie udało się pobrać urodzin",
+				setLoadingBirthdays,
+				(data) => setBirthdays(Array.isArray(data) ? data : []),
+			),
+			loadSection<MonthlyAttendanceAlertResponse | null>(
+				"/api/dashboard/monthly-attendance-alerts",
+				"Nie udało się pobrać alertów frekwencji",
+				setLoadingAttendanceAlert,
+				(data) => setAttendanceAlert(data ?? null),
+				{ allow404: true },
+			),
 		]).then((results) => {
 			if (controller.signal.aborted) return;
 			if (results.every((r) => r.status === "rejected")) {
@@ -512,7 +465,6 @@ export default function Dashboard() {
 			const val = answersDraft[q.id];
 			const empty =
 				val === undefined ||
-				val === null ||
 				(typeof val === "string" && val.trim() === "") ||
 				(Array.isArray(val) && val.length === 0);
 			if (q.is_required && empty) {
@@ -526,20 +478,18 @@ export default function Dashboard() {
 		try {
 			setSubmittingQuestion(true);
 			const token = localStorage.getItem("accessToken");
-			const payload = {
-				answers: activeBatchQuestions.map((q) => ({
-					questionId: q.id,
-					answer: answersDraft[q.id] ?? "",
-				})),
-			};
-
 			const res = await fetch("/api/followup-questions/answer", {
 				method: "POST",
 				headers: {
 					Authorization: `Bearer ${token}`,
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify(payload),
+				body: JSON.stringify({
+					answers: activeBatchQuestions.map((q) => ({
+						questionId: q.id,
+						answer: answersDraft[q.id] ?? "",
+					})),
+				}),
 			});
 
 			if (!res.ok) {
@@ -547,8 +497,7 @@ export default function Dashboard() {
 			}
 
 			const answeredIds = new Set(activeBatchQuestions.map((q) => q.id));
-			const remaining = pendingQuestions.filter((q) => !answeredIds.has(q.id));
-			setPendingQuestions(remaining);
+			setPendingQuestions((prev) => prev.filter((q) => !answeredIds.has(q.id)));
 			setQuestionIndex(0);
 		} catch (err) {
 			setQuestionError(
@@ -582,8 +531,7 @@ export default function Dashboard() {
 			}
 
 			const snoozedIds = new Set(activeBatchQuestions.map((q) => q.id));
-			const remaining = pendingQuestions.filter((q) => !snoozedIds.has(q.id));
-			setPendingQuestions(remaining);
+			setPendingQuestions((prev) => prev.filter((q) => !snoozedIds.has(q.id)));
 			setQuestionIndex(0);
 		} catch (err) {
 			setQuestionError(
@@ -594,12 +542,6 @@ export default function Dashboard() {
 		}
 	};
 
-	const getGreeting = useCallback(() => {
-		const hour = new Date().getHours();
-		if (hour >= 4 && hour < 21) return "Dzień dobry";
-		return "Dobry wieczór";
-	}, []);
-
 	const isCurrentUserBirthday = useCallback((): boolean => {
 		if (!user?.id || !birthdays.length) return false;
 		const currentUserId =
@@ -607,46 +549,14 @@ export default function Dashboard() {
 		return birthdays.some((b) => b.id === currentUserId);
 	}, [user?.id, birthdays]);
 
-	const getMembershipDuration = useCallback(
-		(joinDate: string | null | undefined, isTrial: boolean): string | null => {
-			if (!joinDate || isTrial) return null;
-			const start = new Date(joinDate);
-			if (Number.isNaN(start.getTime())) return null;
-			const now = new Date();
-			let years = now.getFullYear() - start.getFullYear();
-			let months = now.getMonth() - start.getMonth();
-			if (months < 0) {
-				years--;
-				months += 12;
-			}
-			const days = Math.max(
-				0,
-				Math.floor((now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
-			);
-			const plural = (n: number, one: string, few: string, many: string) =>
-				n === 1 ? one : n >= 2 && n <= 4 ? few : many;
-			if (years > 0) {
-				const y = plural(years, "rok", "lata", "lat");
-				return months > 0
-					? `${years} ${y}, ${months} ${plural(months, "miesiąc", "miesiące", "miesięcy")}`
-					: `${years} ${y}`;
-			}
-			if (months > 0) {
-				return `${months} ${plural(months, "miesiąc", "miesiące", "miesięcy")}`;
-			}
-			return days > 0 ? `${days} dni` : "od dzisiaj!";
-		},
-		[],
-	);
-
-	const getNotificationIcon = useCallback((type: string) => {
+	const getNotificationIcon = useCallback((type: Notification["type"]) => {
 		switch (type) {
 			case "success":
-				return <CheckCircle size={16} color="#2ECC71" />;
+				return <CheckCircle size={16} aria-hidden="true" />;
 			case "warning":
-				return <AlertCircle size={16} color="#F5A623" />;
+				return <AlertCircle size={16} aria-hidden="true" />;
 			default:
-				return <Bell size={16} color="#4A6FE8" />;
+				return <Bell size={16} aria-hidden="true" />;
 		}
 	}, []);
 
@@ -660,14 +570,13 @@ export default function Dashboard() {
 		[user?.status],
 	);
 
-	const statusColor = useMemo(
-		() => STATUS_COLOR_MAP[statusText] || "#6B7280",
-		[statusText],
-	);
+	const statusClass =
+		STATUS_MODIFIER_MAP[statusText] || styles["status--muted"];
 
 	const membershipDuration = useMemo(
-		() => getMembershipDuration(user?.joinDate || null, user?.isTrial || false),
-		[user?.joinDate, user?.isTrial, getMembershipDuration],
+		() =>
+			formatMembershipDuration(user?.joinDate || null, user?.isTrial || false),
+		[user?.joinDate, user?.isTrial],
 	);
 
 	const statsData = useMemo(() => {
@@ -677,9 +586,8 @@ export default function Dashboard() {
 				id: "members",
 				label: "Członkowie SM",
 				value: stats.members.toString(),
-				icon: <Users size={24} />,
-				color: "#4A6FE8",
-				bgColor: "#EFEBFD",
+				icon: <Users size={22} aria-hidden="true" />,
+				tone: "primary",
 			},
 			...(contributionStats
 				? [
@@ -700,24 +608,18 @@ export default function Dashboard() {
 											: "Nieopłacona",
 							icon:
 								contributionStats.hasContributions === false ? (
-									<AlertCircle size={24} />
+									<AlertCircle size={22} aria-hidden="true" />
 								) : contributionStats.currentMonth.status === "paid" ? (
-									<CreditCard size={24} />
+									<CreditCard size={22} aria-hidden="true" />
 								) : (
-									<Wallet size={24} />
+									<Wallet size={22} aria-hidden="true" />
 								),
-							color:
+							tone:
 								contributionStats.hasContributions === false
-									? "#6B7280"
+									? ("muted" as const)
 									: contributionStats.currentMonth.status === "paid"
-										? "#2ECC71"
-										: "#F5A623",
-							bgColor:
-								contributionStats.hasContributions === false
-									? "#F3F4F6"
-									: contributionStats.currentMonth.status === "paid"
-										? "#ECFDF5"
-										: "#FEF9E7",
+										? ("success" as const)
+										: ("warning" as const),
 						},
 					]
 				: []),
@@ -725,18 +627,16 @@ export default function Dashboard() {
 				id: "projects",
 				label: "Aktywne projekty",
 				value: stats.projects.toString(),
-				icon: <FolderKanban size={24} />,
-				color: "#2ECC71",
-				bgColor: "#ECFDF5",
+				icon: <FolderKanban size={22} aria-hidden="true" />,
+				tone: "success",
 			},
 			{
 				id: "attendance",
 				label: "Twoja frekwencja",
 				subtext: "(na podstawie systemu frekwencji)",
 				value: stats.attendance,
-				icon: <CalendarCheck size={24} />,
-				color: "#10B981",
-				bgColor: "#ECFDF5",
+				icon: <CalendarCheck size={22} aria-hidden="true" />,
+				tone: "success",
 			},
 		];
 
@@ -746,9 +646,8 @@ export default function Dashboard() {
 				label: "Nowe poradniki",
 				value: stats.newGuides.toString(),
 				subtext: "aktualizacje",
-				icon: <BookOpen size={24} />,
-				color: "#17C3B2",
-				bgColor: "#F0FDFA",
+				icon: <BookOpen size={22} aria-hidden="true" />,
+				tone: "primary",
 			});
 		}
 
@@ -757,9 +656,8 @@ export default function Dashboard() {
 				id: "membership",
 				label: "Jesteś z nami",
 				value: membershipDuration,
-				icon: <CalendarCheck size={24} />,
-				color: "#4A6FE8",
-				bgColor: "#EFEBFD",
+				icon: <CalendarCheck size={22} aria-hidden="true" />,
+				tone: "primary",
 			});
 		}
 
@@ -776,9 +674,8 @@ export default function Dashboard() {
 				) : (
 					names.join(", ")
 				),
-				icon: <Gift size={24} />,
-				color: currentUserHasBirthday ? "#FF6B6B" : "#E84AA9",
-				bgColor: currentUserHasBirthday ? "#FFF0F0" : "#FDF2F8",
+				icon: <Gift size={22} aria-hidden="true" />,
+				tone: currentUserHasBirthday ? "alert" : "accent",
 			});
 		}
 		return baseStats;
@@ -799,24 +696,9 @@ export default function Dashboard() {
 
 	if (checkingOnboarding) {
 		return (
-			<div
-				style={{
-					display: "flex",
-					justifyContent: "center",
-					alignItems: "center",
-					height: "100vh",
-				}}
-			>
-				<div
-					style={{
-						width: "48px",
-						height: "48px",
-						border: "4px solid #e5e7eb",
-						borderTopColor: "#4A6FE8",
-						borderRadius: "50%",
-						animation: "spin 0.8s linear infinite",
-					}}
-				/>
+			<div className={styles.loadingScreen} role="status" aria-live="polite">
+				<div className={styles.spinner} />
+				<span className={styles.srOnly}>Ładowanie pulpitu…</span>
 			</div>
 		);
 	}
@@ -825,10 +707,14 @@ export default function Dashboard() {
 		return (
 			<div className={styles.dashboard}>
 				<div className={styles.error}>
-					<AlertCircle size={48} color="#EF4444" />
+					<AlertCircle size={40} aria-hidden="true" />
 					<h2>Wystąpił błąd</h2>
 					<p>{fatalError}</p>
-					<button onClick={() => window.location.reload()}>
+					<button
+						type="button"
+						className={styles.primaryBtn}
+						onClick={() => window.location.reload()}
+					>
 						Spróbuj ponownie
 					</button>
 				</div>
@@ -845,261 +731,174 @@ export default function Dashboard() {
 		<div className={styles.dashboard}>
 			{activeBatchQuestions.length > 0 && (
 				<div
-					style={{
-						position: "fixed",
-						inset: 0,
-						background: "rgba(17, 24, 39, 0.72)",
-						backdropFilter: "blur(4px)",
-						zIndex: 9999,
-						display: "flex",
-						alignItems: "center",
-						justifyContent: "center",
-						padding: 16,
-					}}
+					className={styles.modalBackdrop}
+					role="dialog"
+					aria-modal="true"
+					aria-labelledby="followup-modal-title"
 				>
-					<div
-						style={{
-							width: "100%",
-							maxWidth: 600,
-							maxHeight: "88vh",
-							overflowY: "auto",
-							background: "#fff",
-							borderRadius: 16,
-							padding: 24,
-							boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
-						}}
-					>
-						<div style={{ marginBottom: 16 }}>
-							<div style={{ fontSize: 13, color: "#6B7280", fontWeight: 600 }}>
-								Odpowiedz na pytanie od:{" "}
-								<strong style={{ color: "#111827" }}>
+					<div className={styles.modalCard}>
+						<header className={styles.modalHeader}>
+							<p className={styles.modalMeta}>
+								Pytanie od:{" "}
+								<strong>
 									{activeBatchQuestions[0].author.firstName}{" "}
 									{activeBatchQuestions[0].author.lastName}
 								</strong>
 								{activeBatchQuestions.length > 1 && (
-									<span> • Seria ({activeBatchQuestions.length} pytań)</span>
+									<span> · seria ({activeBatchQuestions.length})</span>
 								)}
-							</div>
-							<h2 style={{ margin: "6px 0 0", fontSize: 20 }}>
+							</p>
+							<h2 id="followup-modal-title" className={styles.modalTitle}>
 								Pytania uzupełniające
 							</h2>
-						</div>
+						</header>
 
-						{activeBatchQuestions.map((q, idx) => {
-							const value = answersDraft[q.id];
-							return (
-								<div
-									key={q.id}
-									style={{
-										border: "1px solid #E5E7EB",
-										borderRadius: 12,
-										padding: 16,
-										marginBottom: 14,
-									}}
-								>
-									<div style={{ fontWeight: 600, marginBottom: 6 }}>
-										{idx + 1}. {q.title || q.body}
-									</div>
-									{q.title && (
-										<p style={{ margin: "0 0 10px", color: "#374151" }}>
-											{q.body}
-										</p>
-									)}
+						<div className={styles.modalBody}>
+							{activeBatchQuestions.map((q, idx) => {
+								const value = answersDraft[q.id];
+								return (
+									<fieldset key={q.id} className={styles.questionBox}>
+										<legend className={styles.questionLabel}>
+											{idx + 1}. {q.title || q.body}
+										</legend>
+										{q.title && <p className={styles.questionDesc}>{q.body}</p>}
 
-									{q.answer_type === "BOOLEAN" ? (
-										<div style={{ display: "flex", gap: 10 }}>
-											{["Tak", "Nie"].map((opt) => (
-												<button
-													key={opt}
-													type="button"
-													onClick={() =>
-														setAnswersDraft((prev) => ({
-															...prev,
-															[q.id]: opt,
-														}))
-													}
-													style={{
-														padding: "8px 14px",
-														borderRadius: 8,
-														border: "1px solid #D1D5DB",
-														background: value === opt ? "#4A6FE8" : "#fff",
-														color: value === opt ? "#fff" : "#111827",
-														cursor: "pointer",
-													}}
-												>
-													{opt}
-												</button>
-											))}
-										</div>
-									) : q.answer_type === "SINGLE_CHOICE" ? (
-										<div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-											{q.options.map((opt) => (
-												<button
-													key={opt}
-													type="button"
-													onClick={() =>
-														setAnswersDraft((prev) => ({
-															...prev,
-															[q.id]: opt,
-														}))
-													}
-													style={{
-														padding: "8px 12px",
-														borderRadius: 8,
-														border: "1px solid #D1D5DB",
-														background: value === opt ? "#4A6FE8" : "#fff",
-														color: value === opt ? "#fff" : "#111827",
-														cursor: "pointer",
-													}}
-												>
-													{opt}
-												</button>
-											))}
-										</div>
-									) : q.answer_type === "MULTI_CHOICE" ? (
-										<div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-											{q.options.map((opt) => {
-												const list: string[] = Array.isArray(value)
-													? value
-													: [];
-												const active = list.includes(opt);
-												return (
+										{q.answer_type === "BOOLEAN" ? (
+											<div className={styles.optionGroup}>
+												{["Tak", "Nie"].map((opt) => (
 													<button
 														key={opt}
 														type="button"
+														aria-pressed={value === opt}
+														className={`${styles.optionBtn} ${
+															value === opt ? styles["optionBtn--active"] : ""
+														}`}
 														onClick={() =>
-															setAnswersDraft((prev) => {
-																const curr: string[] = Array.isArray(prev[q.id])
-																	? prev[q.id]
-																	: [];
-																const next = active
-																	? curr.filter((x) => x !== opt)
-																	: [...curr, opt];
-																return { ...prev, [q.id]: next };
-															})
+															setAnswersDraft((prev) => ({
+																...prev,
+																[q.id]: opt,
+															}))
 														}
-														style={{
-															padding: "8px 12px",
-															borderRadius: 8,
-															border: "1px solid #D1D5DB",
-															background: active ? "#4A6FE8" : "#fff",
-															color: active ? "#fff" : "#111827",
-															cursor: "pointer",
-														}}
 													>
 														{opt}
 													</button>
-												);
-											})}
-										</div>
-									) : q.answer_type === "NUMBER" ? (
-										<input
-											type="number"
-											value={value ?? ""}
-											onChange={(e) =>
-												setAnswersDraft((prev) => ({
-													...prev,
-													[q.id]: e.target.value,
-												}))
-											}
-											style={{
-												width: "100%",
-												padding: "10px 12px",
-												borderRadius: 8,
-												border: "1px solid #D1D5DB",
-											}}
-										/>
-									) : (
-										<textarea
-											rows={3}
-											value={value ?? ""}
-											onChange={(e) =>
-												setAnswersDraft((prev) => ({
-													...prev,
-													[q.id]: e.target.value,
-												}))
-											}
-											placeholder="Wpisz odpowiedź..."
-											style={{
-												width: "100%",
-												padding: "10px 12px",
-												borderRadius: 8,
-												border: "1px solid #D1D5DB",
-												resize: "vertical",
-											}}
-										/>
-									)}
-								</div>
-							);
-						})}
+												))}
+											</div>
+										) : q.answer_type === "SINGLE_CHOICE" ? (
+											<div className={styles.optionGroup}>
+												{q.options.map((opt) => (
+													<button
+														key={opt}
+														type="button"
+														aria-pressed={value === opt}
+														className={`${styles.optionBtn} ${
+															value === opt ? styles["optionBtn--active"] : ""
+														}`}
+														onClick={() =>
+															setAnswersDraft((prev) => ({
+																...prev,
+																[q.id]: opt,
+															}))
+														}
+													>
+														{opt}
+													</button>
+												))}
+											</div>
+										) : q.answer_type === "MULTI_CHOICE" ? (
+											<div className={styles.optionGroup}>
+												{q.options.map((opt) => {
+													const list = Array.isArray(value) ? value : [];
+													const active = list.includes(opt);
+													return (
+														<button
+															key={opt}
+															type="button"
+															aria-pressed={active}
+															className={`${styles.optionBtn} ${
+																active ? styles["optionBtn--active"] : ""
+															}`}
+															onClick={() =>
+																setAnswersDraft((prev) => {
+																	const raw = prev[q.id];
+																	const curr: string[] = Array.isArray(raw)
+																		? raw
+																		: [];
+																	const next: string[] = active
+																		? curr.filter((item) => item !== opt)
+																		: [...curr, opt];
+																	return { ...prev, [q.id]: next };
+																})
+															}
+														>
+															{opt}
+														</button>
+													);
+												})}
+											</div>
+										) : q.answer_type === "NUMBER" ? (
+											<input
+												type="number"
+												className={styles.fieldInput}
+												value={typeof value === "string" ? value : ""}
+												onChange={(e) =>
+													setAnswersDraft((prev) => ({
+														...prev,
+														[q.id]: e.target.value,
+													}))
+												}
+											/>
+										) : (
+											<textarea
+												rows={3}
+												className={styles.fieldTextarea}
+												value={typeof value === "string" ? value : ""}
+												onChange={(e) =>
+													setAnswersDraft((prev) => ({
+														...prev,
+														[q.id]: e.target.value,
+													}))
+												}
+												placeholder="Wpisz odpowiedź…"
+											/>
+										)}
+									</fieldset>
+								);
+							})}
+						</div>
 
 						{questionError && (
-							<div
-								style={{
-									color: "#DC2626",
-									marginBottom: 12,
-									fontSize: 14,
-									fontWeight: 500,
-								}}
-							>
+							<p className={styles.modalError} role="alert">
 								{questionError}
-							</div>
+							</p>
 						)}
 
-						<div
-							style={{
-								display: "flex",
-								justifyContent: "space-between",
-								gap: 12,
-								marginTop: 16,
-							}}
-						>
+						<footer className={styles.modalFooter}>
 							<button
 								type="button"
+								className={styles.secondaryBtn}
 								disabled={submittingQuestion}
 								onClick={handleSnoozeBatch}
-								style={{
-									display: "inline-flex",
-									alignItems: "center",
-									gap: 6,
-									padding: "10px 14px",
-									borderRadius: 8,
-									border: "1px solid #D1D5DB",
-									background: "#F9FAFB",
-									color: "#374151",
-									cursor: "pointer",
-								}}
 							>
-								<Clock size={16} />
+								<Clock size={16} aria-hidden="true" />
 								Pomiń na {activeBatchQuestions[0].snooze_minutes || 20} min
 							</button>
 
 							<button
 								type="button"
+								className={styles.primaryBtn}
 								disabled={submittingQuestion}
 								onClick={handleSubmitBatch}
-								style={{
-									display: "inline-flex",
-									alignItems: "center",
-									gap: 6,
-									padding: "10px 18px",
-									borderRadius: 8,
-									border: "none",
-									background: "#4A6FE8",
-									color: "#fff",
-									fontWeight: 600,
-									cursor: "pointer",
-								}}
 							>
-								<Send size={16} />
-								{submittingQuestion ? "Zapisywanie..." : "Zapisz odpowiedź"}
+								<Send size={16} aria-hidden="true" />
+								{submittingQuestion ? "Zapisywanie…" : "Zapisz odpowiedź"}
 							</button>
-						</div>
+						</footer>
 					</div>
 				</div>
 			)}
 
-			<div className={styles.welcomeCard}>
+			<section className={styles.welcomeCard} aria-label="Powitanie">
 				<div className={styles.welcomeCard__content}>
 					<img
 						src="/assets/images/sm-logo.png"
@@ -1112,12 +911,13 @@ export default function Dashboard() {
 						</h1>
 						<div className={styles.welcomeCard__info}>
 							<span className={styles.welcomeCard__role}>{roleText}</span>
-							<span className={styles.welcomeCard__divider}>•</span>
+							<span className={styles.welcomeCard__divider} aria-hidden="true">
+								·
+							</span>
 							<span className={styles.welcomeCard__team}>
 								{userLoading ? (
 									<span
-										className={styles.skeleton}
-										style={{ width: 60, display: "inline-block" }}
+										className={`${styles.skeleton} ${styles["skeleton--inline"]}`}
 									>
 										&nbsp;
 									</span>
@@ -1129,74 +929,41 @@ export default function Dashboard() {
 									user?.team || "—"
 								)}
 							</span>
-							<span className={styles.welcomeCard__divider}>•</span>
-							<span
-								className={styles.welcomeCard__status}
-								style={{ color: statusColor }}
-							>
-								<span
-									className={styles.welcomeCard__statusDot}
-									style={{ background: statusColor }}
-								/>
+							<span className={styles.welcomeCard__divider} aria-hidden="true">
+								·
+							</span>
+							<span className={`${styles.welcomeCard__status} ${statusClass}`}>
+								<span className={styles.welcomeCard__statusDot} />
 								{statusText}
 							</span>
 						</div>
 					</div>
 				</div>
-			</div>
+			</section>
 
 			{!loadingAttendanceAlert &&
 				!dismissedAttendanceAlert &&
 				attendanceAlert?.hasAlert && (
-					<div
-						role="alert"
-						style={{
-							border: "1px solid #F59E0B",
-							background: "#FFFBEB",
-							borderRadius: 12,
-							padding: "14px 18px",
-							marginBottom: 16,
-							display: "flex",
-							justifyContent: "space-between",
-							alignItems: "center",
-							gap: 12,
-						}}
-					>
-						<div style={{ color: "#92400E" }}>
-							<div
-								style={{
-									display: "flex",
-									alignItems: "center",
-									gap: 8,
-									fontWeight: 700,
-								}}
-							>
-								<AlertCircle size={18} />
+					<div className={styles.alertBanner} role="alert">
+						<div className={styles.alertBanner__body}>
+							<div className={styles.alertBanner__title}>
+								<AlertCircle size={18} aria-hidden="true" />
 								<span>
-									UWAGA! Masz {attendanceAlert.absencesCount} nieobecności na
+									Masz {attendanceAlert.absencesCount} nieobecności na
 									spotkaniach miesięcznych (z {attendanceAlert.meetingsChecked}{" "}
-									ostatnich). Pilnuj się!
+									ostatnich).
 								</span>
 							</div>
 							{attendanceAlert.missedDates.length > 0 && (
-								<div style={{ fontSize: 13, marginTop: 4, color: "#78350F" }}>
+								<p className={styles.alertBanner__dates}>
 									Brak obecności: {attendanceAlert.missedDates.join(", ")}
-								</div>
+								</p>
 							)}
 						</div>
 						<button
 							type="button"
+							className={styles.alertBanner__dismiss}
 							onClick={() => setDismissedAttendanceAlert(true)}
-							style={{
-								border: "1px solid #D97706",
-								background: "#fff",
-								color: "#92400E",
-								borderRadius: 8,
-								padding: "6px 10px",
-								cursor: "pointer",
-								fontSize: 13,
-								flexShrink: 0,
-							}}
 						>
 							Ukryj
 						</button>
@@ -1205,30 +972,27 @@ export default function Dashboard() {
 
 			{sectionErrors.length > 0 && (
 				<div className={styles.warningBanner} role="status">
-					<AlertCircle size={16} />
+					<AlertCircle size={16} aria-hidden="true" />
 					<span>
 						Część danych nie odświeżyła się: {sectionErrors.join(", ")}.
 					</span>
 				</div>
 			)}
 
-			<div className={styles.stats}>
+			<section className={styles.stats} aria-label="Podsumowanie">
 				{loadingStats || loadingContributions || loadingBirthdays ? (
 					<>
 						{[1, 2, 3, 4, 5].map((i) => (
 							<div key={i} className={styles.statCard}>
 								<div
 									className={`${styles.skeleton} ${styles.skeletonCircle}`}
-									style={{ width: 48, height: 48 }}
 								/>
 								<div className={styles.statCard__content}>
 									<div
-										className={styles.skeleton}
-										style={{ width: 80, height: 14, marginBottom: 6 }}
+										className={`${styles.skeleton} ${styles["skeleton--label"]}`}
 									/>
 									<div
-										className={styles.skeleton}
-										style={{ width: 60, height: 24 }}
+										className={`${styles.skeleton} ${styles["skeleton--value"]}`}
 									/>
 								</div>
 							</div>
@@ -1236,10 +1000,11 @@ export default function Dashboard() {
 					</>
 				) : (
 					statsData.map((stat) => (
-						<div key={stat.id} className={styles.statCard}>
+						<article key={stat.id} className={styles.statCard}>
 							<div
-								className={styles.statCard__icon}
-								style={{ background: stat.bgColor, color: stat.color }}
+								className={`${styles.statCard__icon} ${
+									styles[`tone--${stat.tone}`]
+								}`}
 							>
 								{stat.icon}
 							</div>
@@ -1254,15 +1019,15 @@ export default function Dashboard() {
 									)}
 								</div>
 							</div>
-						</div>
+						</article>
 					))
 				)}
-			</div>
+			</section>
 
 			<div className={styles.bottomSection}>
-				<div className={styles.notifications}>
+				<section className={styles.notifications} aria-label="Powiadomienia">
 					<h2 className={styles.sectionTitle}>
-						<Bell size={20} />
+						<Bell size={19} aria-hidden="true" />
 						Powiadomienia
 					</h2>
 					<div className={styles.notifications__list}>
@@ -1271,17 +1036,14 @@ export default function Dashboard() {
 								{[1, 2, 3].map((i) => (
 									<div key={i} className={styles.notification}>
 										<div
-											className={`${styles.skeleton} ${styles.skeletonCircle}`}
-											style={{ width: 32, height: 32 }}
+											className={`${styles.skeleton} ${styles.skeletonCircleSm}`}
 										/>
 										<div className={styles.notification__content}>
 											<div
-												className={styles.skeleton}
-												style={{ width: "80%", height: 14 }}
+												className={`${styles.skeleton} ${styles["skeleton--lineWide"]}`}
 											/>
 											<div
-												className={styles.skeleton}
-												style={{ width: "40%", height: 12 }}
+												className={`${styles.skeleton} ${styles["skeleton--lineNarrow"]}`}
 											/>
 										</div>
 									</div>
@@ -1294,7 +1056,11 @@ export default function Dashboard() {
 						) : (
 							notifications.map((notification) => (
 								<div key={notification.id} className={styles.notification}>
-									<div className={styles.notification__icon}>
+									<div
+										className={`${styles.notification__icon} ${
+											styles[`notif--${notification.type}`]
+										}`}
+									>
 										{getNotificationIcon(notification.type)}
 									</div>
 									<div className={styles.notification__content}>
@@ -1309,9 +1075,9 @@ export default function Dashboard() {
 							))
 						)}
 					</div>
-				</div>
+				</section>
 
-				<div className={styles.quickActions}>
+				<section className={styles.quickActions} aria-label="Szybkie akcje">
 					<h2 className={styles.sectionTitle}>Szybkie akcje</h2>
 					<div className={styles.quickActions__grid}>
 						{visibleQuickActions.map((action) => (
@@ -1322,8 +1088,9 @@ export default function Dashboard() {
 								onClick={() => handleQuickAction(action)}
 							>
 								<span
-									className={styles.quickAction__icon}
-									style={{ color: action.color }}
+									className={`${styles.quickAction__icon} ${
+										styles[`actionTone--${action.tone}`]
+									}`}
 								>
 									{action.icon}
 								</span>
@@ -1333,7 +1100,7 @@ export default function Dashboard() {
 							</button>
 						))}
 					</div>
-				</div>
+				</section>
 			</div>
 		</div>
 	);

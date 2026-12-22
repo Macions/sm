@@ -151,9 +151,9 @@ const STATUS_CLASSES: Record<MemberStatus, string> = {
 };
 
 const STATUS_ICONS: Record<MemberStatus, React.ReactNode> = {
-	trial: <Clock size={15} />,
-	active: <CheckCircle size={15} />,
-	mentor: <Star size={15} />,
+	trial: <Clock size={13} />,
+	active: <CheckCircle size={13} />,
+	mentor: <Star size={13} />,
 };
 
 const POLISH_PROVINCES = [
@@ -552,7 +552,7 @@ export default function Profile({
 	if (loading) {
 		return (
 			<div className={styles.page}>
-				<div className={styles.loadingBox}>
+				<div className={styles.empty}>
 					<div className={styles.spinner} />
 					<span>Ładowanie profilu...</span>
 				</div>
@@ -563,8 +563,8 @@ export default function Profile({
 	if (!user.id) {
 		return (
 			<div className={styles.page}>
-				<div className={styles.emptyCard}>
-					<AlertCircle size={44} />
+				<div className={styles.empty}>
+					<AlertCircle size={28} strokeWidth={1.6} />
 					<h2>Nie znaleziono profilu</h2>
 					<p>Użytkownik o podanym identyfikatorze nie istnieje.</p>
 				</div>
@@ -578,28 +578,23 @@ export default function Profile({
 	return (
 		<div className={styles.page}>
 			<header className={styles.header}>
-				<div className={styles.titleWrap}>
-					<span className={styles.titleIcon}>
-						<User size={22} />
-					</span>
-					<div>
-						<h1 className={styles.title}>{title ?? "Mój profil"}</h1>
-						<p className={styles.subtitle}>
-							Dane osobowe, funkcje, zespoły, zadania oraz historia składek.
-						</p>
-					</div>
+				<div className={styles.titleBlock}>
+					<h1 className={styles.title}>{title ?? "Mój profil"}</h1>
+					<p className={styles.subtitle}>
+						Dane osobowe, funkcje, zespoły, zadania oraz historia składek.
+					</p>
 				</div>
 
 				<div className={styles.headerActions}>
 					<button
 						type="button"
-						className={styles.secondaryBtn}
+						className={`${styles.btn} ${styles.btnGhost}`}
 						onClick={() => loadAll(true)}
 						disabled={refreshing || isEditing}
 					>
 						<RefreshCw
 							size={15}
-							className={refreshing ? styles.spin : undefined}
+							className={refreshing ? styles.spinIcon : undefined}
 						/>
 						Odśwież
 					</button>
@@ -608,7 +603,7 @@ export default function Profile({
 						<>
 							<button
 								type="button"
-								className={styles.primaryBtn}
+								className={`${styles.btn} ${styles.btnPrimary}`}
 								onClick={handleSaveProfile}
 								disabled={savingProfile}
 							>
@@ -617,7 +612,7 @@ export default function Profile({
 							</button>
 							<button
 								type="button"
-								className={styles.secondaryBtn}
+								className={`${styles.btn} ${styles.btnSecondary}`}
 								onClick={() => {
 									setIsEditing(false);
 									setEditData({});
@@ -631,7 +626,7 @@ export default function Profile({
 					) : (
 						<button
 							type="button"
-							className={styles.primaryBtn}
+							className={`${styles.btn} ${styles.btnPrimary}`}
 							onClick={startEditing}
 						>
 							<Edit size={15} />
@@ -641,61 +636,55 @@ export default function Profile({
 				</div>
 			</header>
 
-			<section className={styles.kpiRow}>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Ukończone zadania</span>
-					<strong className={styles.kpiValue}>{taskStats.total}</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Średnia ocena</span>
-					<strong className={styles.kpiValue}>{taskStats.avgRating}</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Umiejętności</span>
-					<strong className={styles.kpiValue}>
-						{displayUser.skills.length}
-					</strong>
-				</div>
-				<div className={styles.kpiCard}>
-					<span className={styles.kpiLabel}>Opłacone składki</span>
-					<strong className={styles.kpiValue}>
-						{contributionStats?.summary.totalPaid ?? 0} zł
-					</strong>
-				</div>
-			</section>
+			<div className={styles.metaStrip}>
+				<span>
+					Zadania: <strong>{taskStats.total}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Średnia ocena: <strong>{taskStats.avgRating}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Umiejętności: <strong>{displayUser.skills.length}</strong>
+				</span>
+				<span className={styles.dot} aria-hidden="true" />
+				<span>
+					Opłacone składki:{" "}
+					<strong>{contributionStats?.summary.totalPaid ?? 0} zł</strong>
+				</span>
+			</div>
 
-			<section className={styles.panel}>
-				<div className={styles.profileTop}>
-					<div className={styles.avatarRow}>
+			<section className={styles.shell}>
+				<aside className={styles.sidebar} aria-label="Nawigacja profilu">
+					<div className={styles.identity}>
 						<div className={styles.avatar}>
 							{displayUser.avatar || initials || "U"}
 						</div>
-						<div>
+						<div className={styles.identityText}>
 							<h2 className={styles.userName}>
 								{displayUser.firstName} {displayUser.lastName}
 							</h2>
 							<div className={styles.userRole}>
-								<Briefcase size={15} />
+								<Briefcase size={14} />
 								<span>{displayUser.function || "Członek"}</span>
 							</div>
-							<div className={styles.metaRow}>
-								<span>
-									<Users size={14} /> {displayUser.team || "Brak zespołu"}
-								</span>
-								<span>
-									<MapPin size={14} /> {displayUser.province || "Brak danych"}
-								</span>
-								<span
-									className={`${styles.statusBadge} ${STATUS_CLASSES[displayUser.status]}`}
-								>
-									{STATUS_ICONS[displayUser.status]}
-									{STATUS_LABELS[displayUser.status]}
-								</span>
-							</div>
+							<span
+								className={`${styles.statusBadge} ${STATUS_CLASSES[displayUser.status]}`}
+							>
+								{STATUS_ICONS[displayUser.status]}
+								{STATUS_LABELS[displayUser.status]}
+							</span>
 						</div>
 					</div>
 
-					<div className={styles.contactBox}>
+					<div className={styles.contactList}>
+						<span>
+							<Users size={14} /> {displayUser.team || "Brak zespołu"}
+						</span>
+						<span>
+							<MapPin size={14} /> {displayUser.province || "Brak danych"}
+						</span>
 						<span>
 							<Mail size={14} /> {displayUser.email || "Brak emaila"}
 						</span>
@@ -707,438 +696,458 @@ export default function Profile({
 							{formatDate(displayUser.joinDate)}
 						</span>
 					</div>
-				</div>
 
-				<div className={styles.bioBox}>
-					{isEditing ? (
-						<textarea
-							className={styles.textarea}
-							rows={3}
-							value={editData.description ?? ""}
-							onChange={(e) =>
-								setEditData((p) => ({ ...p, description: e.target.value }))
-							}
-							placeholder="Krótki opis o sobie..."
-						/>
-					) : (
-						<p>{displayUser.description || "Brak opisu profilowego."}</p>
-					)}
-				</div>
-
-				<div className={styles.tabs} role="tablist">
-					<button
-						type="button"
-						role="tab"
-						aria-selected={selectedTab === "profile"}
-						className={`${styles.tabBtn} ${
-							selectedTab === "profile" ? styles.tabBtnActive : ""
-						}`}
-						onClick={() => setSelectedTab("profile")}
-					>
-						<User size={15} /> Profil
-					</button>
-					<button
-						type="button"
-						role="tab"
-						aria-selected={selectedTab === "activity"}
-						className={`${styles.tabBtn} ${
-							selectedTab === "activity" ? styles.tabBtnActive : ""
-						}`}
-						onClick={() => setSelectedTab("activity")}
-					>
-						<TrendingUp size={15} /> Aktywność
-						<span className={styles.countPill}>{completedTasks.length}</span>
-					</button>
-					{user.status !== "trial" && (
+					<nav className={styles.navList} role="tablist">
 						<button
 							type="button"
 							role="tab"
-							aria-selected={selectedTab === "contributions"}
-							className={`${styles.tabBtn} ${
-								selectedTab === "contributions" ? styles.tabBtnActive : ""
+							aria-selected={selectedTab === "profile"}
+							className={`${styles.navItem} ${
+								selectedTab === "profile" ? styles.navItemActive : ""
 							}`}
-							onClick={() => setSelectedTab("contributions")}
+							onClick={() => setSelectedTab("profile")}
 						>
-							<CreditCard size={15} /> Składki
+							<User size={15} />
+							<span>Profil</span>
 						</button>
-					)}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={selectedTab === "private"}
-						className={`${styles.tabBtn} ${
-							selectedTab === "private" ? styles.tabBtnActive : ""
-						}`}
-						onClick={() => setSelectedTab("private")}
-					>
-						<Shield size={15} /> Prywatne
-					</button>
-				</div>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={selectedTab === "activity"}
+							className={`${styles.navItem} ${
+								selectedTab === "activity" ? styles.navItemActive : ""
+							}`}
+							onClick={() => setSelectedTab("activity")}
+						>
+							<TrendingUp size={15} />
+							<span>Aktywność</span>
+							<span className={styles.countPill}>{completedTasks.length}</span>
+						</button>
+						{user.status !== "trial" && (
+							<button
+								type="button"
+								role="tab"
+								aria-selected={selectedTab === "contributions"}
+								className={`${styles.navItem} ${
+									selectedTab === "contributions" ? styles.navItemActive : ""
+								}`}
+								onClick={() => setSelectedTab("contributions")}
+							>
+								<CreditCard size={15} />
+								<span>Składki</span>
+							</button>
+						)}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={selectedTab === "private"}
+							className={`${styles.navItem} ${
+								selectedTab === "private" ? styles.navItemActive : ""
+							}`}
+							onClick={() => setSelectedTab("private")}
+						>
+							<Shield size={15} />
+							<span>Prywatne</span>
+						</button>
+					</nav>
+				</aside>
 
-				{selectedTab === "profile" && (
-					<div className={styles.stack}>
-						<div className={styles.card}>
-							<h3 className={styles.cardTitle}>
-								<Briefcase size={18} /> Dane osobowe
-							</h3>
-							<div className={styles.grid2}>
-								<label className={styles.field}>
-									<span>Imię</span>
-									{isEditing ? (
-										<input
-											value={editData.firstName ?? ""}
-											onChange={(e) =>
-												setEditData((p) => ({
-													...p,
-													firstName: e.target.value,
-												}))
-											}
-										/>
-									) : (
-										<strong>{displayUser.firstName || "—"}</strong>
-									)}
-								</label>
+				<div className={styles.content}>
+					<div className={styles.bioBlock}>
+						<span className={styles.sectionEyebrow}>Biogram</span>
+						{isEditing ? (
+							<textarea
+								className={styles.textarea}
+								rows={3}
+								value={editData.description ?? ""}
+								onChange={(e) =>
+									setEditData((p) => ({ ...p, description: e.target.value }))
+								}
+								placeholder="Krótki opis o sobie..."
+							/>
+						) : (
+							<p className={styles.bioText}>
+								{displayUser.description || "Brak opisu profilowego."}
+							</p>
+						)}
+					</div>
 
-								<label className={styles.field}>
-									<span>Nazwisko</span>
-									{isEditing ? (
-										<input
-											value={editData.lastName ?? ""}
-											onChange={(e) =>
-												setEditData((p) => ({
-													...p,
-													lastName: e.target.value,
-												}))
-											}
-										/>
-									) : (
-										<strong>{displayUser.lastName || "—"}</strong>
-									)}
-								</label>
+					{selectedTab === "profile" && (
+						<div className={styles.sections}>
+							<div className={styles.sectionBlock}>
+								<h3 className={styles.sectionTitle}>
+									<Briefcase size={16} /> Dane osobowe
+								</h3>
+								<div className={styles.grid2}>
+									<div className={styles.field}>
+										<label className={styles.label}>Imię</label>
+										{isEditing ? (
+											<input
+												className={styles.input}
+												value={editData.firstName ?? ""}
+												onChange={(e) =>
+													setEditData((p) => ({
+														...p,
+														firstName: e.target.value,
+													}))
+												}
+											/>
+										) : (
+											<strong>{displayUser.firstName || "—"}</strong>
+										)}
+									</div>
+
+									<div className={styles.field}>
+										<label className={styles.label}>Nazwisko</label>
+										{isEditing ? (
+											<input
+												className={styles.input}
+												value={editData.lastName ?? ""}
+												onChange={(e) =>
+													setEditData((p) => ({
+														...p,
+														lastName: e.target.value,
+													}))
+												}
+											/>
+										) : (
+											<strong>{displayUser.lastName || "—"}</strong>
+										)}
+									</div>
+
+									<div className={styles.field}>
+										<label className={styles.label}>Funkcja</label>
+										<strong>{displayUser.function || "—"}</strong>
+									</div>
+
+									<div className={styles.field}>
+										<label className={styles.label}>Zespół</label>
+										<strong>{displayUser.team || "—"}</strong>
+									</div>
+
+									<div className={styles.field}>
+										<label className={styles.label}>Województwo</label>
+										{isEditing ? (
+											<select
+												className={styles.select}
+												value={editData.province ?? ""}
+												onChange={(e) =>
+													setEditData((p) => ({
+														...p,
+														province: e.target.value,
+													}))
+												}
+											>
+												<option value="">Wybierz województwo</option>
+												{POLISH_PROVINCES.map((prov) => (
+													<option key={prov} value={prov}>
+														{prov}
+													</option>
+												))}
+											</select>
+										) : (
+											<strong>{displayUser.province || "Brak danych"}</strong>
+										)}
+									</div>
+
+									<div className={styles.field}>
+										<label className={styles.label}>Telefon</label>
+										{isEditing ? (
+											<input
+												className={styles.input}
+												type="tel"
+												value={editData.phone ?? ""}
+												onChange={(e) =>
+													setEditData((p) => ({ ...p, phone: e.target.value }))
+												}
+												placeholder="np. 123 456 789"
+											/>
+										) : (
+											<strong>{displayUser.phone || "Brak numeru"}</strong>
+										)}
+									</div>
+								</div>
+							</div>
+
+							<div className={styles.sectionBlock}>
+								<h3 className={styles.sectionTitle}>
+									<BookOpen size={16} /> Rozwój i umiejętności
+								</h3>
 
 								<div className={styles.field}>
-									<span>Funkcja</span>
-									<strong>{displayUser.function || "—"}</strong>
+									<span className={styles.label}>Obszary rozwoju</span>
+									<div className={styles.chips}>
+										{(
+											Object.entries(DEVELOPMENT_AREA_LABELS) as Array<
+												[DevelopmentArea, string]
+											>
+										).map(([area, label]) => {
+											const active = (
+												editData.developmentAreas ?? user.developmentAreas
+											).includes(area);
+											return (
+												<button
+													key={area}
+													type="button"
+													disabled={!isEditing}
+													onClick={() => toggleDevelopmentArea(area)}
+													className={`${styles.areaChip} ${
+														active ? styles.areaChipActive : ""
+													}`}
+												>
+													{DEVELOPMENT_AREA_ICONS[area]}
+													{label}
+												</button>
+											);
+										})}
+									</div>
 								</div>
 
 								<div className={styles.field}>
-									<span>Zespół</span>
-									<strong>{displayUser.team || "—"}</strong>
-								</div>
-
-								<label className={styles.field}>
-									<span>Województwo</span>
-									{isEditing ? (
-										<select
-											value={editData.province ?? ""}
-											onChange={(e) =>
-												setEditData((p) => ({
-													...p,
-													province: e.target.value,
-												}))
-											}
+									<span className={styles.label}>Umiejętności</span>
+									<div className={styles.chips}>
+										{(editData.skills ?? user.skills).map((skill) => (
+											<span key={skill} className={styles.skillChip}>
+												{skill}
+												{isEditing && (
+													<button
+														type="button"
+														onClick={() => handleRemoveSkill(skill)}
+														aria-label={`Usuń ${skill}`}
+													>
+														<X size={12} />
+													</button>
+												)}
+											</span>
+										))}
+										<button
+											type="button"
+											className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+											onClick={() => {
+												setNewSkillName("");
+												setIsSkillModalOpen(true);
+											}}
 										>
-											<option value="">Wybierz województwo</option>
-											{POLISH_PROVINCES.map((prov) => (
-												<option key={prov} value={prov}>
-													{prov}
-												</option>
-											))}
-										</select>
-									) : (
-										<strong>{displayUser.province || "Brak danych"}</strong>
-									)}
-								</label>
+											<Plus size={14} /> Dodaj umiejętność
+										</button>
+									</div>
+								</div>
 
-								<label className={styles.field}>
-									<span>Telefon</span>
+								<div className={styles.field}>
+									<label className={styles.label}>Dostępność</label>
 									{isEditing ? (
 										<input
-											type="tel"
-											value={editData.phone ?? ""}
+											className={styles.input}
+											value={editData.availability ?? ""}
 											onChange={(e) =>
-												setEditData((p) => ({ ...p, phone: e.target.value }))
+												setEditData((p) => ({
+													...p,
+													availability: e.target.value,
+												}))
 											}
-											placeholder="np. 123 456 789"
 										/>
 									) : (
-										<strong>{displayUser.phone || "Brak numeru"}</strong>
+										<strong>{displayUser.availability || "Brak danych"}</strong>
 									)}
-								</label>
+								</div>
+							</div>
+
+							<div className={styles.sectionBlock}>
+								<div className={styles.sectionHeaderRow}>
+									<h3 className={styles.sectionTitle}>
+										<Umbrella size={16} /> Urlopy i nieobecności
+									</h3>
+									<button
+										type="button"
+										className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+										onClick={() => safeNavigate("/leave", navigate)}
+									>
+										<Plus size={14} /> Zgłoś urlop
+									</button>
+								</div>
+
+								{displayUser.leave?.isOnLeave ? (
+									<div className={styles.leaveWarn}>
+										<AlertCircle size={16} />
+										<span>
+											Nieobecny do: {formatDate(displayUser.leave.endDate)}
+										</span>
+									</div>
+								) : (
+									<div className={styles.leaveOk}>
+										<CheckCircle size={16} />
+										<span>Aktywny</span>
+									</div>
+								)}
+
+								{!!displayUser.leave?.history?.length && (
+									<div className={styles.historyList}>
+										{displayUser.leave.history.map((item) => (
+											<div key={item.id} className={styles.historyRow}>
+												<span>
+													{formatDate(item.startDate)} –{" "}
+													{formatDate(item.endDate)}
+												</span>
+												<span className={styles.pillMuted}>
+													{item.status === "approved"
+														? "Zatwierdzony"
+														: item.status === "pending"
+															? "Oczekuje"
+															: "Odrzucony"}
+												</span>
+											</div>
+										))}
+									</div>
+								)}
 							</div>
 						</div>
+					)}
 
-						<div className={styles.card}>
-							<h3 className={styles.cardTitle}>
-								<BookOpen size={18} /> Rozwój i umiejętności
+					{selectedTab === "activity" && (
+						<div className={styles.sectionBlock}>
+							<h3 className={styles.sectionTitle}>
+								<TrendingUp size={16} /> Ukończone zadania (
+								{completedTasks.length})
 							</h3>
 
-							<div className={styles.field}>
-								<span>Obszary rozwoju</span>
-								<div className={styles.chips}>
-									{(
-										Object.entries(DEVELOPMENT_AREA_LABELS) as Array<
-											[DevelopmentArea, string]
-										>
-									).map(([area, label]) => {
-										const active = (
-											editData.developmentAreas ?? user.developmentAreas
-										).includes(area);
+							{completedTasks.length > 0 && (
+								<div className={styles.miniStats}>
+									<span>Ocenione: {taskStats.ratedCount}</span>
+									<span>Średnia: {taskStats.avgRating}</span>
+									<span>Przed czasem: {taskStats.early}</span>
+									<span>Na czas: {taskStats.onTime}</span>
+									<span>Po terminie: {taskStats.late}</span>
+								</div>
+							)}
+
+							{loadingTasks ? (
+								<p className={styles.muted}>Ładowanie zadań...</p>
+							) : completedTasks.length === 0 ? (
+								<p className={styles.muted}>Brak ukończonych zadań.</p>
+							) : (
+								<div className={styles.historyList}>
+									{completedTasks.slice(0, 20).map((task, idx) => {
+										const timeline = task.isEarly
+											? { label: "Przed czasem", cls: styles.statusFull }
+											: task.isOnTime
+												? { label: "Na czas", cls: styles.statusTrial }
+												: task.isLate
+													? { label: "Po terminie", cls: styles.statusDanger }
+													: { label: "Brak terminu", cls: styles.pillMuted };
+
 										return (
-											<button
-												key={area}
-												type="button"
-												disabled={!isEditing}
-												onClick={() => toggleDevelopmentArea(area)}
-												className={`${styles.areaChip} ${
-													active ? styles.areaChipActive : ""
-												}`}
-											>
-												{DEVELOPMENT_AREA_ICONS[area]}
-												{label}
-											</button>
+											<div key={task.id ?? idx} className={styles.taskRow}>
+												<div>
+													<strong>{task.title}</strong>
+													<div className={styles.mutedSmall}>
+														{task.completedAt
+															? `Ukończono: ${formatDate(task.completedAt)}`
+															: ""}
+														{typeof task.rating === "number" && task.rating > 0
+															? ` · Ocena: ${task.rating}/5`
+															: ""}
+													</div>
+												</div>
+												<span
+													className={`${styles.statusBadge} ${timeline.cls}`}
+												>
+													{timeline.label}
+												</span>
+											</div>
 										);
 									})}
 								</div>
-							</div>
-
-							<div className={styles.field}>
-								<span>Umiejętności</span>
-								<div className={styles.chips}>
-									{(editData.skills ?? user.skills).map((skill) => (
-										<span key={skill} className={styles.skillChip}>
-											{skill}
-											{isEditing && (
-												<button
-													type="button"
-													onClick={() => handleRemoveSkill(skill)}
-													aria-label={`Usuń ${skill}`}
-												>
-													<X size={12} />
-												</button>
-											)}
-										</span>
-									))}
-									<button
-										type="button"
-										className={styles.secondaryBtn}
-										onClick={() => {
-											setNewSkillName("");
-											setIsSkillModalOpen(true);
-										}}
-									>
-										<Plus size={14} /> Dodaj umiejętność
-									</button>
-								</div>
-							</div>
-
-							<label className={styles.field}>
-								<span>Dostępność</span>
-								{isEditing ? (
-									<input
-										value={editData.availability ?? ""}
-										onChange={(e) =>
-											setEditData((p) => ({
-												...p,
-												availability: e.target.value,
-											}))
-										}
-									/>
-								) : (
-									<strong>{displayUser.availability || "Brak danych"}</strong>
-								)}
-							</label>
+							)}
 						</div>
+					)}
 
-						<div className={styles.card}>
-							<div className={styles.cardHeaderRow}>
-								<h3 className={styles.cardTitle}>
-									<Umbrella size={18} /> Urlopy i nieobecności
-								</h3>
-								<button
-									type="button"
-									className={styles.secondaryBtn}
-									onClick={() => safeNavigate("/leave", navigate)}
-								>
-									<Plus size={14} /> Zgłoś urlop
-								</button>
-							</div>
+					{selectedTab === "contributions" && (
+						<div className={styles.sectionBlock}>
+							<h3 className={styles.sectionTitle}>
+								<CreditCard size={16} /> Historia składek
+							</h3>
 
-							{displayUser.leave?.isOnLeave ? (
-								<div className={styles.leaveWarn}>
-									<AlertCircle size={17} />
-									<span>
-										Nieobecny do: {formatDate(displayUser.leave.endDate)}
-									</span>
-								</div>
+							{loadingContributions ? (
+								<p className={styles.muted}>Ładowanie składek...</p>
+							) : contributionHistory.length === 0 ? (
+								<p className={styles.muted}>Brak wpisów o składkach.</p>
 							) : (
-								<div className={styles.leaveOk}>
-									<CheckCircle size={17} />
-									<span>Aktywny</span>
-								</div>
-							)}
-
-							{!!displayUser.leave?.history?.length && (
 								<div className={styles.historyList}>
-									{displayUser.leave.history.map((item) => (
-										<div key={item.id} className={styles.historyRow}>
+									{contributionHistory.map((item) => (
+										<div
+											key={`${item.year}-${item.month}`}
+											className={styles.historyRow}
+										>
 											<span>
-												{formatDate(item.startDate)} –{" "}
-												{formatDate(item.endDate)}
+												{MONTHS_PL[item.month - 1] ?? item.month} {item.year} ·{" "}
+												<strong>{item.amount} zł</strong>
 											</span>
-											<span className={styles.pillMuted}>
-												{item.status === "approved"
-													? "Zatwierdzony"
-													: item.status === "pending"
-														? "Oczekuje"
-														: "Odrzucony"}
+											<span
+												className={`${styles.statusBadge} ${
+													item.status === "PAID"
+														? styles.statusFull
+														: styles.statusTrial
+												}`}
+											>
+												{item.status === "PAID" ? "Opłacona" : "Oczekuje"}
 											</span>
 										</div>
 									))}
 								</div>
 							)}
 						</div>
-					</div>
-				)}
+					)}
 
-				{selectedTab === "activity" && (
-					<div className={styles.card}>
-						<h3 className={styles.cardTitle}>
-							<TrendingUp size={18} /> Ukończone zadania (
-							{completedTasks.length})
-						</h3>
-
-						{completedTasks.length > 0 && (
-							<div className={styles.miniStats}>
-								<span>Ocenione: {taskStats.ratedCount}</span>
-								<span>Średnia: {taskStats.avgRating}</span>
-								<span>Przed czasem: {taskStats.early}</span>
-								<span>Na czas: {taskStats.onTime}</span>
-								<span>Po terminie: {taskStats.late}</span>
-							</div>
-						)}
-
-						{loadingTasks ? (
-							<p className={styles.muted}>Ładowanie zadań...</p>
-						) : completedTasks.length === 0 ? (
-							<p className={styles.muted}>Brak ukończonych zadań.</p>
-						) : (
-							<div className={styles.historyList}>
-								{completedTasks.slice(0, 20).map((task, idx) => {
-									const timeline = task.isEarly
-										? { label: "Przed czasem", cls: styles.statusFull }
-										: task.isOnTime
-											? { label: "Na czas", cls: styles.statusTrial }
-											: task.isLate
-												? { label: "Po terminie", cls: styles.statusDanger }
-												: { label: "Brak terminu", cls: styles.pillMuted };
-
-									return (
-										<div key={task.id ?? idx} className={styles.taskRow}>
-											<div>
-												<strong>{task.title}</strong>
-												<div className={styles.mutedSmall}>
-													{task.completedAt
-														? `Ukończono: ${formatDate(task.completedAt)}`
-														: ""}
-													{typeof task.rating === "number" && task.rating > 0
-														? ` · Ocena: ${task.rating}/5`
-														: ""}
-												</div>
-											</div>
-											<span className={`${styles.statusBadge} ${timeline.cls}`}>
-												{timeline.label}
-											</span>
-										</div>
-									);
-								})}
-							</div>
-						)}
-					</div>
-				)}
-
-				{selectedTab === "contributions" && (
-					<div className={styles.card}>
-						<h3 className={styles.cardTitle}>
-							<CreditCard size={18} /> Historia składek
-						</h3>
-
-						{loadingContributions ? (
-							<p className={styles.muted}>Ładowanie składek...</p>
-						) : contributionHistory.length === 0 ? (
-							<p className={styles.muted}>Brak wpisów o składkach.</p>
-						) : (
-							<div className={styles.historyList}>
-								{contributionHistory.map((item) => (
-									<div
-										key={`${item.year}-${item.month}`}
-										className={styles.historyRow}
-									>
-										<span>
-											{MONTHS_PL[item.month - 1] ?? item.month} {item.year} ·{" "}
-											<strong>{item.amount} zł</strong>
-										</span>
-										<span
-											className={`${styles.statusBadge} ${
-												item.status === "PAID"
-													? styles.statusFull
-													: styles.statusTrial
-											}`}
-										>
-											{item.status === "PAID" ? "Opłacona" : "Oczekuje"}
-										</span>
-									</div>
-								))}
-							</div>
-						)}
-					</div>
-				)}
-
-				{selectedTab === "private" && (
-					<div className={styles.card}>
-						<h3 className={styles.cardTitle}>
-							<Shield size={18} /> Informacje prywatne
-						</h3>
-						<div className={styles.grid2}>
-							<div className={styles.field}>
-								<span>Adres e-mail</span>
-								<strong>{displayUser.email || "—"}</strong>
-							</div>
-							<div className={styles.field}>
-								<span>Telefon</span>
-								<strong>{displayUser.phone || "Brak numeru"}</strong>
-							</div>
-							<div className={styles.field}>
-								<span>Mentor</span>
-								<strong>{displayUser.mentor || "Brak przypisania"}</strong>
-							</div>
-							<div className={styles.field}>
-								<span>Zaległości składkowe</span>
-								<strong>{displayUser.contributionInfo?.arrears ?? 0} zł</strong>
+					{selectedTab === "private" && (
+						<div className={styles.sectionBlock}>
+							<h3 className={styles.sectionTitle}>
+								<Shield size={16} /> Informacje prywatne
+							</h3>
+							<div className={styles.grid2}>
+								<div className={styles.field}>
+									<span className={styles.label}>Adres e-mail</span>
+									<strong>{displayUser.email || "—"}</strong>
+								</div>
+								<div className={styles.field}>
+									<span className={styles.label}>Telefon</span>
+									<strong>{displayUser.phone || "Brak numeru"}</strong>
+								</div>
+								<div className={styles.field}>
+									<span className={styles.label}>Mentor</span>
+									<strong>{displayUser.mentor || "Brak przypisania"}</strong>
+								</div>
+								<div className={styles.field}>
+									<span className={styles.label}>Zaległości składkowe</span>
+									<strong>
+										{displayUser.contributionInfo?.arrears ?? 0} zł
+									</strong>
+								</div>
 							</div>
 						</div>
-					</div>
-				)}
+					)}
+				</div>
 			</section>
 
 			{isSkillModalOpen && (
 				<div
-					className={styles.overlay}
+					className={styles.modalOverlay}
 					onClick={() => setIsSkillModalOpen(false)}
 				>
 					<div className={styles.modal} onClick={(e) => e.stopPropagation()}>
 						<div className={styles.modalHeader}>
-							<h3>Dodaj umiejętność</h3>
+							<h3 className={styles.modalTitle}>Dodaj umiejętność</h3>
 							<button
 								type="button"
-								className={styles.iconBtn}
+								className={styles.modalClose}
 								onClick={() => setIsSkillModalOpen(false)}
+								aria-label="Zamknij"
 							>
 								<X size={18} />
 							</button>
 						</div>
 						<div className={styles.modalBody}>
 							<input
+								className={styles.input}
 								value={newSkillName}
 								onChange={(e) => setNewSkillName(e.target.value)}
 								placeholder="np. TypeScript, Figma, Zarządzanie projektami"
@@ -1152,14 +1161,14 @@ export default function Profile({
 						<div className={styles.modalFooter}>
 							<button
 								type="button"
-								className={styles.secondaryBtn}
+								className={`${styles.btn} ${styles.btnSecondary}`}
 								onClick={() => setIsSkillModalOpen(false)}
 							>
 								Anuluj
 							</button>
 							<button
 								type="button"
-								className={styles.primaryBtn}
+								className={`${styles.btn} ${styles.btnPrimary}`}
 								onClick={handleAddSkill}
 								disabled={isAddingSkill || !newSkillName.trim()}
 							>

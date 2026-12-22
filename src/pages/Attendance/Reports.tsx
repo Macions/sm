@@ -3,6 +3,12 @@ import { attendanceApi } from "../../api/attendance.api";
 import type { SummaryPillar } from "../../api/attendance.api";
 import styles from "./Attendance.module.css";
 
+function getBarClass(pct: number): string {
+	if (pct >= 75) return styles.barGood;
+	if (pct >= 50) return styles.barWarn;
+	return styles.barBad;
+}
+
 export default function Reports() {
 	const [months, setMonths] = useState(12);
 	const [summary, setSummary] = useState<SummaryPillar[]>([]);
@@ -10,34 +16,28 @@ export default function Reports() {
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		let cancelled = false;
+		const controller = new AbortController();
 		setLoading(true);
 		setError(null);
 
 		attendanceApi
 			.getSummary({ months })
 			.then((d) => {
-				if (!cancelled) setSummary(d.summary || []);
+				if (!controller.signal.aborted) setSummary(d.summary || []);
 			})
-			.catch((e) => {
-				if (!cancelled) {
-					setError(e?.response?.data?.error || "Nie udało się pobrać raportu");
-				}
+			.catch((err) => {
+				if (controller.signal.aborted) return;
+				const axiosErr = err as { response?: { data?: { error?: string } } };
+				setError(
+					axiosErr?.response?.data?.error || "Nie udało się pobrać raportu",
+				);
 			})
 			.finally(() => {
-				if (!cancelled) setLoading(false);
+				if (!controller.signal.aborted) setLoading(false);
 			});
 
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	}, [months]);
-
-	const getBarColor = (pct: number) => {
-		if (pct >= 75) return "#22c55e";
-		if (pct >= 50) return "#eab308";
-		return "#ef4444";
-	};
 
 	return (
 		<div className={styles.reportSection}>
@@ -47,7 +47,7 @@ export default function Reports() {
 					<select
 						className={styles.reportSelect}
 						value={months}
-						onChange={(e) => setMonths(parseInt(e.target.value, 10))}
+						onChange={(e) => setMonths(Number.parseInt(e.target.value, 10))}
 					>
 						<option value={3}>Ostatnie 3 miesiące</option>
 						<option value={6}>Ostatnie 6 miesięcy</option>
@@ -58,12 +58,13 @@ export default function Reports() {
 			</div>
 
 			{loading ? (
-				<div className={`${styles.stateBox} ${styles.loading}`}>
+				<div className={`${styles.stateBox} ${styles.loading}`} role="status">
 					Ładowanie raportu…
 				</div>
 			) : error ? (
 				<div
 					className={`${styles.stateBox} ${styles.stateError} ${styles.error}`}
+					role="alert"
 				>
 					{error}
 				</div>
@@ -95,11 +96,8 @@ export default function Reports() {
 											<div className={styles.barWrap}>
 												<div className={styles.barTrack}>
 													<div
-														className={styles.bar}
-														style={{
-															width: `${pct}%`,
-															background: getBarColor(pct),
-														}}
+														className={`${styles.bar} ${getBarClass(pct)}`}
+														style={{ width: `${pct}%` }}
 													/>
 												</div>
 												<span className={styles.barLabel}>
