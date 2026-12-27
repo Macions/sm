@@ -469,7 +469,8 @@ const parseOnboardingArray = (raw: string | null): string[] => {
 };
 app.post("/api/auth/emergency-check", async (req, res) => {
 	try {
-		const rawCode = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+		const rawCode =
+			typeof req.body?.code === "string" ? req.body.code.trim() : "";
 		if (!rawCode) {
 			return res.status(400).json({ error: "Brak kodu awaryjnego" });
 		}
@@ -520,12 +521,6 @@ app.post("/api/auth/emergency-check", async (req, res) => {
 
 			return res.status(401).json({ error: "Nieprawidłowy kod awaryjny" });
 		}
-
-		// Jeśli kod ma być jednorazowy, oznacz użycie (dla wielorazowego usuń ten update):
-		await prisma.emergencyAccessCode.update({
-			where: { id: record.id },
-			data: { used_at: now },
-		});
 
 		try {
 			await prisma.systemLog.create({
@@ -14605,7 +14600,10 @@ app.get("/api/game/leaderboard", authMiddleware, async (req: any, res) => {
 		const mode = GAME_MODES.has(String(req.query.mode))
 			? String(req.query.mode)
 			: "classic";
-		const limit = Math.min(Math.max(Number(req.query.limit ?? 20) || 20, 1), 100);
+		const limit = Math.min(
+			Math.max(Number(req.query.limit ?? 20) || 20, 1),
+			100,
+		);
 
 		const rows = await (prisma as any).gameScore.findMany({
 			where: { mode },
@@ -14641,7 +14639,12 @@ app.get("/api/game/leaderboard", authMiddleware, async (req: any, res) => {
 			myRank = higherCount + 1;
 		}
 
-		return res.json({ mode, items: rows, myBestScore: myBest?.score ?? null, myRank });
+		return res.json({
+			mode,
+			items: rows,
+			myBestScore: myBest?.score ?? null,
+			myRank,
+		});
 	} catch (error) {
 		logger.error("[GAME] Błąd leaderboard:", error);
 		return res.status(500).json({ error: "Błąd pobierania rankingu" });
@@ -14654,7 +14657,10 @@ app.get("/api/game/scores/me", authMiddleware, async (req: any, res) => {
 		if (!userId || Number.isNaN(userId)) {
 			return res.status(401).json({ error: "Brak autoryzacji" });
 		}
-		const limit = Math.min(Math.max(Number(req.query.limit ?? 20) || 20, 1), 100);
+		const limit = Math.min(
+			Math.max(Number(req.query.limit ?? 20) || 20, 1),
+			100,
+		);
 
 		const items = await (prisma as any).gameScore.findMany({
 			where: { user_id: userId },
@@ -14780,7 +14786,10 @@ app.post("/api/game/scores", authMiddleware, async (req: any, res) => {
 			? String(req.body.mode)
 			: "classic";
 		const score = Number(req.body?.score);
-		const level = Math.max(1, Math.min(9999, Math.floor(Number(req.body?.level ?? 1) || 1)));
+		const level = Math.max(
+			1,
+			Math.min(9999, Math.floor(Number(req.body?.level ?? 1) || 1)),
+		);
 		const durationMs = Math.max(
 			0,
 			Math.min(86_400_000, Math.floor(Number(req.body?.durationMs ?? 0) || 0)),
@@ -14813,7 +14822,9 @@ app.post("/api/game/scores", authMiddleware, async (req: any, res) => {
 				where: { user_id: userId },
 			});
 
-			const unlocked = new Set(parseUnlockedSkins(existingProfile?.unlocked_skins));
+			const unlocked = new Set(
+				parseUnlockedSkins(existingProfile?.unlocked_skins),
+			);
 			unlocked.add("default");
 
 			const unlockedAchievements: string[] = [];
