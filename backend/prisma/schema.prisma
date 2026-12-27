@@ -109,6 +109,11 @@ model User {
   gameScores                            GameScore[]
   gameProfile                           GameProfile?
   gameAchievements                      GameAchievement[]
+  courtRosterEntry                      CourtMemberRoster?
+  courtCasesReported                    CourtCase[]                    @relation("CourtCaseReporter")
+  courtPanelsAssigned                   CourtCasePanel[]               @relation("CourtPanelUser")
+  courtPanelsAssignedBy                 CourtCasePanel[]               @relation("CourtPanelAssignedBy")
+  courtCaseEventsAuthored               CourtCaseEvent[]               @relation("CourtEventActor")
 
   @@index([role_id], map: "idx_users_role_id")
   @@index([status], map: "idx_users_status")
@@ -1601,4 +1606,85 @@ model GameAchievement {
   @@unique([user_id, code], map: "unique_game_user_achievement")
   @@index([user_id], map: "idx_game_achievements_user_id")
   @@map("game_achievements")
+}
+
+model CourtMemberRoster {
+  id         Int      @id @default(autoincrement())
+  user_id    Int      @unique
+  role_title String?  @db.VarChar(100)
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamp(0)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamp(0)
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([is_active], map: "idx_court_roster_active")
+  @@map("court_members")
+}
+
+model CourtCase {
+  id                      Int       @id @default(autoincrement())
+  case_number             String    @unique @db.VarChar(32)
+  title                   String    @db.VarChar(255)
+  category                String    @default("ethics") @db.VarChar(50)
+  description             String    @db.Text
+  involved_parties        String?   @db.Text
+  evidence_summary        String?   @db.Text
+  is_anonymous_to_members Boolean   @default(false)
+  contact_channel         String    @default("email") @db.VarChar(30)
+  contact_details         String?   @db.VarChar(255)
+  stage                   String    @default("submitted") @db.VarChar(40)
+  reporter_id             Int
+  hearing_held            Boolean   @default(false)
+  hearing_date            DateTime? @db.DateTime(0)
+  decision_type           String?   @db.VarChar(40)
+  decision_summary        String?   @db.Text
+  decided_at              DateTime? @db.DateTime(0)
+  created_at              DateTime  @default(now()) @db.Timestamp(0)
+  updated_at              DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+
+  reporter User             @relation("CourtCaseReporter", fields: [reporter_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  panel    CourtCasePanel[]
+  events   CourtCaseEvent[]
+
+  @@index([reporter_id], map: "idx_court_cases_reporter")
+  @@index([stage], map: "idx_court_cases_stage")
+  @@index([created_at], map: "idx_court_cases_created")
+  @@map("court_cases")
+}
+
+model CourtCasePanel {
+  id             Int      @id @default(autoincrement())
+  case_id        Int
+  user_id        Int
+  role_in_panel  String   @default("Członek składu") @db.VarChar(60)
+  assigned_by_id Int?
+  assigned_at    DateTime @default(now()) @db.Timestamp(0)
+
+  courtCase  CourtCase @relation(fields: [case_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user       User      @relation("CourtPanelUser", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  assignedBy User?     @relation("CourtPanelAssignedBy", fields: [assigned_by_id], references: [id], onUpdate: Restrict)
+
+  @@unique([case_id, user_id], map: "unique_court_case_user")
+  @@index([user_id], map: "idx_court_panel_user")
+  @@map("court_case_panel")
+}
+
+model CourtCaseEvent {
+  id                  Int      @id @default(autoincrement())
+  case_id             Int
+  type                String   @db.VarChar(40)
+  title               String   @db.VarChar(255)
+  description         String   @db.Text
+  actor_id            Int?
+  actor_name_override String?  @db.VarChar(120)
+  visible_to_reporter Boolean  @default(true)
+  meta                Json?
+  created_at          DateTime @default(now()) @db.Timestamp(0)
+
+  courtCase CourtCase @relation(fields: [case_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  actor     User?     @relation("CourtEventActor", fields: [actor_id], references: [id], onUpdate: Restrict)
+
+  @@index([case_id, created_at], map: "idx_court_events_case_created")
+  @@index([visible_to_reporter], map: "idx_court_events_visible")
+  @@map("court_case_events")
 }

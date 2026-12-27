@@ -24,7 +24,7 @@ const Vacancies = lazy(() => import("@/pages/Vacancies/Vacancies"));
 const SocialMedia = lazy(() => import("@/pages/SocialMedia/SocialMedia"));
 const Profile = lazy(() => import("@/pages/Profile/Profile"));
 const Calendar = lazy(() => import("@/pages/Calendar/Calendar"));
-
+const EKonfident = lazy(() => import("@/pages/EKonfident/EKonfident"));
 const Grants = lazy(() => import("@/pages/Grants/Grants"));
 const Tasks = lazy(() => import("@/pages/Tasks/Tasks"));
 const TrialPeriods = lazy(() => import("@/pages/TrialPeriods/TrialPeriods"));
@@ -207,6 +207,7 @@ function AppRoutes() {
 					/>
 					<Route path="/social" element={<SocialMedia />} />
 					<Route path="/profile" element={<Profile />} />
+					<Route path="/ekonfident" element={<EKonfident />} />
 					<Route path="/calendar" element={<Calendar />} />
 					<Route path="/tasks" element={<Tasks />} />
 					<Route path="/trial-periods" element={<TrialPeriods />} />

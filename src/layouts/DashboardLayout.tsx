@@ -176,6 +176,8 @@ export default function DashboardLayout() {
 				return "Frekwencja";
 			case "requests":
 				return "Wnioski";
+			case "ekonfident":
+				return "eKonfident";
 			case "social":
 				return "Social Media";
 			case "admin":

@@ -14,7 +14,7 @@ import {
 	Lightbulb,
 	Award,
 	CalendarCheck,
-	Gamepad2,
+	ShieldAlert,
 } from "lucide-react";
 
 export const NAV_ITEMS = [
@@ -35,6 +35,7 @@ export const NAV_ITEMS = [
 	{ key: "vacancies", label: "Wakaty", icon: Megaphone },
 	{ key: "profile", label: "Mój profil", icon: User },
 	{ key: "requests", label: "Wnioski", icon: FileText },
+	// { key: "ekonfident", label: "eKonfident", icon: ShieldAlert },
 	// { key: "game", label: "Gra", icon: Gamepad2 },
 	{ key: "social", label: "Social Media", icon: Megaphone },
 	{ key: "admin", label: "Administracja", icon: Settings },

@@ -31,6 +31,7 @@ import {
 	AlertCircle,
 	Bell,
 	UserPlus,
+	Archive,
 } from "lucide-react";
 import { FiInfo } from "react-icons/fi";
 import styles from "./Tasks.module.css";
@@ -126,6 +127,7 @@ interface Task {
 	rated_by?: string;
 	rated_by_name?: string;
 	assignees?: TaskAssignee[];
+	archivedAt?: string | null;
 }
 
 interface CurrentUser {
@@ -182,6 +184,7 @@ interface TaskRowProps {
 	onFeedback?: (task: Task) => void;
 	onRemindCoordinator?: (task: Task) => void;
 	onClaimTask?: (task: Task) => void;
+	onArchive?: (task: Task) => void;
 }
 
 interface TaskDetailModalProps {
@@ -429,7 +432,7 @@ const getUserAssigneeStatus = (
 	return task.assignees?.find((a) => String(a.userId) === id)?.status;
 };
 
-const getEffectiveTaskStatus = (task: Task, userId?: string): TaskStatus => {
+const getEffectiveTaskStatus = (task: Task): TaskStatus => {
 	if (task.status === "done") return "done";
 	if (task.assignedType === "team") {
 		return getTeamClaimInfo(task).claimedStageStatus;
@@ -437,11 +440,9 @@ const getEffectiveTaskStatus = (task: Task, userId?: string): TaskStatus => {
 	const isMultiUser = Boolean(
 		task.assignedUsers && task.assignedUsers.length > 1,
 	);
-	if (isMultiUser) {
-		const myStatus = getUserAssigneeStatus(task, userId);
-		if (myStatus === "done") {
-			return "done";
-		}
+	if (isMultiUser && task.assignees && task.assignees.length > 0) {
+		const allDone = task.assignees.every((a) => a.status === "done");
+		if (allDone) return "done";
 	}
 	return task.status;
 };
@@ -475,9 +476,9 @@ const getInitials = (name: string): string => {
 	return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
-const isTaskOverdue = (task: Task, userId?: string): boolean =>
+const isTaskOverdue = (task: Task, _userId?: string): boolean =>
 	Boolean(task.dueDate) &&
-	getEffectiveTaskStatus(task, userId) !== "done" &&
+	getEffectiveTaskStatus(task) !== "done" &&
 	new Date(task.dueDate).getTime() < Date.now();
 
 const formatDueShort = (date: string): string => {
@@ -508,8 +509,8 @@ const DUE_BUCKETS: { key: DueBucket; title: string }[] = [
 	{ key: "done", title: "Zakończone" },
 ];
 
-const getDueBucket = (task: Task, userId?: string): DueBucket => {
-	if (getEffectiveTaskStatus(task, userId) === "done") return "done";
+const getDueBucket = (task: Task, _userId?: string): DueBucket => {
+	if (getEffectiveTaskStatus(task) === "done") return "done";
 	if (!task.dueDate) return "none";
 	const due = new Date(task.dueDate).getTime();
 	const now = new Date();
@@ -541,8 +542,7 @@ const makeGroup = (
 	subtitle,
 	items,
 	overdue: items.filter((t) => isTaskOverdue(t, userId)).length,
-	doneCount: items.filter((t) => getEffectiveTaskStatus(t, userId) === "done")
-		.length,
+	doneCount: items.filter((t) => getEffectiveTaskStatus(t) === "done").length,
 });
 
 const buildGroups = (
@@ -561,7 +561,7 @@ const buildGroups = (
 				makeGroup(
 					st,
 					STATUS_LABELS[st],
-					items.filter((t) => getEffectiveTaskStatus(t, userId) === st),
+					items.filter((t) => getEffectiveTaskStatus(t) === st),
 					userId,
 				),
 			)
@@ -678,7 +678,7 @@ function ArchivedTasksList({
 	}
 
 	const doneCount = tasks.filter(
-		(t) => getEffectiveTaskStatus(t, currentUser.id) === "done",
+		(t) => getEffectiveTaskStatus(t) === "done",
 	).length;
 
 	return (
@@ -1012,9 +1012,9 @@ function TaskDetailModal({
 
 	if (!isOpen || !task) return null;
 
-	const isArchived = Boolean(task.completedAt);
+	const isArchived = Boolean(task.completedAt || task.archivedAt);
 	const archivedTask = task as ArchivedTask;
-	const displayStatus = getEffectiveTaskStatus(task, currentUser.id);
+	const displayStatus = getEffectiveTaskStatus(task);
 	const isTeamTask = task.assignedType === "team";
 	const claimInfo = getTeamClaimInfo(task);
 	const isClaimedByMe = Boolean(
@@ -1470,12 +1470,13 @@ const TaskRow = memo(function TaskRow({
 	onFeedback,
 	onRemindCoordinator,
 	onClaimTask,
+	onArchive,
 }: TaskRowProps) {
 	const [showAllAssignees, setShowAllAssignees] = useState(false);
 
 	const canManage = canManageTask(currentUser, task);
 	const isAssignedToMe = isTaskAssignedToUser(task, currentUser.id);
-	const isArchived = Boolean(task.completedAt);
+	const isArchived = Boolean(task.completedAt || task.archivedAt);
 	const overdue = isTaskOverdue(task, currentUser.id);
 	const isTeamTask = task.assignedType === "team";
 	const claimInfo = getTeamClaimInfo(task);
@@ -1490,11 +1491,7 @@ const TaskRow = memo(function TaskRow({
 			? getUserAssigneeStatus(task, currentUser.id) || task.status
 			: task.status;
 
-	const displayStatus: TaskStatus = getEffectiveTaskStatus(
-		task,
-		currentUser.id,
-	);
-
+	const displayStatus: TaskStatus = getEffectiveTaskStatus(task);
 	const canChangeStatus = isTeamTask
 		? claimInfo.claimedById
 			? claimInfo.claimedById === String(currentUser.id)
@@ -1817,7 +1814,17 @@ const TaskRow = memo(function TaskRow({
 							<Edit size={15} />
 						</button>
 					)}
-
+					{!isArchived && canManage && onArchive && (
+						<button
+							type="button"
+							className={styles.iconBtn}
+							onClick={() => onArchive(task)}
+							title="Przenieś do archiwum"
+							aria-label={`Przenieś do archiwum: ${task.title}`}
+						>
+							<Archive size={15} />
+						</button>
+					)}
 					{canManage && onDelete && (
 						<button
 							type="button"
@@ -3008,6 +3015,7 @@ export default function Tasks() {
 				threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
 
 				const active = visibleTasks.filter((task) => {
+					if (task.archivedAt) return false;
 					if (task.status === "done") {
 						const completedAt = task.completedAt || task.updatedAt;
 						if (new Date(completedAt) <= threeDaysAgo) {
@@ -3016,7 +3024,6 @@ export default function Tasks() {
 					}
 					return true;
 				});
-
 				setTasks(active);
 				window.__tasks = active;
 				window.__currentUser = resolvedUser;
@@ -3272,7 +3279,72 @@ export default function Tasks() {
 		setTaskToDelete(task);
 		setIsConfirmOpen(true);
 	}, []);
+	const handleArchiveTask = useCallback(async (task: Task) => {
+		try {
+			const token = localStorage.getItem("accessToken");
+			const headers = {
+				Authorization: `Bearer ${token}`,
+				"Content-Type": "application/json",
+			};
 
+			const archivedAt = new Date().toISOString();
+			let response = await fetch(`/api/tasks/${task.id}/archive`, {
+				method: "POST",
+				headers,
+			});
+
+			if (response.status === 404) {
+				response = await fetch(`/api/tasks/${task.id}`, {
+					method: "PUT",
+					headers,
+					body: JSON.stringify({
+						...task,
+						status: "done",
+						completedAt: task.completedAt || archivedAt,
+						archivedAt,
+					}),
+				});
+			}
+
+			if (!response.ok) {
+				const errText = await response.text();
+				throw new Error(errText || `Błąd archiwizacji: ${response.status}`);
+			}
+
+			const archivedItem: ArchivedTask = {
+				...task,
+				status: "done",
+				completedAt: task.completedAt || archivedAt,
+				archivedAt,
+				daysToComplete: calculateDaysToComplete({
+					...task,
+					completedAt: task.completedAt || archivedAt,
+				}),
+				timelineStatus: getTimelineStatus({
+					...task,
+					completedAt: task.completedAt || archivedAt,
+				}),
+				daysDiff: calculateDaysDiff({
+					...task,
+					completedAt: task.completedAt || archivedAt,
+				}),
+			};
+
+			setTasks((prev) => prev.filter((t) => t.id !== task.id));
+			setArchivedTasks((prev) => [
+				archivedItem,
+				...prev.filter((t) => t.id !== task.id),
+			]);
+			toast.success(`Przeniesiono „${task.title}” do archiwum`);
+		} catch (error) {
+			logger.error("Błąd archiwizacji:", error);
+			toast.error(
+				error instanceof Error
+					? error.message
+					: "Nie udało się przenieść zadania do archiwum",
+			);
+		}
+	}, []);
 	const handleConfirmDelete = async () => {
 		if (!taskToDelete) return;
 		setIsDeleting(true);
@@ -3461,7 +3533,7 @@ export default function Tasks() {
 					);
 
 					if (response.ok) {
-						await fetchData();
+						let allDone = false;
 						if (newStatus === "done") {
 							const allAssigneesRes = await fetch(
 								`/api/tasks/${task.id}/assignees`,
@@ -3469,12 +3541,23 @@ export default function Tasks() {
 							);
 							const allAssignees = await allAssigneesRes.json();
 							const assignedList = task.assignedUsers || [];
-							const allDone = assignedList.every((uid) => {
+							allDone = assignedList.every((uid) => {
 								const found = (
 									Array.isArray(allAssignees) ? allAssignees : []
 								).find((a: any) => String(a.userId) === String(uid));
 								return found && found.status === "done";
 							});
+
+							if (allDone) {
+								await fetch(`/api/tasks/${task.id}`, {
+									method: "PUT",
+									headers: {
+										Authorization: `Bearer ${token}`,
+										"Content-Type": "application/json",
+									},
+									body: JSON.stringify({ ...task, status: "done" }),
+								});
+							}
 
 							toast.success(
 								allDone
@@ -3484,6 +3567,7 @@ export default function Tasks() {
 						} else {
 							toast.success(`Status: ${STATUS_LABELS[newStatus]}`);
 						}
+						await fetchData();
 					} else {
 						const err = await response.json();
 						toast.error(err.error || "Nie udało się zmienić statusu");
@@ -3581,7 +3665,7 @@ export default function Tasks() {
 				return false;
 			}
 
-			const effectiveStatus = getEffectiveTaskStatus(task, currentUser.id);
+			const effectiveStatus = getEffectiveTaskStatus(task);
 			const claimName = getTeamClaimInfo(task).claimedByName || "";
 			const matchesSearch =
 				!q ||
@@ -3620,8 +3704,8 @@ export default function Tasks() {
 				cmp = a.title.localeCompare(b.title, "pl");
 			} else if (sortBy === "status") {
 				cmp =
-					STATUS_ORDER[getEffectiveTaskStatus(a, currentUser.id)] -
-					STATUS_ORDER[getEffectiveTaskStatus(b, currentUser.id)];
+					STATUS_ORDER[getEffectiveTaskStatus(a)] -
+					STATUS_ORDER[getEffectiveTaskStatus(b)];
 				if (cmp === 0) {
 					cmp = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
 				}
@@ -4058,6 +4142,11 @@ export default function Tasks() {
 													onDelete={
 														canManageTask(currentUser, task)
 															? handleDeleteTask
+															: undefined
+													}
+													onArchive={
+														canManageTask(currentUser, task)
+															? handleArchiveTask
 															: undefined
 													}
 													onStatusChange={handleStatusChange}

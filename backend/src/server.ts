@@ -16286,6 +16286,326 @@ app.get(
 		}
 	},
 );
+/* ═══════════════════════════════════════════════════════════
+   eKonfident — Sąd Koleżeński
+   ═══════════════════════════════════════════════════════════ */
+const COURT_ELEVATED_ROLES = new Set([
+	"admin",
+	"board",
+	"zarząd",
+	"prezes",
+	"wiceprezes",
+	"court",
+	"ombudsman",
+]);
+
+async function getCourtAccess(req: any) {
+	const userId = Number(req.user?.id);
+	const role = String(req.user?.role || "").toLowerCase();
+	const isElevated = COURT_ELEVATED_ROLES.has(role);
+
+	const rosterEntry =
+		userId && !Number.isNaN(userId)
+			? await prisma.courtMemberRoster.findUnique({
+					where: { user_id: userId },
+				})
+			: null;
+
+	const isCourtMember = Boolean(rosterEntry?.is_active);
+	return {
+		userId,
+		isElevated,
+		isCourtMember,
+		canManage: isElevated || isCourtMember,
+	};
+}
+
+app.get("/api/court/members", authMiddleware, async (req: any, res) => {
+	try {
+		const rows = await prisma.courtMemberRoster.findMany({
+			where: { is_active: true },
+			include: {
+				user: {
+					select: { id: true, first_name: true, last_name: true, email: true },
+				},
+			},
+		});
+		res.json(
+			rows.map((r) => ({
+				id: r.id,
+				userId: String(r.user_id),
+				roleTitle: r.role_title,
+				name: `${r.user.first_name} ${r.user.last_name}`.trim(),
+			})),
+		);
+	} catch (err) {
+		logger.error("[COURT] GET /api/court/members:", err);
+		res.status(500).json({ error: "Błąd pobierania składu sądu" });
+	}
+});
+
+app.put("/api/court/members", authMiddleware, async (req: any, res) => {
+	try {
+		const { isElevated } = await getCourtAccess(req);
+		if (!isElevated) return res.status(403).json({ error: "Brak uprawnień" });
+
+		const memberIds: number[] = Array.isArray(req.body?.memberIds)
+			? req.body.memberIds
+					.map(Number)
+					.filter((n: number) => !Number.isNaN(n) && n > 0)
+			: [];
+
+		await prisma.$transaction([
+			prisma.courtMemberRoster.updateMany({ data: { is_active: false } }),
+			...memberIds.map((user_id) =>
+				prisma.courtMemberRoster.upsert({
+					where: { user_id },
+					create: { user_id, is_active: true },
+					update: { is_active: true },
+				}),
+			),
+		]);
+
+		res.json({ ok: true, memberIds: memberIds.map(String) });
+	} catch (err) {
+		logger.error("[COURT] PUT /api/court/members:", err);
+		res.status(500).json({ error: "Błąd zapisu składu sądu" });
+	}
+});
+
+app.get("/api/court/cases", authMiddleware, async (req: any, res) => {
+	try {
+		const { userId, canManage } = await getCourtAccess(req);
+		const cases = await prisma.courtCase.findMany({
+			orderBy: { created_at: "desc" },
+			include: {
+				reporter: { select: { id: true, first_name: true, last_name: true } },
+				panel: {
+					include: {
+						user: { select: { id: true, first_name: true, last_name: true } },
+					},
+				},
+				events: {
+					orderBy: { created_at: "desc" },
+					include: {
+						actor: { select: { id: true, first_name: true, last_name: true } },
+					},
+				},
+			},
+		});
+
+		const filtered = cases.filter((c) => {
+			if (canManage) return true;
+			const isReporter = c.reporter_id === userId;
+			const isPanel = c.panel.some((p) => p.user_id === userId);
+			return isReporter || isPanel;
+		});
+
+		res.json(
+			filtered.map((c) => {
+				const isReporter = c.reporter_id === userId;
+				const hideReporter =
+					c.is_anonymous_to_members && !isReporter && !canManage;
+
+				return {
+					id: String(c.id),
+					caseNumber: c.case_number,
+					title: c.title,
+					category: c.category,
+					description: c.description,
+					involvedParties: c.involved_parties ?? undefined,
+					evidenceSummary: c.evidence_summary ?? undefined,
+					isAnonymousToMembers: c.is_anonymous_to_members,
+					contactChannel: c.contact_channel,
+					contactDetails:
+						canManage || isReporter
+							? (c.contact_details ?? undefined)
+							: undefined,
+					stage: c.stage,
+					createdAt: c.created_at.toISOString(),
+					updatedAt: c.updated_at.toISOString(),
+					reporterId: String(c.reporter_id),
+					reporterName: hideReporter
+						? "Anonimowy"
+						: `${c.reporter.first_name} ${c.reporter.last_name}`.trim(),
+					hearingHeld: c.hearing_held,
+					hearingDate: c.hearing_date?.toISOString(),
+					decisionType: c.decision_type ?? undefined,
+					decisionSummary: c.decision_summary ?? undefined,
+					decidedAt: c.decided_at?.toISOString(),
+					courtMembers: c.panel.map((p) => ({
+						userId: String(p.user_id),
+						name: `${p.user.first_name} ${p.user.last_name}`.trim(),
+						roleInPanel: p.role_in_panel,
+						assignedAt: p.assigned_at.toISOString(),
+					})),
+					events: c.events
+						.filter((ev) => canManage || isReporter || ev.visible_to_reporter)
+						.map((ev) => ({
+							id: String(ev.id),
+							type: ev.type,
+							title: ev.title,
+							description: ev.description,
+							createdAt: ev.created_at.toISOString(),
+							actorName:
+								ev.actor_name_override ||
+								(ev.actor
+									? `${ev.actor.first_name} ${ev.actor.last_name}`.trim()
+									: "System"),
+							visibleToReporter: ev.visible_to_reporter,
+							meta: (ev.meta as any) ?? undefined,
+						})),
+				};
+			}),
+		);
+	} catch (err) {
+		logger.error("[COURT] GET /api/court/cases:", err);
+		res.status(500).json({ error: "Błąd pobierania wniosków" });
+	}
+});
+
+app.post("/api/court/cases", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id);
+		const {
+			title,
+			category,
+			description,
+			involvedParties,
+			evidenceSummary,
+			isAnonymousToMembers,
+			contactChannel,
+			contactDetails,
+			courtMembers,
+		} = req.body || {};
+
+		if (!title?.trim() || !description?.trim()) {
+			return res.status(400).json({ error: "Wymagany tytuł i opis" });
+		}
+
+		const count = await prisma.courtCase.count();
+		const year = new Date().getFullYear();
+		const caseNumber = `SK/${year}/${String(count + 1).padStart(3, "0")}`;
+
+		const created = await prisma.courtCase.create({
+			data: {
+				case_number: caseNumber,
+				title: String(title).trim(),
+				category: category || "ethics",
+				description: String(description).trim(),
+				involved_parties: involvedParties || null,
+				evidence_summary: evidenceSummary || null,
+				is_anonymous_to_members: Boolean(isAnonymousToMembers),
+				contact_channel: contactChannel || "e-mail",
+				contact_details: contactDetails || null,
+				stage: "submitted",
+				reporter_id: userId,
+				panel:
+					Array.isArray(courtMembers) && courtMembers.length
+						? {
+								create: courtMembers.map((m: any) => ({
+									user_id: Number(m.userId),
+									role_in_panel: m.roleInPanel || "Członek składu",
+									assigned_by_id: userId,
+								})),
+							}
+						: undefined,
+				events: {
+					create: {
+						type: "submitted",
+						title: "Wniosek wpłynął do eKonfident",
+						description:
+							"Zgłoszenie zostało zarejestrowane i oczekuje na analizę Sądu Koleżeńskiego.",
+						actor_id: userId,
+						actor_name_override: isAnonymousToMembers
+							? "Wnioskodawca (anonimowy)"
+							: undefined,
+						visible_to_reporter: true,
+					},
+				},
+			},
+		});
+
+		res
+			.status(201)
+			.json({ id: String(created.id), caseNumber: created.case_number });
+	} catch (err) {
+		logger.error("[COURT] POST /api/court/cases:", err);
+		res.status(500).json({ error: "Nie udało się utworzyć wniosku" });
+	}
+});
+
+app.put("/api/court/cases/:id", authMiddleware, async (req: any, res) => {
+	try {
+		const { userId, canManage } = await getCourtAccess(req);
+		if (!canManage) return res.status(403).json({ error: "Brak uprawnień" });
+
+		const caseId = Number(req.params.id);
+		const existing = await prisma.courtCase.findUnique({
+			where: { id: caseId },
+		});
+		if (!existing)
+			return res.status(404).json({ error: "Nie znaleziono sprawy" });
+
+		const body = req.body || {};
+		const panelInput: any[] = Array.isArray(body.courtMembers)
+			? body.courtMembers
+			: [];
+		const latestEvent = Array.isArray(body.events) ? body.events[0] : null;
+
+		await prisma.$transaction(async (tx) => {
+			await tx.courtCase.update({
+				where: { id: caseId },
+				data: {
+					stage: body.stage ?? existing.stage,
+					hearing_held:
+						typeof body.hearingHeld === "boolean"
+							? body.hearingHeld
+							: existing.hearing_held,
+					hearing_date: body.hearingDate
+						? new Date(body.hearingDate)
+						: existing.hearing_date,
+					decision_type: body.decisionType ?? existing.decision_type,
+					decision_summary: body.decisionSummary ?? existing.decision_summary,
+					decided_at: body.decidedAt
+						? new Date(body.decidedAt)
+						: existing.decided_at,
+				},
+			});
+
+			await tx.courtCasePanel.deleteMany({ where: { case_id: caseId } });
+			if (panelInput.length > 0) {
+				await tx.courtCasePanel.createMany({
+					data: panelInput.map((m) => ({
+						case_id: caseId,
+						user_id: Number(m.userId),
+						role_in_panel: m.roleInPanel || "Członek składu",
+						assigned_by_id: userId,
+					})),
+				});
+			}
+
+			if (latestEvent && String(latestEvent.id || "").startsWith("ev-")) {
+				await tx.courtCaseEvent.create({
+					data: {
+						case_id: caseId,
+						type: latestEvent.type || "note",
+						title: latestEvent.title || "Zdarzenie",
+						description: latestEvent.description || "",
+						actor_id: userId,
+						visible_to_reporter: latestEvent.visibleToReporter !== false,
+						meta: latestEvent.meta ?? undefined,
+					},
+				});
+			}
+		});
+
+		res.json({ ok: true });
+	} catch (err) {
+		logger.error("[COURT] PUT /api/court/cases/:id:", err);
+		res.status(500).json({ error: "Nie udało się zaktualizować sprawy" });
+	}
+});
 app.get("/api/badges/recent", authMiddleware, async (req: any, res) => {
 	try {
 		const limit = parseInt(req.query.limit as string) || 5;
