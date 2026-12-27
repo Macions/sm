@@ -298,7 +298,9 @@
 	gap: 7px;
 	cursor: pointer;
 	border: 1px solid transparent;
-	transition: background-color 0.12s ease, border-color 0.12s ease;
+	transition:
+		background-color 0.12s ease,
+		border-color 0.12s ease;
 }
 
 .btn:disabled {
@@ -364,6 +366,19 @@
 }
 
 .modalOverlay {
+	--bg: #f6f5f2;
+	--surface: #ffffff;
+	--surface-subtle: #fbfaf8;
+	--ink: #18191c;
+	--muted: #5a5f68;
+	--line: #e2dfd7;
+	--line-strong: #c5c0b4;
+	--accent: #1d4ed8;
+	--accent-hover: #173fb0;
+	--accent-ink: #ffffff;
+	--danger: #991b1b;
+	--danger-bg: #fef2f2;
+
 	position: fixed;
 	inset: 0;
 	background: rgba(24, 25, 28, 0.45);
@@ -372,8 +387,14 @@
 	justify-content: center;
 	padding: 20px;
 	z-index: 1000;
+	color: var(--ink);
+	font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 }
 
+.modalOverlay :is(button, input, select, textarea):focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
 .modal {
 	width: 100%;
 	max-width: 560px;
