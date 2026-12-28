@@ -31,6 +31,12 @@ function getApiError(err: unknown, fallback: string): string {
 	return axiosErr?.response?.data?.error || fallback;
 }
 
+function recordKey(r: AttendanceRecord, index: number): string {
+	if (r.member_id && r.member_id > 0) return `member-${r.member_id}`;
+	if (r.id && r.id > 0) return `rec-${r.id}`;
+	return `row-${index}`;
+}
+
 export default function MeetingDetails({ meetingId, onBack }: Props) {
 	const [meeting, setMeeting] = useState<Meeting | null>(null);
 	const [records, setRecords] = useState<LocalRecord[]>([]);
@@ -81,9 +87,11 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 		setError(null);
 	};
 
-	const updateRecord = (id: number, patch: Partial<LocalRecord>) => {
+	const updateRecordByKey = (key: string, patch: Partial<LocalRecord>) => {
 		setRecords((prev) =>
-			prev.map((r) => (r.id === id ? { ...r, ...patch, dirty: true } : r)),
+			prev.map((r, idx) =>
+				recordKey(r, idx) === key ? { ...r, ...patch, dirty: true } : r,
+			),
 		);
 		setSuccessMsg(null);
 	};
@@ -103,6 +111,7 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 				.filter((r) => r.editStatus !== null && r.editStatus !== undefined)
 				.map((r) => ({
 					id: r.id,
+					member_id: r.member_id,
 					status: r.editStatus as "present" | "absent" | "excused",
 					is_late: r.is_late,
 					note: r.note,
@@ -114,7 +123,7 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 				return;
 			}
 
-			await attendanceApi.updateRecords(meetingId, toSend);
+			await attendanceApi.updateRecords(meetingId, toSend as any);
 
 			setMeeting((prev) =>
 				prev ? { ...prev, attendance_checked: true } : prev,
@@ -255,8 +264,8 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 						</div>
 
 						<div className={styles.recordsList}>
-							{records.map((r) => (
-								<div key={r.id} className={styles.recordRow}>
+							{records.map((r, idx) => (
+								<div key={recordKey(r, idx)} className={styles.recordRow}>
 									<div className={styles.recordName}>
 										{r.last_name} {r.first_name}
 									</div>
@@ -365,78 +374,84 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 						</div>
 
 						<div className={styles.recordsList}>
-							{records.map((r) => (
-								<div
-									key={r.id}
-									className={`${styles.recordRow} ${
-										r.dirty ? styles.recordDirty : ""
-									}`}
-								>
-									<div className={styles.recordName}>
-										{r.last_name} {r.first_name}
-										{r.dirty && (
-											<span className={styles.dirtyDot} aria-hidden="true">
-												●
-											</span>
-										)}
-									</div>
+							{records.map((r, idx) => {
+								const key = recordKey(r, idx);
+								return (
+									<div
+										key={key}
+										className={`${styles.recordRow} ${
+											r.dirty ? styles.recordDirty : ""
+										}`}
+									>
+										<div className={styles.recordName}>
+											{r.last_name} {r.first_name}
+											{r.dirty && (
+												<span className={styles.dirtyDot} aria-hidden="true">
+													●
+												</span>
+											)}
+										</div>
 
-									<div className={styles.recordStatus}>
-										{(["present", "absent", "excused"] as const).map((s) => (
-											<label
-												key={s}
-												className={
-													r.editStatus === s
-														? styles.statusActive
-														: styles.statusLabel
+										<div className={styles.recordStatus}>
+											{(["present", "absent", "excused"] as const).map((s) => (
+												<label
+													key={s}
+													className={
+														r.editStatus === s
+															? styles.statusActive
+															: styles.statusLabel
+													}
+												>
+													<input
+														type="radio"
+														name={`status-${key}`}
+														value={s}
+														checked={r.editStatus === s}
+														onChange={() =>
+															updateRecordByKey(key, { editStatus: s })
+														}
+													/>
+													{s === "present"
+														? "Obecny"
+														: s === "absent"
+															? "Nieobecny"
+															: "Uspraw."}
+												</label>
+											))}
+
+											{(r.editStatus === null ||
+												r.editStatus === undefined) && (
+												<span className={styles.statusEmpty}>
+													<Circle size={12} aria-hidden="true" /> nie wybrano
+												</span>
+											)}
+										</div>
+
+										<label className={styles.recordLate}>
+											<input
+												type="checkbox"
+												checked={r.is_late}
+												onChange={(e) =>
+													updateRecordByKey(key, { is_late: e.target.checked })
 												}
-											>
-												<input
-													type="radio"
-													name={`status-${r.id}`}
-													value={s}
-													checked={r.editStatus === s}
-													onChange={() => updateRecord(r.id, { editStatus: s })}
-												/>
-												{s === "present"
-													? "Obecny"
-													: s === "absent"
-														? "Nieobecny"
-														: "Uspraw."}
-											</label>
-										))}
+												disabled={r.editStatus !== "present"}
+											/>
+											Spóźniony
+										</label>
 
-										{(r.editStatus === null || r.editStatus === undefined) && (
-											<span className={styles.statusEmpty}>
-												<Circle size={12} aria-hidden="true" /> nie wybrano
-											</span>
-										)}
-									</div>
-
-									<label className={styles.recordLate}>
 										<input
-											type="checkbox"
-											checked={r.is_late}
+											type="text"
+											className={styles.recordNote}
+											placeholder="Notatka…"
+											aria-label={`Notatka dla ${r.last_name} ${r.first_name}`}
+											value={r.note}
 											onChange={(e) =>
-												updateRecord(r.id, { is_late: e.target.checked })
+												updateRecordByKey(key, { note: e.target.value })
 											}
-											disabled={r.editStatus !== "present"}
 										/>
-										Spóźniony
-									</label>
-
-									<input
-										type="text"
-										className={styles.recordNote}
-										placeholder="Notatka…"
-										aria-label={`Notatka dla ${r.last_name} ${r.first_name}`}
-										value={r.note}
-										onChange={(e) =>
-											updateRecord(r.id, { note: e.target.value })
-										}
-									/>
-								</div>
-							))}
+									</div>
+								);
+							})}
 						</div>
 					</div>
 
@@ -452,7 +467,7 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 							{dirtyCount > 0 && (
 								<span className={styles.dirtyInfo}>
 									{" "}
-									• zmieniono: {dirtyCount}
+									- zmieniono: {dirtyCount}
 								</span>
 							)}
 						</div>

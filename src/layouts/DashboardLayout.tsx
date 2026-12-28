@@ -166,6 +166,8 @@ export default function DashboardLayout() {
 				return "Zadania";
 			case "trial-periods":
 				return "Okresy próbne";
+			case "contributions":
+				return "Składki członkowskie";
 			case "vacancies":
 				return "Aktualne wakaty";
 			case "structure":

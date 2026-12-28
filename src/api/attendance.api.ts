@@ -13,7 +13,8 @@ export const attendanceApi = {
 		api
 			.put(`/attendance/pillars/${pillarId}/members`, { userIds })
 			.then((r) => r.data),
-
+	getMyAttendance: (params?: { pillarId?: number }) =>
+		api.get("/attendance/my", { params }).then((r) => r.data),
 	getMeetings: (params?: {
 		pillarId?: number;
 		subteamId?: number;
@@ -29,6 +30,7 @@ export const attendanceApi = {
 		meetingId: number,
 		records: Array<{
 			id: number;
+			member_id?: number;
 			status: "present" | "absent" | "excused";
 			is_late: boolean;
 			note: string;

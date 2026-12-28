@@ -37,7 +37,6 @@ export default function Sidebar({
 	isSocialMember = false,
 	userRole,
 	isLeader = false,
-	isAttendanceCoordinator = false,
 	isMobileMenuOpen = false,
 	onMobileMenuToggle,
 }: SidebarProps) {
@@ -59,7 +58,7 @@ export default function Sidebar({
 					case "trial-periods":
 						return isAdminOrBoard || isTrialCoordinator;
 					case "attendance":
-						return isAdminOrBoard || isAttendanceCoordinator;
+						return true;
 					default:
 						return true;
 				}
@@ -70,7 +69,6 @@ export default function Sidebar({
 			isCoordinator,
 			isLeader,
 			isTrialCoordinator,
-			isAttendanceCoordinator,
 		],
 	);
 

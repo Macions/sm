@@ -1,0 +1,154 @@
+{
+  "updatedAt": "2026-12-28T21:09:16.079Z",
+  "globalMonthlyRate": 10,
+  "memberRates": {
+    "1002": 10,
+    "1003": 10,
+    "1005": 10,
+    "1006": 10,
+    "1007": 10,
+    "1013": 10,
+    "1019": 10,
+    "1020": 10,
+    "1024": 10,
+    "1025": 10,
+    "1026": 10,
+    "1027": 10,
+    "1028": 10,
+    "1030": 10,
+    "1032": 10,
+    "1034": 10,
+    "1035": 10,
+    "1039": 10,
+    "1040": 10,
+    "1041": 10,
+    "1042": 10,
+    "1046": 10,
+    "1050": 10,
+    "1051": 10,
+    "1053": 10,
+    "1054": 10,
+    "1056": 10,
+    "1057": 10,
+    "1058": 10,
+    "1059": 10,
+    "1061": 10,
+    "1062": 10,
+    "1063": 10,
+    "1064": 10,
+    "1065": 10,
+    "1066": 10,
+    "1067": 10,
+    "1070": 10,
+    "1071": 10,
+    "1074": 10,
+    "1076": 10,
+    "1077": 10,
+    "1078": 10,
+    "1079": 10,
+    "1085": 10,
+    "1089": 10,
+    "1093": 10,
+    "1094": 10,
+    "1095": 10,
+    "1097": 10
+  },
+  "titleTemplates": {
+    "skladka czlonkowska jan augustyni ak": {
+      "count": 68,
+      "avgMonths": 2.5,
+      "sample": "Składka czlonkowska - Jan Augustyni ak",
+      "mode": "fifo"
+    },
+    "{ }": {
+      "count": 476,
+      "avgMonths": 2.05,
+      "sample": "1050",
+      "mode": "fifo"
+    },
+    "{ } skladka za miesiac pazdzierni k": {
+      "count": 68,
+      "avgMonths": 1,
+      "sample": "1057 składka za miesiąc październi k",
+      "mode": "fifo"
+    },
+    "skladka { }": {
+      "count": 68,
+      "avgMonths": 6,
+      "sample": "SKŁADKA 1058",
+      "mode": "fifo"
+    },
+    "skladki jonasz bulaczek": {
+      "count": 34,
+      "avgMonths": 3,
+      "sample": "Składki Jonasz Bulaczek",
+      "mode": "fifo"
+    },
+    "skladka czlonkowska": {
+      "count": 340,
+      "avgMonths": 1,
+      "sample": "SKŁADKA CZŁONKOWSKA",
+      "mode": "fifo"
+    },
+    "{ } skladka za miesiac { } i { }": {
+      "count": 34,
+      "avgMonths": 2,
+      "sample": "1070 - SKŁADKA ZA MIESIĄC 5 I 6",
+      "mode": "fifo"
+    },
+    "{ } skladka za miesiace { } { }": {
+      "count": 34,
+      "avgMonths": 3,
+      "sample": "1070 - SKŁADKA ZA MIESIĄCE 7,8,9",
+      "mode": "fifo"
+    },
+    "{ } skladka za miesiac { } stycze n { }": {
+      "count": 34,
+      "avgMonths": 1,
+      "sample": "1070 - SKŁADKA ZA MIESIĄC 1 (STYCZE Ń 2027)",
+      "mode": "fifo"
+    },
+    "{ } skladka za miesiac { } { } { }": {
+      "count": 34,
+      "avgMonths": 3,
+      "sample": "1070 - SKŁADKA ZA MIESIĄC 10,11,12, 1",
+      "mode": "fifo"
+    },
+    "skladka aleksander nowak burkiewicz": {
+      "count": 306,
+      "avgMonths": 1,
+      "sample": "składka Aleksander Nowak-Burkiewicz",
+      "mode": "fifo"
+    },
+    "skladka aleksander nowak burkiewicz { }": {
+      "count": 68,
+      "avgMonths": 1,
+      "sample": "składka Aleksander Nowak-Burkiewicz 1028",
+      "mode": "fifo"
+    },
+    "skladka { } matylda osinska stycze n": {
+      "count": 34,
+      "avgMonths": 1,
+      "sample": "SKŁADKA 1030 Matylda Osińska stycze ń",
+      "mode": "fifo"
+    },
+    "{ } matylda osinska skladka kwieci en": {
+      "count": 34,
+      "avgMonths": 1,
+      "sample": "1030 Matylda Osińska składka kwieci eń",
+      "mode": "fifo"
+    },
+    "{ } matylda osinska skladka czerwi ec": {
+      "count": 34,
+      "avgMonths": 1,
+      "sample": "1030 Matylda Osińska składka czerwi ec",
+      "mode": "fifo"
+    },
+    "{ } skladka za miesiac pazdziern ik": {
+      "count": 68,
+      "avgMonths": 1,
+      "sample": "1050 - SKŁADKA ZA MIESIĄC PAŹDZIERN IK",
+      "mode": "fifo"
+    }
+  }
+}

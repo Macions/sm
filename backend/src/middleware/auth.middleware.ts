@@ -65,7 +65,7 @@ export const authMiddleware = async (
 	const authHeader = req.headers.authorization;
 	if (authHeader && authHeader.startsWith("Bearer ")) {
 		token = authHeader.split(" ")[1];
-		logger.debug(` Token pobrany z header`);
+		// logger.debug(` Token pobrany z header`);
 	}
 
 	if (!token) {
@@ -82,7 +82,7 @@ export const authMiddleware = async (
 
 	try {
 		const decoded = jwt.verify(token, JWT_SECRET) as any;
-		logger.debug(` Token zweryfikowany dla użytkownika: ${decoded.id}`);
+		// logger.debug(` Token zweryfikowany dla użytkownika: ${decoded.id}`);
 
 		const user = await prisma.user.findUnique({
 			where: { id: decoded.id },

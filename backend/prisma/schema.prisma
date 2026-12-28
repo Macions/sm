@@ -114,6 +114,8 @@ model User {
   courtPanelsAssigned                   CourtCasePanel[]               @relation("CourtPanelUser")
   courtPanelsAssignedBy                 CourtCasePanel[]               @relation("CourtPanelAssignedBy")
   courtCaseEventsAuthored               CourtCaseEvent[]               @relation("CourtEventActor")
+  plenipotentiaryAppointments           PlenipotentiaryAppointment[]   @relation("PlenipotentiaryUser")
+  plenipotentiaryAppointmentsCreated    PlenipotentiaryAppointment[]   @relation("PlenipotentiaryCreator")
 
   @@index([role_id], map: "idx_users_role_id")
   @@index([status], map: "idx_users_status")
@@ -382,29 +384,31 @@ model user_notifications {
 }
 
 model Vacancy {
-  id                            Int                  @id @default(autoincrement())
-  title                         String               @db.VarChar(255)
-  icon                          String?              @default("Briefcase") @db.VarChar(50)
-  description                   String               @db.Text
-  responsibilities              String?              @db.LongText
-  requirements                  String?              @db.LongText
-  nice_to_have                  String?              @db.LongText
-  team                          String?              @db.VarChar(100)
-  team_id                       String?              @db.VarChar(100)
-  pillar                        String?              @db.VarChar(100)
+  id                            Int                          @id @default(autoincrement())
+  title                         String                       @db.VarChar(255)
+  icon                          String?                      @default("Briefcase") @db.VarChar(50)
+  description                   String                       @db.Text
+  responsibilities              String?                      @db.LongText
+  requirements                  String?                      @db.LongText
+  nice_to_have                  String?                      @db.LongText
+  team                          String?                      @db.VarChar(100)
+  team_id                       String?                      @db.VarChar(100)
+  pillar                        String?                      @db.VarChar(100)
   contact_person_id             Int?
-  status                        String?              @default("active") @db.VarChar(50)
-  recruitment_type              String?              @default("internal") @db.VarChar(50)
+  status                        String?                      @default("active") @db.VarChar(50)
+  recruitment_type              String?                      @default("internal") @db.VarChar(50)
   recruitment_deadline          DateTime?
-  recruitment_form_url          String?              @db.VarChar(500)
-  recruitment_messenger_contact String?              @db.VarChar(255)
-  is_active                     Boolean?             @default(true)
-  created_at                    DateTime             @default(now()) @db.Timestamp(0)
-  updated_at                    DateTime             @default(now()) @updatedAt @db.Timestamp(0)
-  contact_person                User?                @relation(fields: [contact_person_id], references: [id])
+  recruitment_form_url          String?                      @db.VarChar(500)
+  recruitment_messenger_contact String?                      @db.VarChar(255)
+  is_active                     Boolean?                     @default(true)
+  created_at                    DateTime                     @default(now()) @db.Timestamp(0)
+  updated_at                    DateTime                     @default(now()) @updatedAt @db.Timestamp(0)
+  contact_person                User?                        @relation(fields: [contact_person_id], references: [id])
   applications                  VacancyApplication[]
   attachments                   VacancyAttachment[]
   questions                     VacancyQuestion[]
+  plenipotentiaryAppointments   PlenipotentiaryAppointment[]
+  plenipotentiaryRenewals       PlenipotentiaryAppointment[] @relation("PlenipotentiaryRenewalVacancy")
 
   @@index([contact_person_id], map: "vacancies_contact_person_id_fkey")
   @@map("vacancies")
@@ -1687,4 +1691,32 @@ model CourtCaseEvent {
   @@index([case_id, created_at], map: "idx_court_events_case_created")
   @@index([visible_to_reporter], map: "idx_court_events_visible")
   @@map("court_case_events")
+}
+
+model PlenipotentiaryAppointment {
+  id                  Int       @id @default(autoincrement())
+  role_key            String    @db.VarChar(80) // "stationary_trainings" | "trainings" | "onboarding" | "other"
+  role_title          String    @db.VarChar(255) // np. "Pełnomocnik ds. stacjonarnych szkoleń" lub własny wpis
+  user_id             Int
+  term_months         Int       @default(3)
+  starts_at           DateTime  @db.DateTime(0)
+  ends_at             DateTime  @db.DateTime(0)
+  status              String    @default("active") @db.VarChar(32) // active | expiring_soon | ended | renewed
+  renewal_vacancy_id  Int?
+  renewal_notified_at DateTime? @db.DateTime(0)
+  notes               String?   @db.Text
+  created_by_id       Int?
+  created_at          DateTime  @default(now()) @db.Timestamp(0)
+  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+
+  user           User     @relation("PlenipotentiaryUser", fields: [user_id], references: [id], onDelete: Cascade)
+  createdBy      User?    @relation("PlenipotentiaryCreator", fields: [created_by_id], references: [id], onDelete: SetNull)
+  renewalVacancy Vacancy? @relation("PlenipotentiaryRenewalVacancy", fields: [renewal_vacancy_id], references: [id], onDelete: SetNull)
+  vacancy        Vacancy? @relation(fields: [vacancyId], references: [id])
+  vacancyId      Int?
+
+  @@index([user_id])
+  @@index([ends_at, status])
+  @@index([role_key])
+  @@map("plenipotentiary_appointments")
 }

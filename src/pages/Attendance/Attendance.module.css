@@ -167,6 +167,7 @@
 	background: transparent;
 	color: var(--ink-muted);
 	cursor: pointer;
+	flex-shrink: 0;
 }
 
 .iconClear:hover {
@@ -294,7 +295,7 @@
 /* Statystyki i panele */
 .statsGrid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
 	gap: 14px;
 }
 
@@ -355,13 +356,14 @@
 	font-weight: 700;
 }
 
-.sectionCount {
-	padding: 2px 9px;
-	border-radius: var(--radius-sm);
+.sectionCount,
+.pillCount {
+	padding: 2px 8px;
+	border-radius: 999px;
 	background: var(--surface-subtle);
 	border: 1px solid var(--border);
 	color: var(--ink-muted);
-	font-size: 0.82rem;
+	font-size: 0.78rem;
 	font-weight: 600;
 }
 
@@ -407,7 +409,7 @@
 	gap: 8px;
 }
 
-/* Tabela spotkań */
+/* Tabela spotkań (koordynator) */
 .tableWrapper,
 .tableWrap {
 	width: 100%;
@@ -447,6 +449,214 @@
 	border-bottom: none;
 }
 
+/* Widok "Moja frekwencja" */
+.myWrap {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.progressBox {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 14px 16px;
+	border-radius: var(--radius-md);
+	background: var(--surface-subtle);
+	border: 1px solid var(--border);
+}
+
+.progressTop {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.progressTitle {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	font-weight: 700;
+	font-size: 0.94rem;
+}
+
+.progressMeta {
+	font-size: 0.86rem;
+	color: var(--ink-muted);
+}
+
+.myToolbar {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.myFiltersRight {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.mySearch {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1 1 220px;
+	min-width: 0;
+	min-height: 40px;
+	padding: 0 12px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--border-strong);
+	background: var(--surface);
+	color: var(--ink-muted);
+}
+
+.mySearch input {
+	flex: 1 1 auto;
+	min-width: 0;
+	border: none;
+	outline: none;
+	background: transparent;
+	font-family: inherit;
+	font-size: 0.92rem;
+	color: var(--ink);
+}
+
+.mySortWrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--ink-muted);
+}
+
+.myTableWrap {
+	width: 100%;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	overflow: hidden;
+}
+
+.myAttendanceHeader,
+.myAttendanceRow {
+	display: grid;
+	grid-template-columns:
+		40px minmax(150px, 1.5fr) minmax(100px, 0.9fr) 98px 118px 86px minmax(
+			110px,
+			1.1fr
+		)
+		104px;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 16px;
+}
+
+.myAttendanceHeader {
+	background: var(--surface-subtle);
+	border-bottom: 1px solid var(--border);
+	font-size: 0.8rem;
+	font-weight: 700;
+	color: var(--ink-muted);
+}
+
+.myAttendanceRow {
+	background: var(--surface);
+	border-bottom: 1px solid var(--border);
+	font-size: 0.9rem;
+}
+
+.myAttendanceRow:last-child {
+	border-bottom: none;
+}
+
+.myAttendanceRow > div,
+.myAttendanceHeader > div {
+	min-width: 0;
+}
+
+.myTitleCell {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.myMetaCell,
+.myNoteCell {
+	font-size: 0.88rem;
+	color: var(--ink-muted);
+	overflow-wrap: anywhere;
+}
+
+.myStatusCell {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.myActionCell {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.myBadgePresent,
+.myBadgeAbsent,
+.myBadgeExcused,
+.lateTag {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 9px;
+	border-radius: var(--radius-sm);
+	font-size: 0.78rem;
+	font-weight: 600;
+	line-height: 1.1;
+	max-width: 100%;
+	box-sizing: border-box;
+	white-space: nowrap;
+}
+
+.myBadgePresent {
+	background: var(--success-soft);
+	color: var(--success);
+}
+
+.myBadgeAbsent {
+	background: var(--danger-soft);
+	color: var(--danger);
+}
+
+.myBadgeExcused {
+	background: var(--warning-soft);
+	color: var(--warning);
+}
+
+.lateTag {
+	background: var(--warning-soft);
+	color: var(--warning);
+}
+
+.detailModalGrid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	padding: 14px;
+	border-radius: var(--radius-md);
+	background: var(--surface-subtle);
+	border: 1px solid var(--border);
+}
+
+.detailModalGrid > div {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
 .rowSelectBtn {
 	padding: 0;
 	border: none;
@@ -469,6 +679,7 @@
 	color: var(--accent);
 	display: grid;
 	place-items: center;
+	flex-shrink: 0;
 }
 
 .memberName {
@@ -477,6 +688,7 @@
 	align-items: center;
 	gap: 6px;
 	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 .mutedCell {
@@ -589,6 +801,12 @@
 .cancelBtn:hover:not(:disabled),
 .backBtn:hover:not(:disabled) {
 	background: var(--surface-subtle);
+}
+
+.segmentedBtnActive .pillCount {
+	background: rgba(255, 255, 255, 0.2);
+	border-color: rgba(255, 255, 255, 0.35);
+	color: #ffffff;
 }
 
 .bulkBtnClear {
@@ -1162,7 +1380,8 @@
 }
 
 .page :is(button, a, input, select):focus-visible,
-.sideSearch:focus-within {
+.sideSearch:focus-within,
+.mySearch:focus-within {
 	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
@@ -1188,6 +1407,56 @@
 	}
 }
 
+@media (max-width: 900px) {
+	.myAttendanceHeader {
+		display: none;
+	}
+
+	.myAttendanceRow {
+		grid-template-columns: 40px minmax(0, 1fr);
+		gap: 8px 10px;
+		padding: 14px;
+	}
+
+	.myAvatarCell {
+		grid-row: 1 / span 2;
+		align-self: start;
+	}
+
+	.myTitleCell {
+		grid-column: 2;
+	}
+
+	.myStatusCell {
+		grid-column: 2;
+	}
+
+	.myMetaCell,
+	.myNoteCell {
+		grid-column: 2;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.myMetaCell::before,
+	.myNoteCell::before {
+		content: attr(data-label) ": ";
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.myActionCell {
+		grid-column: 1 / -1;
+		justify-content: stretch;
+		padding-top: 4px;
+	}
+
+	.myActionCell > button {
+		width: 100%;
+	}
+}
+
 @media (max-width: 640px) {
 	.page {
 		padding: 14px 12px 32px;
@@ -1201,13 +1470,22 @@
 	}
 
 	.topBarRight,
-	.topBarRight > button {
+	.topBarRight > button,
+	.myFiltersRight > * {
 		width: 100%;
+	}
+
+	.subteamTabs > button {
+		flex: 1 1 calc(50% - 4px);
 	}
 
 	.statsGrid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 10px;
+	}
+
+	.detailModalGrid {
+		grid-template-columns: 1fr;
 	}
 
 	.modalBackdrop {

@@ -2,118 +2,106 @@ import { PrismaClient } from "@prisma/client";
 import mysql from "mysql2/promise";
 import { logger } from "../utils/logger";
 
-logger.info(" [START] Uruchamianie syncContributions...");
-
 const prisma = new PrismaClient();
 
 const CONTRIBUTIONS_DB_CONFIG = {
-	host: process.env.CONTRIBUTIONS_DB_HOST || "57.128.253.89",
-	user: process.env.CONTRIBUTIONS_DB_USER || "czarnecki",
+	host: process.env.CONTRIBUTIONS_DB_HOST || "127.0.0.1",
+	user: process.env.CONTRIBUTIONS_DB_USER || "",
 	password: process.env.CONTRIBUTIONS_DB_PASSWORD || "",
 	database: process.env.CONTRIBUTIONS_DB_NAME || "SM",
-	port: parseInt(process.env.CONTRIBUTIONS_DB_PORT || "3306"),
+	port: parseInt(process.env.CONTRIBUTIONS_DB_PORT || "3306", 10),
 };
 
-export async function syncContributions() {
-	logger.info(" [CONTRIBUTIONS] Rozpoczynam synchronizację składek...");
+type PaymentRow = {
+	member_legitymacja: number;
+	amount: number | string;
+	payment_date: Date | string;
+	assigned_months: number | null;
+};
+
+type MemberRow = {
+	Legitymacja: number;
+	full_name: string;
+	email: string;
+	pay_from: Date | string | null;
+	suspended_until: Date | string | null;
+};
+
+function toMonthKey(year: number, month: number): number {
+	return year * 12 + (month - 1);
+}
+
+function addMonthsToYearMonth(
+	year: number,
+	month: number,
+	delta: number,
+): { year: number; month: number } {
+	const total = toMonthKey(year, month) + delta;
+	const nextYear = Math.floor(total / 12);
+	const nextMonth = (total % 12) + 1;
+	return { year: nextYear, month: nextMonth };
+}
+
+export async function syncContributions(options?: {
+	disconnectPrisma?: boolean;
+}) {
+	logger.info("[CONTRIBUTIONS] Rozpoczynam synchronizację składek...");
 	const startTime = Date.now();
 
 	let connection: mysql.Connection | null = null;
 
 	try {
-		logger.info(" [CONTRIBUTIONS] Próba połączenia z SM_Skladki...");
-
 		connection = await mysql.createConnection(CONTRIBUTIONS_DB_CONFIG);
 
-		logger.info(" [CONTRIBUTIONS] Połączono z SM_Skladki");
+		const now = new Date();
+		const currentYear = now.getUTCFullYear();
+		const currentMonth = now.getUTCMonth() + 1;
+		const currentKey = toMonthKey(currentYear, currentMonth);
 
-		const currentDate = new Date();
-		const currentMonth = currentDate.getMonth() + 1;
-		const currentYear = currentDate.getFullYear();
+		const [membersRaw] = await connection.execute(`
+			SELECT
+				m.Legitymacja,
+				m.full_name,
+				m.email,
+				m.pay_from,
+				m.suspended_until
+			FROM members m
+			WHERE m.Legitymacja IS NOT NULL
+				AND m.email IS NOT NULL
+				AND TRIM(m.email) != ''
+		`);
 
-		const [members] = await connection.execute(`
-            SELECT 
-                m.Legitymacja,
-                m.full_name,
-                m.email,
-                m.pay_from,
-                m.suspended_until,
-                CASE 
-                    WHEN EXISTS (
-                        SELECT 1 
-                        FROM payments p 
-                        WHERE p.member_legitymacja = m.Legitymacja 
-                            AND p.payment_date >= DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01')
-                            AND p.payment_date <= LAST_DAY(CURRENT_DATE())
-                            AND p.blacklisted = 0
-                    ) THEN 'paid'
-                    ELSE 'pending'
-                END as payment_status,
-                (
-                    SELECT amount 
-                    FROM payments p 
-                    WHERE p.member_legitymacja = m.Legitymacja 
-                        AND p.payment_date >= DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01')
-                        AND p.payment_date <= LAST_DAY(CURRENT_DATE())
-                        AND p.blacklisted = 0
-                    ORDER BY p.payment_date DESC 
-                    LIMIT 1
-                ) as amount,
-                (
-                    SELECT payment_date 
-                    FROM payments p 
-                    WHERE p.member_legitymacja = m.Legitymacja 
-                        AND p.payment_date >= DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01')
-                        AND p.payment_date <= LAST_DAY(CURRENT_DATE())
-                        AND p.blacklisted = 0
-                    ORDER BY p.payment_date DESC 
-                    LIMIT 1
-                ) as payment_date,
-                (
-                    SELECT assigned_months 
-                    FROM payments p 
-                    WHERE p.member_legitymacja = m.Legitymacja 
-                        AND p.payment_date >= DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01')
-                        AND p.payment_date <= LAST_DAY(CURRENT_DATE())
-                        AND p.blacklisted = 0
-                    ORDER BY p.payment_date DESC 
-                    LIMIT 1
-                ) as assigned_months,
-                (
-                    SELECT COUNT(*) 
-                    FROM payments p 
-                    WHERE p.member_legitymacja = m.Legitymacja 
-                        AND p.blacklisted = 0
-                ) as total_payments,
-                (
-                    SELECT MAX(payment_date) 
-                    FROM payments p 
-                    WHERE p.member_legitymacja = m.Legitymacja 
-                        AND p.blacklisted = 0
-                ) as last_payment_date
-            FROM members m
-            WHERE (m.suspended_until IS NULL OR m.suspended_until < CURRENT_DATE())
-                AND m.Legitymacja IS NOT NULL
-            ORDER BY m.full_name
-        `);
+		const membersData = (membersRaw as MemberRow[]) || [];
 
-		const membersData = members as Array<{
-			Legitymacja: number;
-			full_name: string;
-			email: string;
-			pay_from: Date;
-			suspended_until: Date | null;
-			payment_status: string;
-			amount: number | null;
-			payment_date: Date | null;
-			assigned_months: number | null;
-			total_payments: number;
-			last_payment_date: Date | null;
-		}>;
+		const [paymentsRaw] = await connection.execute(`
+			SELECT
+				p.member_legitymacja,
+				p.amount,
+				p.payment_date,
+				p.assigned_months
+			FROM payments p
+			WHERE p.blacklisted = 0
+				AND p.amount > 0
+				AND p.payment_date IS NOT NULL
+				AND p.payment_date >= DATE_SUB(CURDATE(), INTERVAL 24 MONTH)
+			ORDER BY p.payment_date ASC
+		`);
 
-		logger.info(
-			` [CONTRIBUTIONS] Znaleziono ${membersData.length} aktywnych członków`,
-		);
+		const paymentsByLeg = new Map<number, PaymentRow[]>();
+		for (const p of (paymentsRaw as PaymentRow[]) || []) {
+			const leg = Number(p.member_legitymacja);
+			if (!paymentsByLeg.has(leg)) paymentsByLeg.set(leg, []);
+			paymentsByLeg.get(leg)!.push(p);
+		}
+
+		// Załaduj użytkowników raz, żeby nie robić N+1 i obsłużyć wielkość liter
+		const allUsers = await prisma.user.findMany({
+			select: { id: true, email: true, first_name: true, last_name: true },
+		});
+		const userByEmail = new Map<string, (typeof allUsers)[number]>();
+		for (const u of allUsers) {
+			if (u.email) userByEmail.set(u.email.trim().toLowerCase(), u);
+		}
 
 		let paidCount = 0;
 		let pendingCount = 0;
@@ -122,27 +110,79 @@ export async function syncContributions() {
 
 		for (const member of membersData) {
 			try {
-				const user = await prisma.user.findUnique({
-					where: { email: member.email },
-					select: {
-						id: true,
-						email: true,
-						first_name: true,
-						last_name: true,
-					},
-				});
-
+				const emailKey = member.email.trim().toLowerCase();
+				const user = userByEmail.get(emailKey);
 				if (!user) {
-					logger.warn(
-						` [CONTRIBUTIONS] Nie znaleziono użytkownika: ${member.email}`,
-					);
 					skippedCount++;
 					continue;
 				}
 
-				const isPaid = member.payment_status === "paid";
+				const isSuspended =
+					member.suspended_until &&
+					new Date(member.suspended_until).getTime() >= now.getTime();
 
-				const existingContribution = await prisma.contribution.findFirst({
+				const memberPayments =
+					paymentsByLeg.get(Number(member.Legitymacja)) || [];
+
+				// Mapa pokrytych miesięcy: key -> { amount, paidAt }
+				const coveredMonths = new Map<
+					number,
+					{ amount: number; paidAt: Date }
+				>();
+
+				for (const pay of memberPayments) {
+					const paidAt = new Date(pay.payment_date);
+					if (Number.isNaN(paidAt.getTime())) continue;
+
+					const monthsCount = Math.max(
+						1,
+						Math.min(24, Number(pay.assigned_months) || 1),
+					);
+					const amountTotal = Number(pay.amount) || 0;
+					const perMonth = Number((amountTotal / monthsCount).toFixed(2));
+
+					const startYear = paidAt.getUTCFullYear();
+					const startMonth = paidAt.getUTCMonth() + 1;
+
+					for (let i = 0; i < monthsCount; i++) {
+						const { year: y, month: m } = addMonthsToYearMonth(
+							startYear,
+							startMonth,
+							i,
+						);
+						const key = toMonthKey(y, m);
+						const existing = coveredMonths.get(key);
+						if (!existing || paidAt >= existing.paidAt) {
+							coveredMonths.set(key, { amount: perMonth, paidAt });
+						}
+					}
+				}
+
+				const currentCoverage = coveredMonths.get(currentKey);
+				const isPaidCurrent = Boolean(currentCoverage);
+
+				// Policz zaległe miesiące w oknie ostatnich 12 miesięcy (od pay_from, jeśli jest)
+				const payFromDate = member.pay_from ? new Date(member.pay_from) : null;
+				const minKey =
+					payFromDate && !Number.isNaN(payFromDate.getTime())
+						? Math.max(
+								currentKey - 11,
+								toMonthKey(
+									payFromDate.getUTCFullYear(),
+									payFromDate.getUTCMonth() + 1,
+								),
+							)
+						: currentKey - 11;
+
+				let overdueMonths = 0;
+				if (!isSuspended) {
+					for (let k = minKey; k <= currentKey; k++) {
+						if (!coveredMonths.has(k)) overdueMonths++;
+					}
+				}
+
+				// Synchronizuj bieżący miesiąc w Prisma
+				const existingContrib = await prisma.contribution.findFirst({
 					where: {
 						userId: user.id,
 						month: currentMonth,
@@ -150,120 +190,83 @@ export async function syncContributions() {
 					},
 				});
 
-				if (isPaid && member.amount) {
-					const amountFloat = parseFloat(member.amount.toString());
-
-					if (existingContribution) {
-						await prisma.contribution.update({
-							where: { id: existingContribution.id },
-							data: {
-								amount: amountFloat,
-								paidAt: member.payment_date || new Date(),
-								status: "PAID",
-								updatedAt: new Date(),
-								monthsPaid: member.assigned_months || 1,
-							},
-						});
-					} else {
-						await prisma.contribution.create({
-							data: {
-								userId: user.id,
-								amount: amountFloat,
-								month: currentMonth,
-								year: currentYear,
-								paidAt: member.payment_date || new Date(),
-								status: "PAID",
-								monthsPaid: member.assigned_months || 1,
-							},
-						});
-					}
-
-					await prisma.user.update({
-						where: { id: user.id },
+				if (existingContrib) {
+					await prisma.contribution.update({
+						where: { id: existingContrib.id },
 						data: {
-							lastContributionPaidAt: member.payment_date || new Date(),
-							contributionStatus: "PAID",
-							contributionOverdueMonths: 0,
+							status: isPaidCurrent ? "PAID" : "PENDING",
+							amount: isPaidCurrent ? currentCoverage!.amount : 0,
+							paidAt: isPaidCurrent ? currentCoverage!.paidAt : null,
+							monthsPaid: isPaidCurrent ? 1 : 0,
+							updatedAt: new Date(),
 						},
 					});
-
-					paidCount++;
-
-					logger.debug(
-						` [CONTRIBUTIONS] ${member.full_name}: opłacono ${amountFloat} zł`,
-					);
 				} else {
-					if (existingContribution) {
-						await prisma.contribution.update({
-							where: { id: existingContribution.id },
-							data: {
-								status: "PENDING",
-								amount: 0,
-								monthsPaid: 0,
-							},
-						});
-					} else {
-						await prisma.contribution.create({
-							data: {
-								userId: user.id,
-								amount: 0,
-								month: currentMonth,
-								year: currentYear,
-								status: "PENDING",
-								monthsPaid: 0,
-							},
-						});
-					}
-
-					await prisma.user.update({
-						where: { id: user.id },
+					await prisma.contribution.create({
 						data: {
-							contributionStatus: "PENDING",
+							userId: user.id,
+							month: currentMonth,
+							year: currentYear,
+							status: isPaidCurrent ? "PAID" : "PENDING",
+							amount: isPaidCurrent ? currentCoverage!.amount : 0,
+							paidAt: isPaidCurrent ? currentCoverage!.paidAt : null,
+							monthsPaid: isPaidCurrent ? 1 : 0,
 						},
 					});
+				}
 
-					if (
-						!member.suspended_until ||
-						new Date(member.suspended_until) < new Date()
-					) {
+				const lastPayment =
+					memberPayments.length > 0
+						? new Date(memberPayments[memberPayments.length - 1].payment_date)
+						: null;
+
+				await prisma.user.update({
+					where: { id: user.id },
+					data: {
+						contributionStatus: isPaidCurrent ? "PAID" : "PENDING",
+						contributionOverdueMonths: overdueMonths,
+						...(lastPayment && !Number.isNaN(lastPayment.getTime())
+							? { lastContributionPaidAt: lastPayment }
+							: {}),
+					},
+				});
+
+				if (isPaidCurrent) {
+					paidCount++;
+				} else {
+					pendingCount++;
+					if (!isSuspended) {
 						await checkAndSendNotification(
 							user.id,
-							member.full_name,
+							member.full_name || `${user.first_name} ${user.last_name}`,
 							currentMonth,
 							currentYear,
 						);
 					}
-
-					pendingCount++;
 				}
-			} catch (error) {
-				console.error(` [CONTRIBUTIONS] Błąd dla ${member.full_name}:`, error);
-				logger.error(` [CONTRIBUTIONS] Błąd dla ${member.full_name}:`, error);
+			} catch (err) {
 				errorCount++;
+				logger.error(
+					`[CONTRIBUTIONS] Błąd dla ${member.email || member.Legitymacja}:`,
+					err,
+				);
 			}
 		}
 
 		const duration = Date.now() - startTime;
-
-		logger.info(` [CONTRIBUTIONS] Zakończono w ${duration}ms`);
-		logger.info(` [CONTRIBUTIONS] Podsumowanie:`);
-		logger.info(`    Opłacone: ${paidCount} użytkowników`);
-		logger.info(`    Nieopłacone: ${pendingCount} użytkowników`);
 		logger.info(
-			`   ⏭ Pominięto: ${skippedCount} (nie znaleziono w głównej bazie)`,
+			`[CONTRIBUTIONS] Zakończono w ${duration}ms | PAID: ${paidCount}, PENDING: ${pendingCount}, SKIPPED: ${skippedCount}, ERRORS: ${errorCount}`,
 		);
-		logger.info(`    Błędów: ${errorCount}`);
 	} catch (error) {
-		console.error(" [CONTRIBUTIONS] Błąd synchronizacji:", error);
-		logger.error(" [CONTRIBUTIONS] Błąd synchronizacji:", error);
+		logger.error("[CONTRIBUTIONS] Błąd synchronizacji:", error);
 		throw error;
 	} finally {
 		if (connection) {
-			await connection.end();
-
-			logger.info(" [CONTRIBUTIONS] Zamknięto połączenie z SM_Skladki");
+			await connection.end().catch(() => {});
 		}
-		await prisma.$disconnect();
+		if (options?.disconnectPrisma) {
+			await prisma.$disconnect().catch(() => {});
+		}
 	}
 }
 
@@ -274,15 +277,14 @@ async function checkAndSendNotification(
 	year: number,
 ) {
 	try {
+		const monthName = getMonthName(month, "genitive");
+		const monthStartUtc = new Date(Date.UTC(year, month - 1, 1));
+
 		const existingNotification = await prisma.notification.findFirst({
 			where: {
 				user_id: userId,
-				message: {
-					contains: `zaległą składkę za ${getMonthName(month)}`,
-				},
-				created_at: {
-					gte: new Date(year, month - 1, 1),
-				},
+				message: { contains: `zaległą składkę za ${monthName}` },
+				created_at: { gte: monthStartUtc },
 			},
 		});
 
@@ -292,18 +294,16 @@ async function checkAndSendNotification(
 					user_id: userId,
 					type: "warning",
 					title: "Zaległa składka",
-					message: `Masz zaległą składkę za ${getMonthName(month)} ${year}. Opłać ją jak najszybciej.`,
+					message: `Masz zaległą składkę za ${monthName} ${year}. Opłać ją jak najszybciej.`,
 					read: false,
 					link: "/profile",
 					target: "user",
 				},
 			});
-
-			logger.debug(` [CONTRIBUTIONS] Wysłano powiadomienie dla ${fullName}`);
+			logger.debug(`[CONTRIBUTIONS] Wysłano powiadomienie dla ${fullName}`);
 		}
 	} catch (error) {
-		console.error(` [CONTRIBUTIONS] Błąd wysyłania powiadomienia:`, error);
-		logger.error(` [CONTRIBUTIONS] Błąd wysyłania powiadomienia:`, error);
+		logger.error("[CONTRIBUTIONS] Błąd wysyłania powiadomienia:", error);
 	}
 }
 
@@ -341,17 +341,14 @@ function getMonthName(
 			"grudnia",
 		],
 	};
-
-	return months[form][month - 1] || month.toString();
+	return months[form][month - 1] || String(month);
 }
 
 if (require.main === module) {
-	syncContributions()
-		.then(() => {
-			process.exit(0);
-		})
+	syncContributions({ disconnectPrisma: true })
+		.then(() => process.exit(0))
 		.catch((error) => {
-			console.error(" [DIRECT] Błąd synchronizacji:", error);
+			logger.error("[DIRECT] Błąd synchronizacji:", error);
 			process.exit(1);
 		});
 }

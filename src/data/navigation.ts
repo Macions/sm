@@ -14,7 +14,8 @@ import {
 	Lightbulb,
 	Award,
 	CalendarCheck,
-	ShieldAlert,
+	// ShieldAlert,
+	Wallet,
 } from "lucide-react";
 
 export const NAV_ITEMS = [
@@ -28,6 +29,7 @@ export const NAV_ITEMS = [
 	{ key: "tasks", label: "Zadania", icon: CheckSquare },
 	{ key: "ideas", label: "Pomysły", icon: Lightbulb },
 	{ key: "grants", label: "Granty", icon: Award },
+	{ key: "contributions", label: "Składki", icon: Wallet },
 	{ key: "trial-periods", label: "Okresy próbne", icon: ClipboardCheck },
 	{ key: "guides", label: "Poradniki", icon: BookOpen },
 	{ key: "faq", label: "Najczęstsze pytania", icon: BookOpen },

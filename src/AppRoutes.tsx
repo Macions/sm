@@ -21,6 +21,7 @@ const Tutorials = lazy(() => import("@/pages/Tutorials/Tutorials"));
 const FAQ = lazy(() => import("@/pages/FAQ/Faq"));
 const Members = lazy(() => import("@/pages/Members/Members"));
 const Vacancies = lazy(() => import("@/pages/Vacancies/Vacancies"));
+const Contributions = lazy(() => import("@/pages/Contributions/Contributions"));
 const SocialMedia = lazy(() => import("@/pages/SocialMedia/SocialMedia"));
 const Profile = lazy(() => import("@/pages/Profile/Profile"));
 const Calendar = lazy(() => import("@/pages/Calendar/Calendar"));
@@ -200,6 +201,7 @@ function AppRoutes() {
 					<Route path="/faq" element={<FAQ title="Najczęstsze pytania" />} />
 					<Route path="/members" element={<Members />} />
 					<Route path="/vacancies" element={<Vacancies />} />
+					<Route path="/contributions" element={<Contributions />} />
 					<Route path="/requests" element={<Requests />} />
 					<Route
 						path="/leave"

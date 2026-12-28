@@ -1,5 +1,3 @@
-
-
 import { Router } from "express";
 import { ContributionController } from "../controllers/contribution.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
@@ -7,13 +5,11 @@ import { authMiddleware } from "../middleware/auth.middleware";
 const router = Router();
 const controller = new ContributionController();
 
-
 router.get(
 	"/stats",
 	authMiddleware,
 	controller.getMyContributionStats.bind(controller),
 );
-
 
 router.get(
 	"/history/:userId",
@@ -21,13 +17,11 @@ router.get(
 	controller.getContributionHistory.bind(controller),
 );
 
-
 router.get(
 	"/current/:userId",
 	authMiddleware,
 	controller.getCurrentContribution.bind(controller),
 );
-
 
 router.get(
 	"/overdue",
@@ -35,13 +29,11 @@ router.get(
 	controller.getOverdueContributions.bind(controller),
 );
 
-
 router.post(
 	"/sync",
 	authMiddleware,
 	controller.syncContributionsManual.bind(controller),
 );
-
 
 router.get(
 	"/",
@@ -49,13 +41,11 @@ router.get(
 	controller.getUserContributions.bind(controller),
 );
 
-
 router.get(
 	"/user/:userId",
 	authMiddleware,
 	controller.getUserContributions.bind(controller),
 );
-
 
 router.get(
 	"/all",
@@ -63,12 +53,29 @@ router.get(
 	controller.getAllContributionsSummary.bind(controller),
 );
 
+router.get(
+	"/overview",
+	authMiddleware,
+	controller.getContributionsOverview.bind(controller),
+);
+
+router.put(
+	"/overrides/:legitymacja",
+	authMiddleware,
+	controller.updateMemberCoveredMonths.bind(controller),
+);
 
 router.post("/", authMiddleware, controller.addContribution.bind(controller));
+
 router.put(
 	"/:id",
 	authMiddleware,
 	controller.updateContribution.bind(controller),
+);
+router.get(
+	"/access",
+	authMiddleware,
+	controller.getMyContributionAccess.bind(controller),
 );
 router.delete(
 	"/:id",

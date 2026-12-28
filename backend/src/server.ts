@@ -818,6 +818,11 @@ app.post(
 const isFollowupAdmin = (role?: string) =>
 	["admin", "board", "zarząd", "Prezes", "Wiceprezes"].includes(role || "");
 
+const isPlenipotentiaryManager = (role?: string) =>
+	["admin", "board", "coordinator", "zarząd", "Prezes", "Wiceprezes"].includes(
+		role || "",
+	);
+
 const parseFollowupOptions = (raw: string | null): string[] => {
 	if (!raw) return [];
 	try {
@@ -5235,23 +5240,40 @@ app.delete(
 
 app.get("/api/uploads/tutorials/:filename", async (req: any, res) => {
 	try {
-		const { filename } = req.params;
-		const filePath = path.join(uploadDir, filename);
+		const safeName = path.basename(String(req.params.filename || ""));
+		if (!safeName || safeName === "." || safeName === "..") {
+			return res.status(400).json({ error: "Nieprawidłowa nazwa pliku" });
+		}
+
+		const tutorialsDir = path.resolve(uploadDir, "tutorials");
+		const filePath = path.resolve(tutorialsDir, safeName);
+
+		if (!filePath.startsWith(tutorialsDir + path.sep)) {
+			return res.status(400).json({ error: "Nieprawidłowa ścieżka pliku" });
+		}
 
 		if (!fs.existsSync(filePath)) {
 			return res.status(404).json({ error: "Nie znaleziono pliku" });
 		}
 
-		const mimeType = getMimeType(filename);
+		const mimeType = getMimeType(safeName);
+		const encodedFileName = encodeURIComponent(safeName);
+
 		res.setHeader("Content-Type", mimeType);
-		const encodedFileName = encodeURIComponent(filename);
 		res.setHeader(
 			"Content-Disposition",
 			`attachment; filename*=UTF-8''${encodedFileName}`,
 		);
-		res.sendFile(filePath);
+
+		return res.sendFile(filePath, (err) => {
+			if (err && !res.headersSent) {
+				res.status(500).json({ error: "Nie udało się pobrać pliku" });
+			}
+		});
 	} catch (error) {
-		res.status(500).json({ error: "Nie udało się pobrać pliku" });
+		if (!res.headersSent) {
+			return res.status(500).json({ error: "Nie udało się pobrać pliku" });
+		}
 	}
 });
 
@@ -9968,17 +9990,27 @@ app.get("/api/admin/logs", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się pobrać logów" });
 	}
 });
-cron.schedule("0 1,17 * * *", async () => {
+let isSyncingContributions = false;
+
+async function runSyncContributionsSafe(source: string) {
+	if (isSyncingContributions) return;
+	isSyncingContributions = true;
 	try {
 		await syncContributions();
-	} catch (error) {}
+	} catch (error) {
+		logger.error(`[Contributions:${source}] Błąd synchronizacji:`, error);
+	} finally {
+		isSyncingContributions = false;
+	}
+}
+
+cron.schedule("0 1,17 * * *", () => {
+	void runSyncContributionsSafe("cron");
 });
 
-setTimeout(async () => {
-	try {
-		await syncContributions();
-	} catch (error) {}
-}, 15000);
+if (process.env.SYNC_CONTRIBUTIONS_ON_STARTUP !== "false") {
+	void runSyncContributionsSafe("startup");
+}
 setTimeout(async () => {
 	try {
 		await syncAttendance();
@@ -13435,6 +13467,434 @@ cron.schedule("0 3 * * *", async () => {
 		logger.error("[CRON-GEOCODE] Błąd:", error);
 	}
 });
+
+app.get("/api/plenipotentiaries", authMiddleware, async (_req, res) => {
+	try {
+		const now = new Date();
+		const rows = await prisma.plenipotentiaryAppointment.findMany({
+			orderBy: [{ ends_at: "asc" }, { id: "desc" }],
+			include: {
+				user: {
+					select: {
+						id: true,
+						first_name: true,
+						last_name: true,
+						email: true,
+					},
+				},
+			},
+		});
+
+		const toIso = (val: Date | string | null | undefined) => {
+			if (!val) return null;
+			const d = val instanceof Date ? val : new Date(val);
+			return Number.isNaN(d.getTime()) ? null : d.toISOString();
+		};
+
+		return res.json(
+			rows.map((r) => {
+				const endsDate = r.ends_at ? new Date(r.ends_at) : null;
+				const validEnd = endsDate && !Number.isNaN(endsDate.getTime());
+				const daysRemaining = validEnd
+					? Math.ceil((endsDate.getTime() - now.getTime()) / 86400000)
+					: null;
+
+				const firstName = r.user?.first_name ?? "";
+				const lastName = r.user?.last_name ?? "";
+
+				return {
+					id: r.id,
+					role_key: r.role_key,
+					role_title: r.role_title,
+					user_id: r.user_id,
+					user_name: `${firstName} ${lastName}`.trim() || `User #${r.user_id}`,
+					user_email: r.user?.email || "",
+					term_months: r.term_months,
+					starts_at: toIso(r.starts_at),
+					ends_at: toIso(r.ends_at),
+					status: r.status,
+					renewal_vacancy_id: r.renewal_vacancy_id,
+					days_remaining: daysRemaining,
+					is_expiring_soon:
+						r.status === "active" &&
+						daysRemaining !== null &&
+						daysRemaining <= 7,
+				};
+			}),
+		);
+	} catch (error: any) {
+		logger.error("[PLENIPOTENTIARIES] GET error:", {
+			message: error?.message,
+			code: error?.code,
+			meta: error?.meta,
+		});
+		return res.status(500).json({
+			error: "Błąd pobierania pełnomocników",
+			...(process.env.NODE_ENV !== "production"
+				? { code: error?.code, detail: error?.message }
+				: {}),
+		});
+	}
+});
+// 3. Edycja / przedłużenie / zakończenie kadencji pełnomocnika
+app.patch(
+	"/api/plenipotentiaries/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isPlenipotentiaryManager(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const id = Number(req.params.id);
+			if (!id || Number.isNaN(id)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID" });
+			}
+
+			const existing = await prisma.plenipotentiaryAppointment.findUnique({
+				where: { id },
+				include: {
+					user: {
+						select: {
+							id: true,
+							first_name: true,
+							last_name: true,
+							email: true,
+						},
+					},
+				},
+			});
+
+			if (!existing) {
+				return res.status(404).json({ error: "Nie znaleziono kadencji" });
+			}
+
+			const nextRoleKey =
+				typeof req.body?.role_key === "string" && req.body.role_key.trim()
+					? req.body.role_key.trim()
+					: existing.role_key;
+
+			const nextRoleTitle =
+				typeof req.body?.role_title === "string" && req.body.role_title.trim()
+					? req.body.role_title.trim()
+					: existing.role_title;
+
+			const nextTermMonths = req.body?.term_months
+				? Math.max(1, Number(req.body.term_months))
+				: existing.term_months;
+
+			const nextStartsAt = req.body?.starts_at
+				? new Date(req.body.starts_at)
+				: existing.starts_at;
+
+			let nextEndsAt = existing.ends_at;
+			if (req.body?.ends_at) {
+				nextEndsAt = new Date(req.body.ends_at);
+			} else if (req.body?.extend_months) {
+				const base = new Date(existing.ends_at);
+				base.setMonth(base.getMonth() + Number(req.body.extend_months));
+				nextEndsAt = base;
+			} else if (req.body?.recalc_from_start) {
+				const base = new Date(nextStartsAt);
+				base.setMonth(base.getMonth() + nextTermMonths);
+				nextEndsAt = base;
+			}
+
+			const allowedStatuses = new Set([
+				"active",
+				"expiring_soon",
+				"ended",
+				"renewed",
+			]);
+			const nextStatus =
+				typeof req.body?.status === "string" &&
+				allowedStatuses.has(req.body.status)
+					? req.body.status
+					: existing.status;
+
+			const updated = await prisma.$transaction(async (tx) => {
+				const row = await tx.plenipotentiaryAppointment.update({
+					where: { id },
+					data: {
+						role_key: nextRoleKey,
+						role_title: nextRoleTitle,
+						term_months: nextTermMonths,
+						starts_at: nextStartsAt,
+						ends_at: nextEndsAt,
+						status: nextStatus,
+						notes:
+							req.body?.notes !== undefined ? req.body.notes : existing.notes,
+					},
+					include: {
+						user: {
+							select: {
+								id: true,
+								first_name: true,
+								last_name: true,
+								email: true,
+							},
+						},
+					},
+				});
+
+				if (req.body?.sync_structure_role) {
+					const activeApps = await tx.plenipotentiaryAppointment.findMany({
+						where: {
+							user_id: existing.user_id,
+							status: { in: ["active", "expiring_soon"] },
+						},
+						select: { role_title: true },
+					});
+
+					const joinedRole =
+						activeApps
+							.map((a) => a.role_title)
+							.filter(Boolean)
+							.join(" / ") || null;
+
+					await tx.user.update({
+						where: { id: existing.user_id },
+						data: { functional_role: joinedRole },
+					});
+				}
+
+				return row;
+			});
+
+			const now = new Date();
+			const daysRemaining = Math.ceil(
+				(new Date(updated.ends_at).getTime() - now.getTime()) / 86400000,
+			);
+
+			return res.json({
+				id: updated.id,
+				role_key: updated.role_key,
+				role_title: updated.role_title,
+				user_id: updated.user_id,
+				user_name:
+					`${updated.user.first_name} ${updated.user.last_name}`.trim(),
+				user_email: updated.user.email || "",
+				term_months: updated.term_months,
+				starts_at: updated.starts_at.toISOString(),
+				ends_at: updated.ends_at.toISOString(),
+				status: updated.status,
+				renewal_vacancy_id: updated.renewal_vacancy_id,
+				notes: updated.notes,
+				days_remaining: daysRemaining,
+				is_expiring_soon: updated.status === "active" && daysRemaining <= 7,
+			});
+		} catch (error) {
+			logger.error("[PLENIPOTENTIARIES] PATCH error:", error);
+			return res.status(500).json({ error: "Błąd aktualizacji kadencji" });
+		}
+	},
+);
+
+// 4. Usuwanie kadencji pełnomocnika (+ opcjonalne czyszczenie / przeliczenie roli w strukturach)
+app.delete(
+	"/api/plenipotentiaries/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isPlenipotentiaryManager(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const id = Number(req.params.id);
+			if (!id || Number.isNaN(id)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID" });
+			}
+
+			const existing = await prisma.plenipotentiaryAppointment.findUnique({
+				where: { id },
+			});
+			if (!existing) {
+				return res.status(404).json({ error: "Nie znaleziono kadencji" });
+			}
+
+			const syncRole = req.query?.sync_role !== "false";
+
+			await prisma.$transaction(async (tx) => {
+				await tx.plenipotentiaryAppointment.delete({ where: { id } });
+
+				if (syncRole) {
+					const remainingActive = await tx.plenipotentiaryAppointment.findMany({
+						where: {
+							user_id: existing.user_id,
+							status: { in: ["active", "expiring_soon"] },
+						},
+						select: { role_title: true },
+					});
+
+					const nextRole =
+						remainingActive
+							.map((a) => a.role_title)
+							.filter(Boolean)
+							.join(" / ") || null;
+
+					await tx.user.update({
+						where: { id: existing.user_id },
+						data: { functional_role: nextRole },
+					});
+				}
+			});
+
+			return res.json({ ok: true, deletedId: id });
+		} catch (error) {
+			logger.error("[PLENIPOTENTIARIES] DELETE error:", error);
+			return res.status(500).json({ error: "Błąd usuwania kadencji" });
+		}
+	},
+);
+// 2. Dodanie pełnomocnika (kadencja domyślnie 3 mies. + opcjonalny sync roli w strukturach)
+app.post("/api/plenipotentiaries", authMiddleware, async (req: any, res) => {
+	try {
+		if (!isPlenipotentiaryManager(req.user?.role)) {
+			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		const userId = Number(req.body?.user_id);
+		const roleKey = String(req.body?.role_key || "other").trim();
+		const roleTitle = String(req.body?.role_title || "").trim();
+		const termMonths = Math.max(1, Number(req.body?.term_months) || 3);
+		const startsAt = req.body?.starts_at
+			? new Date(req.body.starts_at)
+			: new Date();
+
+		if (!userId || Number.isNaN(userId) || !roleTitle) {
+			return res
+				.status(400)
+				.json({ error: "Wymagane: user_id oraz role_title" });
+		}
+
+		const endsAt = new Date(startsAt);
+		endsAt.setMonth(endsAt.getMonth() + termMonths);
+
+		const created = await prisma.$transaction(async (tx) => {
+			const appointment = await tx.plenipotentiaryAppointment.create({
+				data: {
+					role_key: roleKey,
+					role_title: roleTitle,
+					user_id: userId,
+					term_months: termMonths,
+					starts_at: startsAt,
+					ends_at: endsAt,
+					status: "active",
+					created_by_id: Number(req.user?.id) || null,
+				},
+				include: {
+					user: {
+						select: {
+							id: true,
+							first_name: true,
+							last_name: true,
+							email: true,
+						},
+					},
+				},
+			});
+
+			if (req.body?.sync_structure_role !== false) {
+				await tx.user.update({
+					where: { id: userId },
+					data: { functional_role: roleTitle },
+				});
+			}
+
+			return appointment;
+		});
+
+		return res.status(201).json({
+			id: created.id,
+			role_key: created.role_key,
+			role_title: created.role_title,
+			user_id: created.user_id,
+			user_name: `${created.user.first_name} ${created.user.last_name}`.trim(),
+			user_email: created.user.email || "",
+			term_months: created.term_months,
+			starts_at: created.starts_at.toISOString(),
+			ends_at: created.ends_at.toISOString(),
+			status: created.status,
+			renewal_vacancy_id: created.renewal_vacancy_id,
+		});
+	} catch (error) {
+		logger.error("[PLENIPOTENTIARIES] POST error:", error);
+		return res.status(500).json({ error: "Błąd zapisu pełnomocnika" });
+	}
+});
+
+// 3. Aktualizacja / zakończenie / przedłużenie kadencji
+app.patch(
+	"/api/plenipotentiaries/:id",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isPlenipotentiaryManager(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const id = Number(req.params.id);
+			if (!id || Number.isNaN(id)) {
+				return res.status(400).json({ error: "Nieprawidłowe ID" });
+			}
+
+			const existing = await prisma.plenipotentiaryAppointment.findUnique({
+				where: { id },
+			});
+			if (!existing) {
+				return res.status(404).json({ error: "Nie znaleziono kadencji" });
+			}
+
+			const nextTermMonths = req.body?.term_months
+				? Math.max(1, Number(req.body.term_months))
+				: existing.term_months;
+			const nextEndsAt = req.body?.ends_at
+				? new Date(req.body.ends_at)
+				: req.body?.extend_months
+					? new Date(
+							new Date(existing.ends_at).setMonth(
+								new Date(existing.ends_at).getMonth() +
+									Number(req.body.extend_months),
+							),
+						)
+					: existing.ends_at;
+
+			const updated = await prisma.plenipotentiaryAppointment.update({
+				where: { id },
+				data: {
+					term_months: nextTermMonths,
+					ends_at: nextEndsAt,
+					status: req.body?.status || existing.status,
+					notes: req.body?.notes ?? existing.notes,
+				},
+			});
+
+			return res.json(updated);
+		} catch (error) {
+			logger.error("[PLENIPOTENTIARIES] PATCH error:", error);
+			return res.status(500).json({ error: "Błąd aktualizacji kadencji" });
+		}
+	},
+);
+
+// 4. Ręczne sprawdzenie kończących się kadencji (tworzy wakat "upcoming" + powiadomienia)
+app.post(
+	"/api/plenipotentiaries/check-expiring",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (!isPlenipotentiaryManager(req.user?.role)) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const result = await checkExpiringPlenipotentiaries();
+			return res.json({ ok: true, ...result });
+		} catch (error) {
+			logger.error("[PLENIPOTENTIARIES] check-expiring error:", error);
+			return res.status(500).json({ error: "Błąd sprawdzania kadencji" });
+		}
+	},
+);
 /* ─── 3. Trend miesięczny filaru ─── */
 app.get(
 	"/api/admin/attendance/pillars/:pillarName/chart",
@@ -13906,6 +14366,84 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 	} catch (error) {
 		logger.error("[MY-TEAM-ATTENDANCE] Błąd:", error);
 		res.status(500).json({ error: "Nie udało się pobrać frekwencji zespołu" });
+	}
+});
+async function checkExpiringPlenipotentiaries() {
+	const now = new Date();
+	const threshold = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+	const expiring = await prisma.plenipotentiaryAppointment.findMany({
+		where: {
+			status: "active",
+			renewal_vacancy_id: null,
+			ends_at: { lte: threshold },
+		},
+		include: {
+			user: { select: { first_name: true, last_name: true } },
+		},
+	});
+
+	if (!expiring.length) return { created: 0 };
+
+	const adminsAndBoard = await prisma.user.findMany({
+		where: {
+			is_active: true,
+			roles: { name: { in: ["admin", "board", "Prezes", "Wiceprezes"] } },
+		},
+		select: { id: true },
+	});
+
+	let created = 0;
+	for (const appItem of expiring) {
+		const holderName =
+			`${appItem.user.first_name} ${appItem.user.last_name}`.trim();
+
+		const vacancy = await prisma.vacancy.create({
+			data: {
+				title: `Wkrótce: ${appItem.role_title}`,
+				icon: "Clock",
+				description: `Kadencja pełnomocnika (${holderName}) kończy się ${appItem.ends_at.toISOString().slice(0, 10)}. Uzupełnij wymagane informacje przed publikacją.`,
+				team: "Pełnomocnicy",
+				team_id: "plenipotentiaries",
+				pillar: "Struktury",
+				status: "upcoming",
+				recruitment_type: "internal",
+				recruitment_deadline: appItem.ends_at,
+				is_active: true,
+			},
+		});
+
+		await prisma.plenipotentiaryAppointment.update({
+			where: { id: appItem.id },
+			data: {
+				status: "expiring_soon",
+				renewal_vacancy_id: vacancy.id,
+				renewal_notified_at: now,
+			},
+		});
+
+		if (adminsAndBoard.length) {
+			await prisma.notification.createMany({
+				data: adminsAndBoard.map((u) => ({
+					user_id: u.id,
+					title: `Kończy się kadencja: ${appItem.role_title}`,
+					message: `Utworzono wakat „Wkrótce” dla ${holderName}. Uzupełnij wymagane pola.`,
+					type: "vacancy_renewal",
+					link: "/vacancies",
+				})),
+			});
+		}
+		created += 1;
+	}
+
+	return { created };
+}
+
+cron.schedule("30 7 * * *", async () => {
+	try {
+		await checkExpiringPlenipotentiaries();
+	} catch (error) {
+		logger.error("[CRON] Błąd checkExpiringPlenipotentiaries:", error);
 	}
 });
 cron.schedule(
@@ -18016,28 +18554,36 @@ app.get("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 
 	try {
 		const { pillarId, subteamId, scope } = req.query;
-		const today = new Date();
-		today.setHours(0, 0, 0, 0);
+		const now = new Date();
+		const todayUtc = new Date(
+			Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+		);
 
 		const where: any = {};
 
 		if (pillarId) {
-			where.pillarId = parseInt(pillarId as string);
+			const parsedPillarId = Number.parseInt(String(pillarId), 10);
+			if (!Number.isNaN(parsedPillarId)) {
+				where.pillarId = parsedPillarId;
+			}
 		} else if (!access.isAdminOrBoard && access.leaderPillars.length > 0) {
 			where.pillar = { name: { in: access.leaderPillars } };
 		}
 
 		if (subteamId) {
-			where.subteamId = parseInt(subteamId as string);
+			const parsedSubteamId = Number.parseInt(String(subteamId), 10);
+			if (!Number.isNaN(parsedSubteamId)) {
+				where.subteamId = parsedSubteamId;
+			}
 		}
 
 		if (scope === "current") {
 			where.OR = [
-				{ meetingDate: { gte: today } },
+				{ meetingDate: { gte: todayUtc } },
 				{ attendanceChecked: false },
 			];
 		} else if (scope === "archive") {
-			where.meetingDate = { lt: today };
+			where.meetingDate = { lt: todayUtc };
 			where.attendanceChecked = true;
 		}
 
@@ -18053,15 +18599,49 @@ app.get("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 			take: 200,
 		});
 
+		const pillarIdsWithoutRecords = Array.from(
+			new Set(
+				meetings
+					.filter((m) => m.records.length === 0 && m.pillarId)
+					.map((m) => m.pillarId),
+			),
+		);
+
+		const pillarMemberCounts = new Map<number, number>();
+		if (pillarIdsWithoutRecords.length > 0) {
+			const counts = await (prisma as any).attendancePillarMember
+				.groupBy({
+					by: ["pillarId"],
+					where: { pillarId: { in: pillarIdsWithoutRecords } },
+					_count: { _all: true },
+				})
+				.catch(() => []);
+
+			for (const row of counts) {
+				pillarMemberCounts.set(
+					Number(row.pillarId),
+					Number(row._count?._all || 0),
+				);
+			}
+		}
+
 		const mapped = meetings.map((m) => {
 			let present = 0;
 			let absent = 0;
 			let excused = 0;
-			m.records.forEach((r) => {
-				if (r.status === "PRESENT") present++;
-				else if (r.status === "ABSENT") absent++;
-				else if (r.status === "EXCUSED") excused++;
-			});
+
+			for (const r of m.records) {
+				const status = String(r.status || "").toUpperCase();
+				if (status === "PRESENT") present++;
+				else if (status === "ABSENT") absent++;
+				else if (status === "EXCUSED") excused++;
+			}
+
+			const fallbackAbsent =
+				m.records.length === 0 ? (pillarMemberCounts.get(m.pillarId) ?? 0) : 0;
+			const finalAbsent = m.records.length === 0 ? fallbackAbsent : absent;
+			const recordsCount =
+				m.records.length === 0 ? fallbackAbsent : m.records.length;
 
 			return {
 				id: m.id,
@@ -18074,9 +18654,9 @@ app.get("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 				meeting_date: m.meetingDate.toISOString().split("T")[0],
 				attendance_checked: m.attendanceChecked,
 				description: null,
-				records_count: m.records.length,
+				records_count: recordsCount,
 				present_count: present,
-				absent_count: absent,
+				absent_count: finalAbsent,
 				excused_count: excused,
 			};
 		});
@@ -18085,6 +18665,86 @@ app.get("/api/attendance/meetings", authMiddleware, async (req: any, res) => {
 	} catch (error) {
 		logger.error("[ATTENDANCE] Błąd meetings:", error);
 		res.status(500).json({ error: "Nie udało się pobrać spotkań" });
+	}
+});
+app.get("/api/attendance/my", authMiddleware, async (req: any, res) => {
+	try {
+		const userId = Number(req.user?.id ?? req.user?.userId ?? 0);
+		if (!userId) {
+			return res.status(401).json({ error: "Brak autoryzacji" });
+		}
+
+		const pillarId = req.query.pillarId
+			? Number.parseInt(String(req.query.pillarId), 10)
+			: undefined;
+
+		const where: any = { userId };
+		if (pillarId && !Number.isNaN(pillarId)) {
+			where.meeting = { pillarId };
+		}
+
+		const records = await prisma.attendanceRecord.findMany({
+			where,
+			include: {
+				meeting: {
+					include: {
+						pillar: { select: { id: true, name: true } },
+						subteam: { select: { id: true, name: true } },
+					},
+				},
+			},
+			orderBy: { meeting: { meetingDate: "desc" } },
+			take: 300,
+		});
+
+		let present = 0;
+		let absent = 0;
+		let excused = 0;
+		let late = 0;
+
+		const items = records.map((r) => {
+			const status = String(r.status || "").toLowerCase() as
+				| "present"
+				| "absent"
+				| "excused";
+			if (status === "present") present++;
+			else if (status === "absent") absent++;
+			else if (status === "excused") excused++;
+			if (r.isLate) late++;
+
+			return {
+				id: r.id,
+				meeting_id: r.meetingId,
+				title: r.meeting.title,
+				meeting_date: r.meeting.meetingDate.toISOString().split("T")[0],
+				pillar_id: r.meeting.pillarId,
+				pillar_name: r.meeting.pillar.name,
+				pillar_label: pillarLabel(r.meeting.pillar.name),
+				subteam_name: r.meeting.subteam?.name ?? null,
+				attendance_checked: r.meeting.attendanceChecked,
+				status,
+				is_late: Boolean(r.isLate),
+				note: r.note || "",
+			};
+		});
+
+		const total = items.length;
+		const rate = total > 0 ? Number(((present / total) * 100).toFixed(1)) : 0;
+
+		res.json({
+			stats: {
+				total,
+				present,
+				absent,
+				excused,
+				late,
+				rate,
+			},
+			records: items,
+		});
+	} catch (error) {
+		logger.error("[ATTENDANCE] Błąd /my:", error);
+		res.status(500).json({ error: "Nie udało się pobrać własnej frekwencji" });
 	}
 });
 /* 4. Bulk update obecności */
@@ -18097,7 +18757,7 @@ app.put(
 			return res.status(403).json({ error: "Brak uprawnień" });
 
 		try {
-			const meetingId = parseInt(req.params.id);
+			const meetingId = parseInt(req.params.id, 10);
 			if (isNaN(meetingId))
 				return res.status(400).json({ error: "Nieprawidłowe ID" });
 
@@ -18132,7 +18792,6 @@ app.put(
 				EXCUSED: "EXCUSED",
 			};
 
-			// 1. Pobierz istniejące rekordy spotkania (po ID lub po userId)
 			const existingRecords = await prisma.attendanceRecord.findMany({
 				where: { meetingId },
 				select: { id: true, userId: true, status: true },
@@ -18145,20 +18804,21 @@ app.put(
 				oldByUserId.set(r.userId, r);
 			}
 
-			// 2. UPDATE lub CREATE dla każdego rekordu (w tym z fallbacku id === 0)
 			const savedUserIds: Array<{
 				recordId: number;
 				userId: number;
 				newStatus: "PRESENT" | "ABSENT" | "EXCUSED";
 			}> = [];
+			let skippedCount = 0;
 
 			await prisma.$transaction(async (tx) => {
 				for (const r of records) {
-					const recId = Number(r.id || 0);
-					const userId = Number(r.member_id ?? r.user_id ?? 0);
-					const nextStatus = statusMap[r.status] || "ABSENT";
-					const isLate = !!r.is_late;
-					const note = r.note || null;
+					const recId = Number(r?.id ?? 0);
+					const userId = Number(r?.member_id ?? r?.user_id ?? r?.userId ?? 0);
+					const rawStatus = String(r?.status ?? "").trim();
+					const nextStatus = statusMap[rawStatus] || "ABSENT";
+					const isLate = Boolean(r?.is_late ?? r?.isLate ?? false);
+					const note = r?.note ? String(r.note) : null;
 
 					const existing =
 						(recId > 0 ? oldById.get(recId) : undefined) ??
@@ -18193,6 +18853,8 @@ app.put(
 							userId: created.userId,
 							newStatus: nextStatus,
 						});
+					} else {
+						skippedCount++;
 					}
 				}
 
@@ -18202,9 +18864,15 @@ app.put(
 				});
 			});
 
-			// 3. Powiadomienia TYLKO dla zmienionych na ABSENT
-			const meetingDateStr = meeting.meetingDate.toISOString().split("T")[0];
+			logger.info("[ATTENDANCE] Bulk update result", {
+				meetingId,
+				received: records.length,
+				saved: savedUserIds.length,
+				skipped: skippedCount,
+			});
 
+			// Powiadomienia TYLKO dla zmienionych na ABSENT
+			const meetingDateStr = meeting.meetingDate.toISOString().split("T")[0];
 			const notifications: Array<{
 				user_id: number;
 				title: string;
@@ -18221,7 +18889,6 @@ app.put(
 				const oldStatus = prev?.status;
 
 				if (oldStatus !== item.newStatus && item.newStatus === "ABSENT") {
-					// ⬇️⬇️⬇️ TYMCZASOWA BLOKADA — tylko do user 1 ⬇️⬇️⬇️
 					if (item.userId !== 1) continue;
 
 					notifications.push({
@@ -18237,15 +18904,9 @@ app.put(
 				}
 			}
 
-			// 4. Wstaw wszystkie powiadomienia
 			if (notifications.length > 0) {
 				try {
-					await prisma.notification.createMany({
-						data: notifications,
-					});
-					logger.info(
-						`[ATTENDANCE] Wysłano ${notifications.length} powiadomień o nieobecności (spotkanie ${meetingId})`,
-					);
+					await prisma.notification.createMany({ data: notifications });
 				} catch (notifError) {
 					logger.error("[ATTENDANCE] Błąd wysyłki powiadomień:", notifError);
 				}
@@ -18254,6 +18915,7 @@ app.put(
 			res.json({
 				success: true,
 				updated: savedUserIds.length,
+				skipped: skippedCount,
 				notifications_sent: notifications.length,
 			});
 		} catch (error) {

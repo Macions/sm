@@ -4,8 +4,11 @@ services:
     pull_policy: always
     ports:
       - "127.0.0.1:3000:3000"
+    volumes:
+      - sm_backend_uploads:/app/uploads
     environment:
       PORT: ${PORT}
+      UPLOAD_DIR: /app/uploads
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       REACT_APP_API_URL: ${REACT_APP_API_URL}
@@ -57,15 +60,18 @@ services:
     ports:
       - "8090:80"
     environment:
-      - VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
-      - VITE_API_URL=https://panel.silamlodych.pl
-      - VITE_ALLOWED_HOSTS=turbine-protector-aluminum.ngrok-free.dev
-      - VITE_HOST=0.0.0.0
+      VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID}
+      VITE_API_URL: https://panel.silamlodych.pl
+      VITE_ALLOWED_HOSTS: turbine-protector-aluminum.ngrok-free.dev
+      VITE_HOST: 0.0.0.0
     networks:
       - app-network
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  sm_backend_uploads:
 
 networks:
   app-network:
