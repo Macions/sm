@@ -1436,3 +1436,130 @@
 		grid-template-columns: 1fr;
 	}
 }
+/* Uzupełnienia pod grupowane modale i odpowiedzi w FollowupQuestionsSection */
+.modalCard--batch {
+	max-width: 820px;
+	width: 95vw;
+}
+
+.modalCard--groupedResponses {
+	max-width: 840px;
+	width: 95vw;
+}
+
+.batchSectionHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding-top: 8px;
+	border-top: 1px solid var(--border-color);
+}
+
+.batchItemsStack {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.batchItemCard {
+	padding: 12px;
+	gap: 10px;
+}
+
+.batchItemCard__actions {
+	display: flex;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+.batchGridMeta {
+	display: grid;
+	grid-template-columns: 2fr 1fr 1fr;
+	gap: 10px;
+}
+
+.batchGridAudience {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+}
+
+.batchGridQuestionMeta {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 10px;
+	align-items: center;
+}
+
+.groupQuestionsTree {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding-left: 12px;
+	border-left: 2px solid var(--border-color);
+}
+
+.groupQuestionRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	font-size: 13px;
+	padding: 8px 10px;
+	border-radius: var(--radius-sm);
+	background: var(--bg-subtle);
+	border: 1px solid var(--border-color);
+}
+
+.groupQuestionRow__stats {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+	font-size: 12px;
+	color: var(--text-muted);
+}
+
+.userResponseDetails {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--border-color);
+}
+
+.userResponseRow {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px;
+	border-radius: var(--radius-sm);
+	background: var(--bg-subtle);
+	border: 1px solid var(--border-color);
+	font-size: 13px;
+}
+
+.userResponseRow__top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+	.batchGridMeta,
+	.batchGridAudience,
+	.batchGridQuestionMeta {
+		grid-template-columns: 1fr;
+	}
+
+	.groupQuestionRow,
+	.userResponseRow__top {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+}
