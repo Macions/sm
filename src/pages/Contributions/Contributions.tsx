@@ -108,6 +108,10 @@ type MyCurrentContributionResponse = {
 	historicalGapsList?: string[];
 	coveredUntil?: string | null;
 	coveredMonths?: string[];
+	exemptMonths?: string[];
+	pendingExemptionMonths?: string[];
+	manualExcusedMonths?: string[];
+	hasPendingExemption?: boolean;
 	lastPaymentTitle?: string | null;
 	estimatedMonthlyRate?: number;
 };
@@ -134,6 +138,7 @@ type AuditEntry = {
 };
 
 type OverviewRow = {
+	userId?: number;
 	legitymacja: number;
 	fullName: string;
 	email: string;
@@ -146,6 +151,10 @@ type OverviewRow = {
 	coveredMonthsAhead: number;
 	coveredMonths?: string[];
 	autoCoveredMonths?: string[];
+	exemptMonths?: string[];
+	pendingExemptionMonths?: string[];
+	manualExcusedMonths?: string[];
+	hasPendingExemption?: boolean;
 	isManualOverride?: boolean;
 	overrideReason?: string | null;
 	auditHistory?: AuditEntry[];
@@ -174,6 +183,72 @@ type MemberOption = {
 	email: string;
 };
 
+type ExemptionStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+type ExemptionApiItem = {
+	id: number;
+	user?: { id?: number; email?: string };
+	user_id?: number;
+	email?: string;
+	periodType?: "single" | "range";
+	period_type?: "single" | "range";
+	startYear?: number;
+	start_year?: number;
+	startMonth?: number;
+	start_month?: number;
+	endYear?: number;
+	end_year?: number;
+	endMonth?: number;
+	end_month?: number;
+	status: ExemptionStatus;
+};
+
+type UserExemptionBucket = {
+	exemptMonths: string[];
+	pendingExemptionMonths: string[];
+	hasPendingExemption: boolean;
+};
+
+function normalizeEmail(v?: string | null): string {
+	return String(v || "")
+		.trim()
+		.toLowerCase();
+}
+
+function buildExemptionsByEmail(
+	items: ExemptionApiItem[],
+): Map<string, UserExemptionBucket> {
+	const tmp = new Map<string, { exempt: Set<string>; pending: Set<string> }>();
+
+	for (const item of items) {
+		if (item.status !== "approved" && item.status !== "pending") continue;
+		const email = normalizeEmail(item.user?.email ?? item.email);
+		if (!email) continue;
+
+		if (!tmp.has(email)) {
+			tmp.set(email, { exempt: new Set(), pending: new Set() });
+		}
+		const bucket = tmp.get(email)!;
+		const months = expandExemptionMonths(item);
+		if (item.status === "approved") {
+			months.forEach((ym) => bucket.exempt.add(ym));
+		} else if (item.status === "pending") {
+			months.forEach((ym) => bucket.pending.add(ym));
+		}
+	}
+
+	const result = new Map<string, UserExemptionBucket>();
+	for (const [email, bucket] of tmp.entries()) {
+		const exemptMonths = Array.from(bucket.exempt).sort();
+		const pendingExemptionMonths = Array.from(bucket.pending).sort();
+		result.set(email, {
+			exemptMonths,
+			pendingExemptionMonths,
+			hasPendingExemption: pendingExemptionMonths.length > 0,
+		});
+	}
+	return result;
+}
 type SortKey = "priority" | "overdue" | "name" | "lastPayment" | "amount";
 
 const CRITICAL_OVERDUE_THRESHOLD = 3;
@@ -227,8 +302,38 @@ function toMonthYm(year: number, monthIndexZeroBased: number): string {
 	return `${year}-${String(monthIndexZeroBased + 1).padStart(2, "0")}`;
 }
 
+function expandExemptionMonths(item: ExemptionApiItem): string[] {
+	const sy = Number(item.startYear ?? item.start_year);
+	const sm = Number(item.startMonth ?? item.start_month);
+	const ey = Number(item.endYear ?? item.end_year ?? sy);
+	const em = Number(item.endMonth ?? item.end_month ?? sm);
+	if (!sy || !sm || !ey || !em) return [];
+
+	const out: string[] = [];
+	let y = sy;
+	let m = sm;
+	let guard = 0;
+	while ((y < ey || (y === ey && m <= em)) && guard < 120) {
+		out.push(`${y}-${String(m).padStart(2, "0")}`);
+		m += 1;
+		if (m > 12) {
+			m = 1;
+			y += 1;
+		}
+		guard += 1;
+	}
+	return out;
+}
+
+function mergeUniqueSorted(a?: string[], b?: string[]): string[] {
+	return Array.from(new Set([...(a || []), ...(b || [])])).sort();
+}
+
 const authHeaders = (): Record<string, string> => {
-	const token = localStorage.getItem("accessToken");
+	const token =
+		localStorage.getItem("accessToken") ||
+		localStorage.getItem("token") ||
+		localStorage.getItem("authToken");
 	return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
@@ -503,6 +608,9 @@ function MemberDetailsModal({
 
 	const selectedSet = new Set(selectedMonths);
 	const overdueSet = new Set(row.overdueMonthsList || []);
+	const exemptSet = new Set(row.exemptMonths || []);
+	const pendingExemptionSet = new Set(row.pendingExemptionMonths || []);
+	const manualExcusedSet = new Set(row.manualExcusedMonths || []);
 
 	const isCritical =
 		row.status !== "SUSPENDED" &&
@@ -575,6 +683,13 @@ function MemberDetailsModal({
 				<div className={styles.modalBody}>
 					<p className={styles.muted}>{row.email}</p>
 
+					{row.hasPendingExemption && (
+						<div className={styles.exemptionBanner}>
+							<Clock size={14} /> Złożono wniosek o zwolnienie ze składek —
+							oczekuje na rozpatrzenie.
+						</div>
+					)}
+
 					<div className={styles.summaryGrid}>
 						<div className={styles.summaryCard}>
 							<span className={styles.muted}>Status</span>
@@ -617,6 +732,51 @@ function MemberDetailsModal({
 							</div>
 						</div>
 					</div>
+
+					{(row.exemptMonths?.length || 0) > 0 && (
+						<div className={styles.field}>
+							<label className={styles.label}>
+								Zwolnienia zatwierdzone (w tym w przód)
+							</label>
+							<div className={styles.chipsWrap}>
+								{row.exemptMonths!.map((m) => (
+									<span key={m} className={styles.monthChip}>
+										{m}
+									</span>
+								))}
+							</div>
+						</div>
+					)}
+
+					{(row.pendingExemptionMonths?.length || 0) > 0 && (
+						<div className={styles.field}>
+							<label className={styles.label}>
+								Wnioski oczekujące na rozpatrzenie
+							</label>
+							<div className={styles.chipsWrap}>
+								{row.pendingExemptionMonths!.map((m) => (
+									<span key={m} className={styles.chipWarn}>
+										{m} (oczekuje)
+									</span>
+								))}
+							</div>
+						</div>
+					)}
+
+					{(row.manualExcusedMonths?.length || 0) > 0 && (
+						<div className={styles.field}>
+							<label className={styles.label}>
+								Ręczne usprawiedliwienia miesięcy
+							</label>
+							<div className={styles.chipsWrap}>
+								{row.manualExcusedMonths!.map((m) => (
+									<span key={m} className={styles.monthChip}>
+										{m}
+									</span>
+								))}
+							</div>
+						</div>
+					)}
 
 					<div className={styles.field}>
 						<label className={styles.label}>
@@ -704,26 +864,46 @@ function MemberDetailsModal({
 											{SHORT_MONTH_NAMES.map((shortName, mIdx) => {
 												const ym = toMonthYm(year, mIdx);
 												const isPaid = selectedSet.has(ym);
-												const isOverdue = !isPaid && overdueSet.has(ym);
+												const isExempt = exemptSet.has(ym);
+												const isManualExcused = manualExcusedSet.has(ym);
+												const isPendingExemption = pendingExemptionSet.has(ym);
+												const isCovered = isPaid || isExempt || isManualExcused;
+												const isOverdue = !isCovered && overdueSet.has(ym);
+
+												const tileClass = isPaid
+													? styles.monthTilePaid
+													: isExempt
+														? styles.monthTileExempt
+														: isManualExcused
+															? styles.monthTileManual
+															: isPendingExemption
+																? styles.monthTilePending
+																: isOverdue
+																	? styles.monthTileOverdue
+																	: "";
+
+												const label = isPaid
+													? "OK"
+													: isExempt
+														? "zwol."
+														: isManualExcused
+															? "usp."
+															: isPendingExemption
+																? "wniosek"
+																: isOverdue
+																	? "zal."
+																	: "—";
 
 												return (
 													<button
 														key={ym}
 														type="button"
 														onClick={() => toggleMonth(ym)}
-														className={`${styles.monthTile} ${
-															isPaid
-																? styles.monthTilePaid
-																: isOverdue
-																	? styles.monthTileOverdue
-																	: ""
-														}`}
+														className={`${styles.monthTile} ${tileClass}`}
 														title={`${MONTH_NAMES[mIdx]} ${year} (${ym})`}
 													>
 														<span>{shortName}</span>
-														<small>
-															{isPaid ? "OK" : isOverdue ? "zal." : "—"}
-														</small>
+														<small>{label}</small>
 													</button>
 												);
 											})}
@@ -736,7 +916,7 @@ function MemberDetailsModal({
 								className={styles.input}
 								value={reason}
 								onChange={(e) => setReason(e.target.value)}
-								placeholder="Powód zmiany (wymagany, np. korekta zakresu po potwierdzeniu z przelewu)"
+								placeholder="Powód zmiany (wymagany, np. ręczne usprawiedliwienie miesiąca)"
 							/>
 							<button
 								type="submit"
@@ -836,7 +1016,7 @@ export default function Contributions({ title }: { title?: string }) {
 
 	const [search, setSearch] = useState("");
 	const [statusFilter, setStatusFilter] = useState<
-		"ALL" | "PAID" | "PENDING" | "SUSPENDED" | "CRITICAL"
+		"ALL" | "PAID" | "PENDING" | "SUSPENDED" | "CRITICAL" | "EXEMPTION_PENDING"
 	>("ALL");
 	const [sortKey, setSortKey] = useState<SortKey>("priority");
 	const [sortAsc, setSortAsc] = useState(false);
@@ -857,14 +1037,18 @@ export default function Contributions({ title }: { title?: string }) {
 			else setLoading(true);
 
 			const headers = authHeaders();
-			const [profileRes, accessRes] = await Promise.all([
+			const [profileRes, accessRes, exemptionsRes] = await Promise.all([
 				fetch("/api/profile", { headers }).catch(() => null),
 				fetch("/api/contributions/access", { headers }).catch(() => null),
+				fetch("/api/contribution-exemption-requests", { headers }).catch(
+					() => null,
+				),
 			]);
-
+			let userEmail = "";
 			let role: UserRole = "member";
 			if (profileRes?.ok) {
 				const u = await profileRes.json();
+				userEmail = normalizeEmail(u.email);
 				role = (u.role as UserRole) || "member";
 				setCurrentUser({
 					id: String(u.id || ""),
@@ -875,6 +1059,15 @@ export default function Contributions({ title }: { title?: string }) {
 				});
 			}
 
+			let exemptionsByEmail = new Map<string, UserExemptionBucket>();
+			if (exemptionsRes?.ok) {
+				const exData = await exemptionsRes.json().catch(() => []);
+				if (Array.isArray(exData)) {
+					exemptionsByEmail = buildExemptionsByEmail(
+						exData as ExemptionApiItem[],
+					);
+				}
+			}
 			let accessData: ContributionAccessResponse | null = null;
 			if (accessRes?.ok) {
 				accessData = (await accessRes.json()) as ContributionAccessResponse;
@@ -895,7 +1088,25 @@ export default function Contributions({ title }: { title?: string }) {
 				setMyStats(await statsRes.json());
 			}
 			if (currentRes?.ok) {
-				setMyCurrent(await currentRes.json());
+				const curData =
+					(await currentRes.json()) as MyCurrentContributionResponse;
+				const myEx = exemptionsByEmail.get(userEmail);
+				const exemptMonths = mergeUniqueSorted(
+					curData.exemptMonths,
+					myEx?.exemptMonths,
+				);
+				const pendingExemptionMonths = mergeUniqueSorted(
+					curData.pendingExemptionMonths,
+					myEx?.pendingExemptionMonths,
+				);
+				setMyCurrent({
+					...curData,
+					exemptMonths,
+					pendingExemptionMonths,
+					hasPendingExemption:
+						Boolean(curData.hasPendingExemption) ||
+						pendingExemptionMonths.length > 0,
+				});
 			}
 			if (historyRes?.ok) {
 				const hData = await historyRes.json();
@@ -912,10 +1123,34 @@ export default function Contributions({ title }: { title?: string }) {
 
 				if (overviewRes?.ok) {
 					const ovData = (await overviewRes.json()) as OverviewResponse;
-					setOverview(ovData);
+					const mergedRows = (ovData.rows || []).map((row) => {
+						const ex = exemptionsByEmail.get(normalizeEmail(row.email));
+						const exemptMonths = mergeUniqueSorted(
+							row.exemptMonths,
+							ex?.exemptMonths,
+						);
+						const pendingExemptionMonths = mergeUniqueSorted(
+							row.pendingExemptionMonths,
+							ex?.pendingExemptionMonths,
+						);
+						return {
+							...row,
+							exemptMonths,
+							pendingExemptionMonths,
+							hasPendingExemption:
+								Boolean(row.hasPendingExemption) ||
+								pendingExemptionMonths.length > 0,
+						};
+					});
+
+					const mergedOverview: OverviewResponse = {
+						...ovData,
+						rows: mergedRows,
+					};
+					setOverview(mergedOverview);
 					setSelectedRow((prev) =>
 						prev
-							? (ovData.rows.find((r) => r.legitymacja === prev.legitymacja) ??
+							? (mergedRows.find((r) => r.legitymacja === prev.legitymacja) ??
 								null)
 							: null,
 					);
@@ -972,6 +1207,8 @@ export default function Contributions({ title }: { title?: string }) {
 					r.status !== "SUSPENDED" &&
 					r.overdueMonths >= CRITICAL_OVERDUE_THRESHOLD,
 			).length,
+			EXEMPTION_PENDING: rows.filter((r) => Boolean(r.hasPendingExemption))
+				.length,
 			SUSPENDED: rows.filter((r) => r.status === "SUSPENDED").length,
 		};
 	}, [overview]);
@@ -986,9 +1223,12 @@ export default function Contributions({ title }: { title?: string }) {
 				r.overdueMonths >= CRITICAL_OVERDUE_THRESHOLD;
 
 			if (statusFilter === "CRITICAL" && !isCritical) return false;
+			if (statusFilter === "EXEMPTION_PENDING" && !r.hasPendingExemption)
+				return false;
 			if (
 				statusFilter !== "ALL" &&
 				statusFilter !== "CRITICAL" &&
+				statusFilter !== "EXEMPTION_PENDING" &&
 				r.status !== statusFilter
 			) {
 				return false;
@@ -1181,8 +1421,8 @@ export default function Contributions({ title }: { title?: string }) {
 					<h1 className={styles.title}>{title ?? "Składki członkowskie"}</h1>
 					<p className={styles.subtitle}>
 						{canViewAllMembers
-							? "Zestawienie zbiorcze, pokrycie miesięcy (z tytułów i FIFO), korekty z audytem oraz synchronizacja z bazą SM."
-							: "Twój bieżący status składek, rozliczone miesiące oraz tytuły przelewów."}
+							? "Zestawienie zbiorcze, pokrycie miesięcy (z tytułów i FIFO), zwolnienia, korekty z audytem oraz synchronizacja z bazą SM."
+							: "Twój bieżący status składek, rozliczone miesiące, zwolnienia oraz tytuły przelewów."}
 					</p>
 				</div>
 
@@ -1261,6 +1501,11 @@ export default function Contributions({ title }: { title?: string }) {
 					<span className={styles.criticalStrip}>
 						<Flame size={14} />
 						3+ mies. zaległości: <strong>{statusCounts.CRITICAL}</strong>
+					</span>
+					<span className={styles.dot} aria-hidden="true" />
+					<span>
+						Wnioski oczekujące:{" "}
+						<strong>{statusCounts.EXEMPTION_PENDING}</strong>
 					</span>
 					<span className={styles.dot} aria-hidden="true" />
 					<span>
@@ -1358,6 +1603,11 @@ export default function Contributions({ title }: { title?: string }) {
 									[
 										["ALL", "Wszyscy", statusCounts.ALL],
 										["CRITICAL", "3+ mies. zaległości", statusCounts.CRITICAL],
+										[
+											"EXEMPTION_PENDING",
+											"Wnioski oczekujące",
+											statusCounts.EXEMPTION_PENDING,
+										],
 										["PAID", "Opłaceni", statusCounts.PAID],
 										["PENDING", "Zalegający", statusCounts.PENDING],
 										["SUSPENDED", "Zawieszeni", statusCounts.SUSPENDED],
@@ -1509,32 +1759,42 @@ export default function Contributions({ title }: { title?: string }) {
 														</div>
 													</td>
 													<td>
-														<span
-															className={`${styles.statusBadge} ${
-																row.status === "PAID"
-																	? styles.statusActive
+														<div className={styles.badges}>
+															<span
+																className={`${styles.statusBadge} ${
+																	row.status === "PAID"
+																		? styles.statusActive
+																		: row.status === "SUSPENDED"
+																			? styles.statusRecruiting
+																			: isCritical
+																				? styles.statusCritical
+																				: styles.statusDanger
+																}`}
+															>
+																{row.status === "PAID" ? (
+																	<CheckCircle size={13} />
+																) : row.status === "SUSPENDED" ? (
+																	<Clock size={13} />
+																) : (
+																	<AlertCircle size={13} />
+																)}
+																{row.status === "PAID"
+																	? "Opłacone"
 																	: row.status === "SUSPENDED"
-																		? styles.statusRecruiting
+																		? "Zawieszony"
 																		: isCritical
-																			? styles.statusCritical
-																			: styles.statusDanger
-															}`}
-														>
-															{row.status === "PAID" ? (
-																<CheckCircle size={13} />
-															) : row.status === "SUSPENDED" ? (
-																<Clock size={13} />
-															) : (
-																<AlertCircle size={13} />
+																			? "Krytyczne (3+)"
+																			: "Zaległe"}
+															</span>
+															{row.hasPendingExemption && (
+																<span
+																	className={`${styles.statusBadge} ${styles.statusRecruiting}`}
+																	title="Złożono wniosek o zwolnienie ze składek"
+																>
+																	<Clock size={12} /> Wniosek oczekujący
+																</span>
 															)}
-															{row.status === "PAID"
-																? "Opłacone"
-																: row.status === "SUSPENDED"
-																	? "Zawieszony"
-																	: isCritical
-																		? "Krytyczne (3+)"
-																		: "Zaległe"}
-														</span>
+														</div>
 													</td>
 													<td>
 														{row.overdueMonths > 0 ? (
@@ -1604,25 +1864,34 @@ export default function Contributions({ title }: { title?: string }) {
 											<div className={styles.cardBody}>
 												<div className={styles.cardTop}>
 													<h3 className={styles.cardTitle}>{row.fullName}</h3>
-													<span
-														className={`${styles.statusBadge} ${
-															row.status === "PAID"
-																? styles.statusActive
+													<div className={styles.badges}>
+														<span
+															className={`${styles.statusBadge} ${
+																row.status === "PAID"
+																	? styles.statusActive
+																	: row.status === "SUSPENDED"
+																		? styles.statusRecruiting
+																		: isCritical
+																			? styles.statusCritical
+																			: styles.statusDanger
+															}`}
+														>
+															{row.status === "PAID"
+																? "Opłacone"
 																: row.status === "SUSPENDED"
-																	? styles.statusRecruiting
+																	? "Zawieszony"
 																	: isCritical
-																		? styles.statusCritical
-																		: styles.statusDanger
-														}`}
-													>
-														{row.status === "PAID"
-															? "Opłacone"
-															: row.status === "SUSPENDED"
-																? "Zawieszony"
-																: isCritical
-																	? "Krytyczne (3+)"
-																	: "Zaległe"}
-													</span>
+																		? "Krytyczne (3+)"
+																		: "Zaległe"}
+														</span>
+														{row.hasPendingExemption && (
+															<span
+																className={`${styles.statusBadge} ${styles.statusRecruiting}`}
+															>
+																Wniosek oczekujący
+															</span>
+														)}
+													</div>
 												</div>
 												<p className={styles.cardDesc}>
 													Leg. #{row.legitymacja} · {row.email}
@@ -1719,6 +1988,13 @@ export default function Contributions({ title }: { title?: string }) {
 					</div>
 				) : (
 					<div className={styles.sectionPad}>
+						{myCurrent?.hasPendingExemption && (
+							<div className={styles.exemptionBanner}>
+								<Clock size={14} /> Masz złożony wniosek o zwolnienie ze składek
+								— oczekuje na rozpatrzenie.
+							</div>
+						)}
+
 						<div className={styles.summaryGrid}>
 							<div className={styles.summaryCard}>
 								<span className={styles.muted}>Bieżący miesiąc</span>
@@ -1779,6 +2055,37 @@ export default function Contributions({ title }: { title?: string }) {
 								</div>
 							</div>
 						)}
+
+						{myCurrent?.exemptMonths && myCurrent.exemptMonths.length > 0 && (
+							<div className={styles.field}>
+								<label className={styles.label}>
+									Zwolnienia zatwierdzone (w tym w przód)
+								</label>
+								<div className={styles.chipsWrap}>
+									{myCurrent.exemptMonths.map((m) => (
+										<span key={m} className={styles.monthChip}>
+											{m}
+										</span>
+									))}
+								</div>
+							</div>
+						)}
+
+						{myCurrent?.pendingExemptionMonths &&
+							myCurrent.pendingExemptionMonths.length > 0 && (
+								<div className={styles.field}>
+									<label className={styles.label}>
+										Wnioski oczekujące na rozpatrzenie
+									</label>
+									<div className={styles.chipsWrap}>
+										{myCurrent.pendingExemptionMonths.map((m) => (
+											<span key={m} className={styles.chipWarn}>
+												{m} (oczekuje)
+											</span>
+										))}
+									</div>
+								</div>
+							)}
 
 						<h3 className={styles.sectionTitle}>Twoja historia wpłat</h3>
 						{myHistory.length === 0 ? (

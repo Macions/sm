@@ -19,7 +19,7 @@ const ALLOWED_PILLARS = [
 
 const externalDb = mysql.createPool({
 	host: process.env.EWIDENCJA_DB_HOST || "57.128.253.89",
-	port: Number(process.env.EWIDENCJA_DB_PORT) || 3306,   // <-- DODAJ
+	port: Number(process.env.EWIDENCJA_DB_PORT) || 3306, // <-- DODAJ
 	user: process.env.EWIDENCJA_DB_USER || "czarnecki",
 	password: process.env.EWIDENCJA_DB_PASSWORD || "N7#vQ4!xLp9@Tw2K",
 	database: process.env.EWIDENCJA_DB_NAME || "SM_Ewidencja",
@@ -27,7 +27,7 @@ const externalDb = mysql.createPool({
 
 const frekwencjaDb = mysql.createPool({
 	host: process.env.FREKWENCJA_DB_HOST || "57.128.253.89",
-	port: Number(process.env.FREKWENCJA_DB_PORT) || 3306,   // <-- DODAJ
+	port: Number(process.env.FREKWENCJA_DB_PORT) || 3306, // <-- DODAJ
 	user: process.env.FREKWENCJA_DB_USER || "czarnecki",
 	password: process.env.FREKWENCJA_DB_PASSWORD || "N7#vQ4!xLp9@Tw2K",
 	database: process.env.FREKWENCJA_DB_NAME || "SM_Frekwencja",
@@ -203,14 +203,14 @@ export async function syncMembers() {
 							where: { id: existingUser.id },
 							data: {
 								is_active: false,
-								status: "vacation",      // <-- ZMIANA
+								status: "vacation", // <-- ZMIANA
 								pillars: null,
 							},
 						});
 						deactivatedCount++;
-						logger.debug(
-							` [SYNC] Dezaktywowano użytkownika z rezygnacją: ${email}`,
-						);
+						// logger.debug(
+						// 	` [SYNC] Dezaktywowano użytkownika z rezygnacją: ${email}`,
+						// );
 					} catch (deleteError) {
 						logger.error(` [SYNC] Błąd dezaktywacji ${email}:`, deleteError);
 					}
@@ -353,7 +353,7 @@ export async function syncMembers() {
 							},
 						});
 						updated++;
-						logger.debug(` [SYNC] Dezaktywowano w pętli: ${generatedEmail}`);
+						// logger.debug(` [SYNC] Dezaktywowano w pętli: ${generatedEmail}`);
 					}
 					skippedRezygnacja++;
 					continue;
@@ -457,13 +457,13 @@ export async function syncMembers() {
 						dataToUpdate.pillars = existing.pillars;
 						if (existing.pillars && existing.pillars !== "") {
 							pillarsPreserved++;
-							logger.debug(
-								` [SYNC] Zachowano istniejące filary użytkownika ${generatedEmail}: ${existing.pillars}`,
-							);
+							// logger.debug(
+							// 	` [SYNC] Zachowano istniejące filary użytkownika ${generatedEmail}: ${existing.pillars}`,
+							// );
 						} else {
-							logger.debug(
-								`⏭ [SYNC] Użytkownik ${generatedEmail} nie ma filarów - pozostawiam puste`,
-							);
+							// logger.debug(
+							// 	`⏭ [SYNC] Użytkownik ${generatedEmail} nie ma filarów - pozostawiam puste`,
+							// );
 						}
 					} else {
 						dataToUpdate.pillars = userData.pillars;
@@ -491,24 +491,25 @@ export async function syncMembers() {
 						if (!isSameBirthday) {
 							dataToUpdate.birthday = newBirthday;
 							birthdaysUpdated++;
-							logger.debug(
-								` [SYNC] Aktualizacja daty urodzenia dla ${generatedEmail}: ${newBirthday.toISOString().split("T")[0]}`,
-							);
+							// logger.debug(
+							// 	` [SYNC] Aktualizacja daty urodzenia dla ${generatedEmail}: ${newBirthday.toISOString().split("T")[0]}`,
+							// );
 						} else {
 							birthdaysSkipped++;
-							logger.debug(
-								`⏭ [SYNC] Data urodzenia bez zmian dla ${generatedEmail}: ${newBirthday.toISOString().split("T")[0]}`,
-							);
+							// logger.debug(
+							// 	`⏭ [SYNC] Data urodzenia bez zmian dla ${generatedEmail}: ${newBirthday.toISOString().split("T")[0]}`,
+							// );
 						}
 					} else {
 						if (!hasExistingBirthday) {
 							dataToUpdate.birthday = null;
 						} else {
-							dataToUpdate.birthday = existing.birthday;  // <-- ZACHOWAJ istniejącą datę
+							dataToUpdate.birthday = existing.birthday; // <-- ZACHOWAJ istniejącą datę
 						}
 					}
 
-					const normalize = (v: any) => (v === "" || v === undefined ? null : v);
+					const normalize = (v: any) =>
+						v === "" || v === undefined ? null : v;
 
 					const hasChanges =
 						existing.first_name !== dataToUpdate.first_name ||
@@ -518,12 +519,13 @@ export async function syncMembers() {
 							? existing.functional_role !== dataToUpdate.functional_role
 							: false) ||
 						(!hasExistingPillars &&
-							normalize(existing.pillars) !== normalize(dataToUpdate.pillars)) ||
+							normalize(existing.pillars) !==
+								normalize(dataToUpdate.pillars)) ||
 						(!hasExistingStatus && existing.status !== dataToUpdate.status) ||
 						(!hasExistingStatus &&
 							existing.is_trial !== dataToUpdate.is_trial) ||
 						(existing.birthday?.getTime() ?? null) !==
-						(dataToUpdate.birthday?.getTime() ?? null);
+							(dataToUpdate.birthday?.getTime() ?? null);
 
 					if (hasChanges) {
 						const updatedUser = await prisma.user.update({
@@ -549,9 +551,9 @@ export async function syncMembers() {
 							? ` data urodzenia: ${dataToUpdate.birthday.toISOString().split("T")[0]}`
 							: `data urodzenia: brak`;
 
-						logger.debug(
-							` [SYNC] Zaktualizowano: ${generatedEmail} | ${statusMsg} | ${pillarsMsg} | ${functionalRoleMsg} | ${birthdayMsg}`,
-						);
+						// logger.debug(
+						// 	` [SYNC] Zaktualizowano: ${generatedEmail} | ${statusMsg} | ${pillarsMsg} | ${functionalRoleMsg} | ${birthdayMsg}`,
+						// );
 					} else {
 						userId = existing.id;
 						skipped++;
@@ -574,9 +576,9 @@ export async function syncMembers() {
 					}
 
 					if (username !== baseUsername) {
-						logger.debug(
-							` [SYNC] Username ${baseUsername} już istnieje, używam: ${username}`,
-						);
+						// logger.debug(
+						// 	` [SYNC] Username ${baseUsername} już istnieje, używam: ${username}`,
+						// );
 					}
 
 					const newUser = await prisma.user.create({
@@ -592,9 +594,9 @@ export async function syncMembers() {
 						? ` data urodzenia: ${userData.birthday.toISOString().split("T")[0]}`
 						: `data urodzenia: brak`;
 
-					logger.debug(
-						` [SYNC] Dodano: ${generatedEmail} (${userData.first_name} ${userData.last_name}) | status: ${userData.status} | filary: ${userData.pillars || "brak"} | ${birthdayMsg}`,
-					);
+					// logger.debug(
+					// 	` [SYNC] Dodano: ${generatedEmail} (${userData.first_name} ${userData.last_name}) | status: ${userData.status} | filary: ${userData.pillars || "brak"} | ${birthdayMsg}`,
+					// );
 				}
 
 				if (pillarNames.length > 0) {

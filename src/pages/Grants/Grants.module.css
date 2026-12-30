@@ -1183,3 +1183,73 @@
 		flex: 1 1 auto;
 	}
 }
+/* Szybki import z tekstu / JSON w GrantModal */
+.headerActions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.importBox {
+	padding: 14px;
+	border: 1px solid var(--line-strong);
+	border-radius: 6px;
+	background: var(--surface-alt);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.importBox textarea {
+	width: 100%;
+	box-sizing: border-box;
+	border: 1px solid var(--line-strong);
+	border-radius: 6px;
+	padding: 9px 11px;
+	font-family:
+		"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+		monospace;
+	font-size: 0.84rem;
+	line-height: 1.45;
+	background: var(--surface);
+	color: var(--ink);
+	resize: vertical;
+}
+
+.checkboxLabel {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 0.86rem;
+	font-weight: 500;
+	color: var(--ink);
+	cursor: pointer;
+	user-select: none;
+}
+
+.checkboxLabel input {
+	accent-color: var(--accent);
+}
+
+.importActions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+@media (max-width: 640px) {
+	.headerActions {
+		width: 100%;
+		flex-wrap: wrap;
+	}
+
+	.importActions {
+		width: 100%;
+	}
+
+	.importActions > button {
+		flex: 1 1 auto;
+		justify-content: center;
+	}
+}

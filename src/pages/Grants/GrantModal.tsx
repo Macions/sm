@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from "react";
-import { Save, X } from "lucide-react";
+import { ClipboardPaste, FileJson, Save, Sparkles, X } from "lucide-react";
 import toast from "react-hot-toast";
 import type { Grant } from "./GrantCard";
 import { logger } from "@/utils/logger";
@@ -21,7 +21,32 @@ interface Props {
 	onSaved: () => void | Promise<void>;
 }
 
-const EMPTY_FORM = {
+type GrantFormState = {
+	name: string;
+	description: string;
+	category: string;
+	workStatus: string;
+	amountMin: string;
+	amountMax: string;
+	submissionDeadline: string;
+	projectStartDate: string;
+	projectEndDate: string;
+	websiteUrl: string;
+	regulationsUrl: string;
+	applicationFormUrl: string;
+	thematicArea: string;
+	requirements: string;
+	ownContribution: string;
+	eligibleCosts: string;
+	targetGroup: string;
+	eligibleApplicants: string;
+	requiredPartners: string;
+	requiredDocuments: string;
+	projectResults: string;
+	responsibleUserId: string;
+};
+
+const EMPTY_FORM: GrantFormState = {
 	name: "",
 	description: "",
 	category: "current",
@@ -46,6 +71,256 @@ const EMPTY_FORM = {
 	responsibleUserId: "",
 };
 
+const FIELD_ALIASES: Record<string, keyof GrantFormState> = {
+	name: "name",
+	nazwa: "name",
+	nazwagrant: "name",
+	nazwagrantu: "name",
+	title: "name",
+	description: "description",
+	opis: "description",
+	krotkiopis: "description",
+	category: "category",
+	kategoria: "category",
+	workstatus: "workStatus",
+	status: "workStatus",
+	statuspracy: "workStatus",
+	amountmin: "amountMin",
+	kwotamin: "amountMin",
+	kwotaminimalna: "amountMin",
+	min: "amountMin",
+	amountmax: "amountMax",
+	kwotamax: "amountMax",
+	kwotamaksymalna: "amountMax",
+	max: "amountMax",
+	submissiondeadline: "submissionDeadline",
+	deadline: "submissionDeadline",
+	termin: "submissionDeadline",
+	terminnaboru: "submissionDeadline",
+	projectstartdate: "projectStartDate",
+	start: "projectStartDate",
+	startprojektu: "projectStartDate",
+	przewidywanyostartprojektu: "projectStartDate",
+	przewidywanyStartprojektu: "projectStartDate",
+	projectenddate: "projectEndDate",
+	koniec: "projectEndDate",
+	koniecprojektu: "projectEndDate",
+	websiteurl: "websiteUrl",
+	strona: "websiteUrl",
+	oficjalnastrona: "websiteUrl",
+	url: "websiteUrl",
+	regulationsurl: "regulationsUrl",
+	regulamin: "regulationsUrl",
+	regulaminurl: "regulationsUrl",
+	applicationformurl: "applicationFormUrl",
+	formularz: "applicationFormUrl",
+	wniosek: "applicationFormUrl",
+	formularzwniosku: "applicationFormUrl",
+	thematicarea: "thematicArea",
+	obszar: "thematicArea",
+	obszartematyczny: "thematicArea",
+	requirements: "requirements",
+	wymagania: "requirements",
+	owncontribution: "ownContribution",
+	wkladwlasny: "ownContribution",
+	wymaganywkladwlasny: "ownContribution",
+	eligiblecosts: "eligibleCosts",
+	koszty: "eligibleCosts",
+	kosztykwalifikowalne: "eligibleCosts",
+	targetgroup: "targetGroup",
+	grupadocelowa: "targetGroup",
+	eligibleapplicants: "eligibleApplicants",
+	wnioskodawcy: "eligibleApplicants",
+	uprawnieniwnioskodawcy: "eligibleApplicants",
+	requiredpartners: "requiredPartners",
+	partnerzy: "requiredPartners",
+	wymaganipartnerzy: "requiredPartners",
+	requireddocuments: "requiredDocuments",
+	dokumenty: "requiredDocuments",
+	wymaganedokumenty: "requiredDocuments",
+	projectresults: "projectResults",
+	rezultaty: "projectResults",
+	rezultatyprojektu: "projectResults",
+	responsibleuserid: "responsibleUserId",
+	odpowiedzialny: "responsibleUserId",
+	osobaodpowiedzialna: "responsibleUserId",
+};
+
+const JSON_TEMPLATE = `{
+  "name": "Rządowy Fundusz Młodzieży 2026",
+  "description": "Krótki opis programu grantowego.",
+  "category": "current",
+  "workStatus": "analyzed",
+  "amountMin": 5000,
+  "amountMax": 50000,
+  "submissionDeadline": "2026-05-15",
+  "projectStartDate": "2026-07-01",
+  "projectEndDate": "2026-12-31",
+  "websiteUrl": "[https://example.org](https://example.org)",
+  "regulationsUrl": "[https://example.org/regulamin.pdf](https://example.org/regulamin.pdf)",
+  "applicationFormUrl": "[https://example.org/wniosek](https://example.org/wniosek)",
+  "thematicArea": "Edukacja, Aktywność obywatelska",
+  "requirements": "Wymagania formalne...",
+  "ownContribution": "0% lub 10% wkładu własnego",
+  "eligibleCosts": "Wynajem sali, materiały, promocja",
+  "targetGroup": "Młodzież 16-26 lat",
+  "eligibleApplicants": "Fundacje, stowarzyszenia",
+  "requiredPartners": "Opcjonalnie JST",
+  "requiredDocuments": "Statut, KRS, budżet",
+  "projectResults": "Warsztaty, raport końcowy"
+}`;
+
+function normalizeKey(raw: string): string {
+	return raw
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]/g, "");
+}
+
+function normalizeCategory(value: unknown): string {
+	const v = normalizeKey(String(value ?? ""));
+	if (["upcoming", "przyszy", "przyszly", "future"].includes(v)) {
+		return "upcoming";
+	}
+	if (["archived", "archiwum", "archiwalny", "archive"].includes(v)) {
+		return "archived";
+	}
+	return "current";
+}
+
+function normalizeWorkStatus(value: unknown): string {
+	const v = normalizeKey(String(value ?? ""));
+	if (["inpreparation", "wprzygotowaniu", "draft"].includes(v)) {
+		return "in_preparation";
+	}
+	if (["submitted", "zlozony", "wyslany"].includes(v)) return "submitted";
+	if (["accepted", "zaakceptowany", "przyjetty"].includes(v)) return "accepted";
+	if (["rejected", "odrzucony"].includes(v)) return "rejected";
+	if (["noapplication", "bezaplikacji"].includes(v)) return "no_application";
+	return "analyzed";
+}
+
+function normalizeNumberString(value: unknown): string {
+	if (value == null || value === "") return "";
+	const cleaned = String(value)
+		.replace(/\s+/g, "")
+		.replace(/zl|pln/gi, "")
+		.replace(",", ".");
+	const num = Number(cleaned);
+	return Number.isFinite(num) ? String(num) : "";
+}
+
+function normalizeDateString(value: unknown): string {
+	if (!value) return "";
+	const raw = String(value).trim();
+	const isoMatch = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+	if (isoMatch) return isoMatch[1];
+	const plMatch = raw.match(/^(\d{2})[./-](\d{2})[./-](\d{4})$/);
+	if (plMatch) return `${plMatch[3]}-${plMatch[2]}-${plMatch[1]}`;
+	return "";
+}
+
+function parseQuickImportText(
+	rawText: string,
+	members: TeamMember[],
+): { patch: Partial<GrantFormState>; matchedCount: number } {
+	const trimmed = rawText.trim();
+	if (!trimmed) return { patch: {}, matchedCount: 0 };
+
+	const rawEntries: Array<[string, unknown]> = [];
+
+	const jsonCandidate = trimmed
+		.replace(/^```(?:json)?\s*/i, "")
+		.replace(/\s*```$/i, "")
+		.trim();
+
+	if (jsonCandidate.startsWith("{")) {
+		const parsed = JSON.parse(jsonCandidate) as Record<string, unknown>;
+		for (const [k, v] of Object.entries(parsed)) {
+			rawEntries.push([k, v]);
+		}
+	} else {
+		let currentKey: string | null = null;
+		const lines = trimmed.split(/\r?\n/);
+
+		for (const line of lines) {
+			const match = line.match(
+				/^\s*([A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ _/()-]{2,45}?)\s*:\s*(.*)$/,
+			);
+			if (match && FIELD_ALIASES[normalizeKey(match[1])]) {
+				currentKey = match[1];
+				rawEntries.push([currentKey, match[2]]);
+			} else if (currentKey && rawEntries.length > 0) {
+				const prev = rawEntries[rawEntries.length - 1];
+				prev[1] = `${String(prev[1] ?? "")}\n${line}`.trim();
+			}
+		}
+	}
+
+	const patch: Partial<GrantFormState> = {};
+	let matchedCount = 0;
+
+	for (const [rawKey, rawVal] of rawEntries) {
+		const field = FIELD_ALIASES[normalizeKey(rawKey)];
+		if (!field || rawVal == null) continue;
+
+		if (field === "category") {
+			patch.category = normalizeCategory(rawVal);
+			matchedCount += 1;
+			continue;
+		}
+		if (field === "workStatus") {
+			patch.workStatus = normalizeWorkStatus(rawVal);
+			matchedCount += 1;
+			continue;
+		}
+		if (field === "amountMin" || field === "amountMax") {
+			const numStr = normalizeNumberString(rawVal);
+			if (numStr !== "") {
+				patch[field] = numStr;
+				matchedCount += 1;
+			}
+			continue;
+		}
+		if (
+			field === "submissionDeadline" ||
+			field === "projectStartDate" ||
+			field === "projectEndDate"
+		) {
+			const dateStr = normalizeDateString(rawVal);
+			if (dateStr) {
+				patch[field] = dateStr;
+				matchedCount += 1;
+			}
+			continue;
+		}
+		if (field === "responsibleUserId") {
+			const valStr = String(rawVal).trim().toLowerCase();
+			const byId = members.find((m) => m.id === String(rawVal).trim());
+			const byName = members.find((m) =>
+				`${m.firstName} ${m.lastName}`.toLowerCase().includes(valStr),
+			);
+			const chosen = byId || byName;
+			if (chosen) {
+				patch.responsibleUserId = chosen.id;
+				matchedCount += 1;
+			}
+			continue;
+		}
+
+		const textVal = Array.isArray(rawVal)
+			? rawVal.map(String).join(", ")
+			: String(rawVal).trim();
+		if (textVal) {
+			patch[field] = textVal;
+			matchedCount += 1;
+		}
+	}
+
+	return { patch, matchedCount };
+}
+
 function dateForInput(iso: string | null | undefined): string {
 	if (!iso) return "";
 	return iso.slice(0, 10);
@@ -53,9 +328,13 @@ function dateForInput(iso: string | null | undefined): string {
 
 export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 	const isEdit = !!grant;
-	const [form, setForm] = useState({ ...EMPTY_FORM });
+	const [form, setForm] = useState<GrantFormState>({ ...EMPTY_FORM });
 	const [members, setMembers] = useState<TeamMember[]>([]);
 	const [saving, setSaving] = useState(false);
+
+	const [importOpen, setImportOpen] = useState(false);
+	const [importText, setImportText] = useState("");
+	const [overwriteFilled, setOverwriteFilled] = useState(true);
 
 	useEffect(() => {
 		if (!isOpen) return;
@@ -93,6 +372,8 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 			projectResults: grant?.projectResults ?? "",
 			responsibleUserId: grant?.responsibleUser?.id ?? "",
 		});
+		setImportOpen(false);
+		setImportText("");
 
 		const controller = new AbortController();
 		const token = localStorage.getItem("accessToken");
@@ -114,8 +395,34 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 
 	if (!isOpen) return null;
 
-	const update = (key: keyof typeof EMPTY_FORM, value: string) =>
+	const update = (key: keyof GrantFormState, value: string) =>
 		setForm((prev) => ({ ...prev, [key]: value }));
+
+	const handleConvertImport = () => {
+		try {
+			const { patch, matchedCount } = parseQuickImportText(importText, members);
+			if (!matchedCount) {
+				toast.error("Nie rozpoznano żadnych pól w wklejonym tekście");
+				return;
+			}
+
+			setForm((prev) => {
+				const next = { ...prev };
+				(Object.keys(patch) as Array<keyof GrantFormState>).forEach((key) => {
+					const val = patch[key];
+					if (val === undefined) return;
+					if (overwriteFilled || !prev[key].trim()) {
+						next[key] = val;
+					}
+				});
+				return next;
+			});
+
+			toast.success(`Wypełniono ${matchedCount} pól z tekstu`);
+		} catch {
+			toast.error("Niepoprawny format JSON lub tekstu");
+		}
+	};
 
 	const handleSave = async () => {
 		if (!form.name.trim()) {
@@ -191,18 +498,76 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 					<h2 id="grant-modal-title">
 						{isEdit ? "Edytuj grant" : "Dodaj nowy grant"}
 					</h2>
-					<button
-						type="button"
-						className={styles.closeBtn}
-						onClick={onClose}
-						disabled={saving}
-						aria-label="Zamknij"
-					>
-						<X size={20} aria-hidden="true" />
-					</button>
+					<div className={styles.headerActions ?? undefined}>
+						<button
+							type="button"
+							className={styles.secondaryBtn ?? styles.cancelBtn}
+							onClick={() => setImportOpen((prev) => !prev)}
+							disabled={saving}
+						>
+							<ClipboardPaste aria-hidden="true" size={15} />
+							{importOpen ? "Ukryj import" : "Import z tekstu / JSON"}
+						</button>
+						<button
+							type="button"
+							className={styles.closeBtn}
+							onClick={onClose}
+							disabled={saving}
+							aria-label="Zamknij"
+						>
+							<X aria-hidden="true" size={20} />
+						</button>
+					</div>
 				</div>
 
 				<div className={styles.modalBody}>
+					{importOpen && (
+						<div className={styles.importBox ?? styles.field}>
+							<div className={styles.modalSectionTitle}>
+								Szybki import (JSON lub „Pole: wartość”)
+							</div>
+							<textarea
+								value={importText}
+								onChange={(e) => setImportText(e.target.value)}
+								rows={7}
+								placeholder={
+									"Wklej JSON albo linie typu:\nNazwa grantu: Program X\nKwota minimalna: 10000\nTermin naboru: 2026-06-30\nWymagania: ..."
+								}
+							/>
+							<div className={styles.row}>
+								<label className={styles.checkboxLabel ?? styles.field}>
+									<input
+										type="checkbox"
+										checked={overwriteFilled}
+										onChange={(e) => setOverwriteFilled(e.target.checked)}
+									/>
+									<span>Nadpisz już wypełnione pola</span>
+								</label>
+								<div className={styles.importActions ?? undefined}>
+									<button
+										type="button"
+										className={styles.cancelBtn}
+										onClick={() => {
+											setImportText(JSON_TEMPLATE);
+											toast.success("Wstawiono szablon JSON");
+										}}
+									>
+										<FileJson aria-hidden="true" size={14} />
+										Szablon JSON
+									</button>
+									<button
+										type="button"
+										className={styles.saveBtn}
+										onClick={handleConvertImport}
+									>
+										<Sparkles aria-hidden="true" size={14} />
+										Konwertuj
+									</button>
+								</div>
+							</div>
+						</div>
+					)}
+
 					<div className={styles.modalSectionTitle}>Podstawowe informacje</div>
 
 					<label className={styles.field}>
@@ -457,7 +822,7 @@ export function GrantModal({ isOpen, grant, onClose, onSaved }: Props) {
 						onClick={handleSave}
 						disabled={saving}
 					>
-						<Save size={14} aria-hidden="true" />
+						<Save aria-hidden="true" size={14} />
 						{saving ? "Zapisywanie..." : isEdit ? "Zapisz" : "Dodaj"}
 					</button>
 				</div>

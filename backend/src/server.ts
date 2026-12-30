@@ -5245,7 +5245,12 @@ app.get("/api/uploads/tutorials/:filename", async (req: any, res) => {
 			return res.status(400).json({ error: "Nieprawidłowa nazwa pliku" });
 		}
 
-		const tutorialsDir = path.resolve(uploadDir, "tutorials");
+		const resolvedUploadDir = path.resolve(uploadDir);
+		const tutorialsDir =
+			path.basename(resolvedUploadDir).toLowerCase() === "tutorials"
+				? resolvedUploadDir
+				: path.resolve(resolvedUploadDir, "tutorials");
+
 		const filePath = path.resolve(tutorialsDir, safeName);
 
 		if (!filePath.startsWith(tutorialsDir + path.sep)) {
