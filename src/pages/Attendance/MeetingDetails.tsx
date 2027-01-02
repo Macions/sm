@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
 	ArrowLeft,
 	Check,
@@ -9,6 +9,7 @@ import {
 	AlertTriangle,
 	CheckCircle2,
 	Circle,
+	Search,
 } from "lucide-react";
 import { attendanceApi } from "../../api/attendance.api";
 import type { AttendanceRecord, Meeting } from "../../api/attendance.api";
@@ -40,6 +41,7 @@ function recordKey(r: AttendanceRecord, index: number): string {
 export default function MeetingDetails({ meetingId, onBack }: Props) {
 	const [meeting, setMeeting] = useState<Meeting | null>(null);
 	const [records, setRecords] = useState<LocalRecord[]>([]);
+	const [searchQuery, setSearchQuery] = useState("");
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -50,6 +52,7 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 		setLoading(true);
 		setError(null);
 		setIsEditing(false);
+		setSearchQuery("");
 		attendanceApi
 			.getMeeting(meetingId)
 			.then((data) => {
@@ -152,6 +155,21 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 		}
 	};
 
+	const keyedRecords = useMemo(
+		() => records.map((r, idx) => ({ record: r, key: recordKey(r, idx) })),
+		[records],
+	);
+
+	const visibleRecords = useMemo(() => {
+		const q = searchQuery.trim().toLowerCase();
+		if (!q) return keyedRecords;
+		return keyedRecords.filter(({ record: r }) => {
+			const full1 = `${r.last_name || ""} ${r.first_name || ""}`.toLowerCase();
+			const full2 = `${r.first_name || ""} ${r.last_name || ""}`.toLowerCase();
+			return full1.includes(q) || full2.includes(q);
+		});
+	}, [keyedRecords, searchQuery]);
+
 	if (loading) {
 		return (
 			<p className={styles.loading} role="status" aria-live="polite">
@@ -179,6 +197,29 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 	).length;
 
 	const dirtyCount = records.filter((r) => r.dirty).length;
+
+	const searchBar = (
+		<label className={styles.mySearch}>
+			<Search size={15} aria-hidden="true" />
+			<input
+				type="search"
+				value={searchQuery}
+				onChange={(e) => setSearchQuery(e.target.value)}
+				placeholder="Szukaj po imieniu lub nazwisku…"
+				aria-label="Szukaj członka po imieniu lub nazwisku"
+			/>
+			{searchQuery && (
+				<button
+					type="button"
+					className={styles.iconClear}
+					onClick={() => setSearchQuery("")}
+					aria-label="Wyczyść wyszukiwanie"
+				>
+					<X size={14} aria-hidden="true" />
+				</button>
+			)}
+		</label>
+	);
 
 	return (
 		<div className={styles.details}>
@@ -253,6 +294,7 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 								</>
 							)}
 						</button>
+						{searchBar}
 					</div>
 
 					<div className={styles.recordsScroll}>
@@ -264,60 +306,65 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 						</div>
 
 						<div className={styles.recordsList}>
-							{records.map((r, idx) => (
-								<div key={recordKey(r, idx)} className={styles.recordRow}>
-									<div className={styles.recordName}>
-										{r.last_name} {r.first_name}
-									</div>
+							{visibleRecords.length === 0 ? (
+								<p className={styles.empty}>Brak pasujących osób.</p>
+							) : (
+								visibleRecords.map(({ record: r, key }) => (
+									<div key={key} className={styles.recordRow}>
+										<div className={styles.recordName}>
+											{r.last_name} {r.first_name}
+										</div>
 
-									<div className={styles.recordStatus}>
-										{alreadyChecked ? (
-											<span
-												className={
-													r.status === "present"
-														? styles.statusBadgePresent
-														: r.status === "absent"
-															? styles.statusBadgeAbsent
-															: styles.statusBadgeExcused
-												}
-											>
-												{r.status === "present" ? (
-													<>
-														<Check size={14} aria-hidden="true" /> Obecny
-													</>
-												) : r.status === "absent" ? (
-													<>
-														<X size={14} aria-hidden="true" /> Nieobecny
-													</>
-												) : (
-													<>
-														<Minus size={14} aria-hidden="true" />{" "}
-														Usprawiedliwiony
-													</>
-												)}
-											</span>
-										) : (
-											<span className={styles.statusNotChecked}>
-												<Circle size={12} aria-hidden="true" /> nie sprawdzono
-											</span>
-										)}
-									</div>
+										<div className={styles.recordStatus}>
+											{alreadyChecked ? (
+												<span
+													className={
+														r.status === "present"
+															? styles.statusBadgePresent
+															: r.status === "absent"
+																? styles.statusBadgeAbsent
+																: styles.statusBadgeExcused
+													}
+												>
+													{r.status === "present" ? (
+														<>
+															<Check size={14} aria-hidden="true" /> Obecny
+														</>
+													) : r.status === "absent" ? (
+														<>
+															<X size={14} aria-hidden="true" /> Nieobecny
+														</>
+													) : (
+														<>
+															<Minus size={14} aria-hidden="true" />{" "}
+															Usprawiedliwiony
+														</>
+													)}
+												</span>
+											) : (
+												<span className={styles.statusNotChecked}>
+													<Circle size={12} aria-hidden="true" /> nie sprawdzono
+												</span>
+											)}
+										</div>
 
-									<div className={styles.recordLate}>
-										{alreadyChecked && r.is_late ? (
-											<>
-												<AlertTriangle size={14} aria-hidden="true" /> Spóźniony
-											</>
-										) : (
-											"—"
-										)}
-									</div>
+										<div className={styles.recordLate}>
+											{alreadyChecked && r.is_late ? (
+												<>
+													<AlertTriangle size={14} aria-hidden="true" />{" "}
+													Spóźniony
+												</>
+											) : (
+												"—"
+											)}
+										</div>
 
-									<div className={styles.recordNoteReadonly}>
-										{alreadyChecked ? r.note || "—" : "—"}
+										<div className={styles.recordNoteReadonly}>
+											{alreadyChecked ? r.note || "—" : "—"}
+										</div>
 									</div>
-								</div>
-							))}
+								))
+							)}
 						</div>
 					</div>
 
@@ -363,6 +410,7 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 						>
 							<X size={14} aria-hidden="true" /> Wyczyść
 						</button>
+						{searchBar}
 					</div>
 
 					<div className={styles.recordsScroll}>
@@ -374,9 +422,10 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 						</div>
 
 						<div className={styles.recordsList}>
-							{records.map((r, idx) => {
-								const key = recordKey(r, idx);
-								return (
+							{visibleRecords.length === 0 ? (
+								<p className={styles.empty}>Brak pasujących osób.</p>
+							) : (
+								visibleRecords.map(({ record: r, key }) => (
 									<div
 										key={key}
 										className={`${styles.recordRow} ${
@@ -450,8 +499,8 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 											}
 										/>
 									</div>
-								);
-							})}
+								))
+							)}
 						</div>
 					</div>
 
@@ -464,6 +513,12 @@ export default function MeetingDetails({ meetingId, onBack }: Props) {
 					<div className={styles.actions}>
 						<div className={styles.actionsInfo}>
 							Wybrano: <strong>{selectedCount}</strong> / {records.length}
+							{searchQuery.trim() && (
+								<>
+									{" "}
+									· widoczne: <strong>{visibleRecords.length}</strong>
+								</>
+							)}
 							{dirtyCount > 0 && (
 								<span className={styles.dirtyInfo}>
 									{" "}
