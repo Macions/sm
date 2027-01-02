@@ -2083,14 +2083,24 @@ function TaskModal({
 		return Object.keys(nextErrors).length === 0;
 	};
 
-	const handleTeamChange = (teamName: string) => {
-		const matchedTeam = teams.find((t) => t.name === teamName);
-		const coordinatorId = matchedTeam?.coordinatorId || "";
+	const resolveTeamCoordinator = (teamName?: string) => {
+		if (!teamName) return { coordinatorId: "", coordinatorName: "" };
+		const matchedTeam = teams.find(
+			(t) => t.name.trim().toLowerCase() === teamName.trim().toLowerCase(),
+		);
+		const coordinatorId = matchedTeam?.coordinatorId
+			? String(matchedTeam.coordinatorId)
+			: "";
 		const coordinatorMember = coordinatorId
-			? members.find((m) => String(m.id) === String(coordinatorId))
+			? members.find((m) => String(m.id) === coordinatorId)
 			: undefined;
 		const coordinatorName =
 			matchedTeam?.coordinatorName || coordinatorMember?.name || "";
+		return { coordinatorId, coordinatorName };
+	};
+
+	const handleTeamChange = (teamName: string) => {
+		const { coordinatorId, coordinatorName } = resolveTeamCoordinator(teamName);
 
 		setFormData((prev) => ({
 			...prev,
@@ -2100,17 +2110,16 @@ function TaskModal({
 		}));
 
 		if (coordinatorId) {
-			setSelectedUsers((prev) =>
-				prev.length === 0
-					? [
-							{
-								id: String(coordinatorId),
-								name: coordinatorName || "Koordynator",
-							},
-						]
-					: prev,
-			);
+			setSelectedUsers([
+				{
+					id: coordinatorId,
+					name: coordinatorName || "Koordynator",
+				},
+			]);
+		} else {
+			setSelectedUsers([]);
 		}
+
 		if (errors.assignedGroup) {
 			setErrors((prev) => ({ ...prev, assignedGroup: "" }));
 		}
@@ -2128,29 +2137,36 @@ function TaskModal({
 				| "role"
 				| "project") || "user";
 
-		const matchedTeam =
+		const resolvedTeamCoord =
 			assignedType === "team"
-				? teams.find((t) => t.name === formData.assignedGroup)
-				: undefined;
+				? resolveTeamCoordinator(formData.assignedGroup)
+				: { coordinatorId: "", coordinatorName: "" };
 
 		const coordinatorId =
-			formData.coordinatorId || matchedTeam?.coordinatorId || "";
+			assignedType === "team"
+				? resolvedTeamCoord.coordinatorId || formData.coordinatorId || ""
+				: formData.coordinatorId || "";
+
 		const coordinatorName =
-			formData.coordinatorName ||
-			matchedTeam?.coordinatorName ||
-			(coordinatorId
-				? members.find((m) => String(m.id) === String(coordinatorId))?.name
-				: "") ||
-			"";
+			assignedType === "team"
+				? resolvedTeamCoord.coordinatorName ||
+					(coordinatorId
+						? members.find((m) => String(m.id) === String(coordinatorId))?.name
+						: "") ||
+					formData.coordinatorName ||
+					""
+				: formData.coordinatorName || "";
 
 		const effectiveUsers =
-			assignedType === "team" && selectedUsers.length === 0 && coordinatorId
-				? [
-						{
-							id: String(coordinatorId),
-							name: coordinatorName || "Koordynator",
-						},
-					]
+			assignedType === "team"
+				? coordinatorId
+					? [
+							{
+								id: String(coordinatorId),
+								name: coordinatorName || "Koordynator",
+							},
+						]
+					: []
 				: selectedUsers;
 
 		const saveData: Task = {
@@ -2160,11 +2176,15 @@ function TaskModal({
 			status: (formData.status as TaskStatus) || "todo",
 			priority: (formData.priority as TaskPriority) || "medium",
 			assignedTo:
-				coordinatorId ||
-				(effectiveUsers.length > 0 ? effectiveUsers[0].id : ""),
+				assignedType === "team"
+					? coordinatorId || ""
+					: coordinatorId ||
+						(effectiveUsers.length > 0 ? effectiveUsers[0].id : ""),
 			assignedToName:
-				coordinatorName ||
-				(effectiveUsers.length > 0 ? effectiveUsers[0].name : "Nieznany"),
+				assignedType === "team"
+					? coordinatorName || "Nieprzypisany koordynator"
+					: coordinatorName ||
+						(effectiveUsers.length > 0 ? effectiveUsers[0].name : "Nieznany"),
 			assignedUsers: effectiveUsers.map((u) => u.id),
 			coordinatorId: coordinatorId || undefined,
 			coordinatorName: coordinatorName || undefined,
@@ -3447,19 +3467,53 @@ export default function Tasks() {
 					? currentUser.pillarName
 					: task.pillar || null;
 
+			const matchedTeam =
+				task.assignedType === "team" && task.assignedGroup
+					? teams.find(
+							(t) =>
+								t.name.trim().toLowerCase() ===
+								task.assignedGroup!.trim().toLowerCase(),
+						)
+					: undefined;
+
+			const resolvedCoordinatorId =
+				task.assignedType === "team"
+					? matchedTeam?.coordinatorId
+						? String(matchedTeam.coordinatorId)
+						: task.coordinatorId || ""
+					: task.coordinatorId || "";
+
+			const resolvedCoordinatorName =
+				task.assignedType === "team"
+					? matchedTeam?.coordinatorName ||
+						(resolvedCoordinatorId
+							? members.find(
+									(m) => String(m.id) === String(resolvedCoordinatorId),
+								)?.name
+							: "") ||
+						task.coordinatorName ||
+						""
+					: task.coordinatorName || "";
+
 			const effectiveAssignedUsers =
-				task.assignedUsers && task.assignedUsers.length > 0
-					? task.assignedUsers
-					: task.coordinatorId
-						? [String(task.coordinatorId)]
-						: task.assignedType === "team" && currentUser.id
-							? [String(currentUser.id)]
+				task.assignedType === "team"
+					? resolvedCoordinatorId
+						? [String(resolvedCoordinatorId)]
+						: []
+					: task.assignedUsers && task.assignedUsers.length > 0
+						? task.assignedUsers
+						: resolvedCoordinatorId
+							? [String(resolvedCoordinatorId)]
 							: [];
 
 			const effectiveAssignedTo =
-				task.assignedTo ||
-				task.coordinatorId ||
-				(effectiveAssignedUsers.length > 0 ? effectiveAssignedUsers[0] : "");
+				task.assignedType === "team"
+					? resolvedCoordinatorId
+					: task.assignedTo ||
+						resolvedCoordinatorId ||
+						(effectiveAssignedUsers.length > 0
+							? effectiveAssignedUsers[0]
+							: "");
 
 			if (
 				task.isRecurring &&
@@ -3480,8 +3534,8 @@ export default function Tasks() {
 						assignedUsers: effectiveAssignedUsers,
 						assignedType: task.assignedType || "user",
 						assignedGroup: task.assignedGroup || null,
-						coordinatorId: task.coordinatorId || null,
-						coordinatorName: task.coordinatorName || null,
+						coordinatorId: resolvedCoordinatorId || null,
+						coordinatorName: resolvedCoordinatorName || null,
 					}),
 				});
 
@@ -3514,8 +3568,8 @@ export default function Tasks() {
 				feedbackType: task.feedbackType || "text",
 				assignedType: task.assignedType || "user",
 				assignedGroup: task.assignedGroup || null,
-				coordinatorId: task.coordinatorId || null,
-				coordinatorName: task.coordinatorName || null,
+				coordinatorId: resolvedCoordinatorId || null,
+				coordinatorName: resolvedCoordinatorName || null,
 				isRecurring: task.isRecurring || false,
 				recurrencePattern: task.recurrencePattern || "weekly",
 				recurrenceEndDate: task.recurrenceEndDate || null,
@@ -3564,7 +3618,6 @@ export default function Tasks() {
 			);
 		}
 	};
-
 	const handleStatusChange = useCallback(
 		async (task: Task, newStatus: TaskStatus, userId?: string) => {
 			const targetUserId = userId || currentUser.id;

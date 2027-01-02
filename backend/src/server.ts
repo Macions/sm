@@ -3538,13 +3538,45 @@ app.get("/api/teams", authMiddleware, async (req: any, res) => {
 			select: {
 				id: true,
 				name: true,
+				members: {
+					where: {
+						is_leader: true,
+					},
+					select: {
+						user_id: true,
+						user: {
+							select: {
+								id: true,
+								first_name: true,
+								last_name: true,
+							},
+						},
+					},
+				},
 			},
 			orderBy: {
 				name: "asc",
 			},
 		});
 
-		res.json(teams);
+		const result = teams.map((team: any) => {
+			const leaderMember = team.members?.[0];
+			const leaderUser = leaderMember?.user;
+			const coordinatorId = leaderUser?.id ?? leaderMember?.user_id ?? null;
+			const coordinatorName = leaderUser
+				? `${leaderUser.first_name || ""} ${leaderUser.last_name || ""}`.trim() ||
+					null
+				: null;
+
+			return {
+				id: team.id,
+				name: team.name,
+				coordinator_id: coordinatorId,
+				coordinator_name: coordinatorName,
+			};
+		});
+
+		res.json(result);
 	} catch (error) {
 		res.status(500).json({ error: "Nie udało się pobrać zespołów" });
 	}
@@ -3917,14 +3949,39 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 	try {
 		const userId = req.user?.id;
 		const userRole = req.user?.role;
-		const isLeader = req.user?.isLeader || false;
 		const parsedUserId = parseInt(userId, 10);
 
-		console.log(" [TASKS] === START ===");
-		console.log(" [TASKS] User ID:", userId);
-		console.log(" [TASKS] User Role:", userRole);
-		console.log(" [TASKS] Is Leader:", isLeader);
-		console.log(" [TASKS] Full req.user:", JSON.stringify(req.user, null, 2));
+		const allTeamLeaders = await prisma.teamMember.findMany({
+			where: { is_leader: true },
+			include: {
+				team: true,
+				user: {
+					select: {
+						id: true,
+						first_name: true,
+						last_name: true,
+					},
+				},
+			},
+		});
+
+		const teamCoordinatorByName = new Map<
+			string,
+			{ coordinatorId: string; coordinatorName: string }
+		>();
+		for (const tm of allTeamLeaders as any[]) {
+			const teamName = tm.team?.name?.trim();
+			if (!teamName || !tm.user) continue;
+			const key = teamName.toLowerCase();
+			if (!teamCoordinatorByName.has(key)) {
+				teamCoordinatorByName.set(key, {
+					coordinatorId: String(tm.user.id),
+					coordinatorName:
+						`${tm.user.first_name || ""} ${tm.user.last_name || ""}`.trim() ||
+						"Koordynator",
+				});
+			}
+		}
 
 		let whereCondition: any = {};
 
@@ -3932,12 +3989,8 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 			whereCondition = {};
 		} else {
 			const userTeams = await prisma.teamMember.findMany({
-				where: {
-					user_id: parsedUserId,
-				},
-				include: {
-					team: true,
-				},
+				where: { user_id: parsedUserId },
+				include: { team: true },
 			});
 
 			const userTeamNames = Array.from(
@@ -3945,6 +3998,20 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 					userTeams.map((tm: any) => tm.team?.name?.trim()).filter(Boolean),
 				),
 			);
+
+			const leaderTeamNames = Array.from(
+				new Set(
+					userTeams
+						.filter((tm: any) => tm.is_leader === true)
+						.map((tm: any) => tm.team?.name?.trim())
+						.filter(Boolean),
+				),
+			);
+
+			const pillarNames = leaderTeamNames
+				.filter((name) => name.includes("Filar"))
+				.map((name) => name.replace("Filar ", "").trim())
+				.filter(Boolean);
 
 			const teamTaskFilter =
 				userTeamNames.length > 0
@@ -3956,32 +4023,19 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 						]
 					: [];
 
-			if (isLeader === true) {
-				const leaderTeams = userTeams.filter(
-					(tm: any) =>
-						tm.is_leader === true && tm.team?.name?.includes("Filar"),
-				);
+			const leaderTeamFilter =
+				leaderTeamNames.length > 0
+					? [
+							{
+								assigned_type: "team",
+								assigned_group: { in: leaderTeamNames },
+							},
+						]
+					: [];
 
-				console.log(" [TASKS] Leader Teams found:", leaderTeams.length);
-				console.log(
-					" [TASKS] Leader Teams (raw):",
-					JSON.stringify(leaderTeams, null, 2),
-				);
-
-				const pillarNames = leaderTeams
-					.map((tm: any) => tm.team?.name?.replace("Filar ", "").trim())
-					.filter(Boolean);
-
-				console.log(" [TASKS] Pillar Names (after replace):", pillarNames);
-
-				if (pillarNames.length > 0) {
-					console.log(
-						" [TASKS] Building WHERE condition for coordinator with pillars:",
-						pillarNames,
-					);
-
-					whereCondition = {
-						OR: [
+			const pillarFilter =
+				pillarNames.length > 0
+					? [
 							...pillarNames.map((name) => ({
 								pillar: { contains: name },
 							})),
@@ -3989,178 +4043,83 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 								assigned_type: "pillar",
 								assigned_group: { in: pillarNames },
 							},
-							...teamTaskFilter,
-							{ assigned_to: parsedUserId },
-							{
-								assigned_users: {
-									contains: `"${userId}"`,
-								},
-							},
-							{ created_by: parsedUserId },
-						],
-					};
+						]
+					: [];
 
-					console.log(
-						" [TASKS] WHERE condition (coordinator):",
-						JSON.stringify(whereCondition, null, 2),
-					);
-				} else {
-					console.log(
-						" [TASKS] No pillar teams found, using basic + team filter",
-					);
-
-					whereCondition = {
-						OR: [
-							...teamTaskFilter,
-							{ assigned_to: parsedUserId },
-							{
-								assigned_users: {
-									contains: `"${userId}"`,
-								},
-							},
-							{ created_by: parsedUserId },
-						],
-					};
-
-					console.log(
-						" [TASKS] WHERE condition (basic):",
-						JSON.stringify(whereCondition, null, 2),
-					);
-				}
-			} else {
-				console.log(" [TASKS] Regular member - team + own + created tasks");
-
-				whereCondition = {
-					OR: [
-						...teamTaskFilter,
-						{ assigned_to: parsedUserId },
-						{
-							assigned_users: {
-								contains: `"${userId}"`,
-							},
-						},
-						{
-							assigned_users: {
-								contains: `${userId}`,
-							},
-						},
-						{ created_by: parsedUserId },
-					],
-				};
-
-				console.log(
-					" [TASKS] WHERE condition (member):",
-					JSON.stringify(whereCondition, null, 2),
-				);
-			}
+			whereCondition = {
+				OR: [
+					...pillarFilter,
+					...teamTaskFilter,
+					...leaderTeamFilter,
+					{ assigned_to: parsedUserId },
+					{ assigned_users: { contains: `"${userId}"` } },
+					{ assigned_users: { contains: `${userId}` } },
+					{ created_by: parsedUserId },
+				],
+			};
 		}
-
-		console.log(" [TASKS] Query params:", req.query);
 
 		if (userRole !== "admin" && userRole !== "board") {
 			if (req.query.leaderId) {
-				console.log(" [TASKS] Filtering by leaderId:", req.query.leaderId);
-
 				const leaderId = parseInt(req.query.leaderId as string, 10);
 				const leaderTeams = await prisma.teamMember.findMany({
-					where: {
-						user_id: leaderId,
-						is_leader: true,
-						team: {
-							name: { contains: "Filar" },
-						},
-					},
-					include: {
-						team: true,
-					},
+					where: { user_id: leaderId, is_leader: true },
+					include: { team: true },
 				});
 
-				const pillarNames = leaderTeams
-					.map((tm: any) => tm.team?.name?.replace("Filar ", "").trim())
+				const leaderTeamNames = leaderTeams
+					.map((tm: any) => tm.team?.name?.trim())
 					.filter(Boolean);
 
-				console.log(" [TASKS] Leader teams for leaderId:", pillarNames);
+				const pillarNames = leaderTeamNames
+					.filter((name: string) => name.includes("Filar"))
+					.map((name: string) => name.replace("Filar ", "").trim())
+					.filter(Boolean);
 
+				const orConditions: any[] = [{ assigned_to: leaderId }];
 				if (pillarNames.length > 0) {
-					whereCondition = {
-						OR: [
-							{
-								assigned_type: "pillar",
-								assigned_group: { in: pillarNames },
-							},
-							{ assigned_to: leaderId },
-						],
-					};
-				} else {
-					whereCondition = { assigned_to: leaderId };
+					orConditions.push({
+						assigned_type: "pillar",
+						assigned_group: { in: pillarNames },
+					});
 				}
-
-				console.log(
-					" [TASKS] WHERE after leaderId filter:",
-					JSON.stringify(whereCondition, null, 2),
-				);
+				if (leaderTeamNames.length > 0) {
+					orConditions.push({
+						assigned_type: "team",
+						assigned_group: { in: leaderTeamNames },
+					});
+				}
+				whereCondition = { OR: orConditions };
 			}
 
 			if (req.query.userId && !req.query.leaderId) {
-				console.log(" [TASKS] Filtering by userId:", req.query.userId);
+				const targetUserId = parseInt(req.query.userId as string, 10);
 				whereCondition = {
-					assigned_to: parseInt(req.query.userId as string, 10),
+					OR: [
+						{ assigned_to: targetUserId },
+						{ assigned_users: { contains: `"${targetUserId}"` } },
+					],
 				};
-				console.log(
-					" [TASKS] WHERE after userId filter:",
-					JSON.stringify(whereCondition, null, 2),
-				);
 			}
 		}
-
-		console.log(
-			" [TASKS] Final WHERE condition:",
-			JSON.stringify(whereCondition, null, 2),
-		);
 
 		const tasks = await prisma.task.findMany({
 			where: whereCondition,
 			include: {
 				assignedTo: {
-					select: {
-						id: true,
-						first_name: true,
-						last_name: true,
-						email: true,
-					},
+					select: { id: true, first_name: true, last_name: true, email: true },
 				},
 				createdBy: {
-					select: {
-						id: true,
-						first_name: true,
-						last_name: true,
-						email: true,
-					},
+					select: { id: true, first_name: true, last_name: true, email: true },
 				},
-				project: {
-					select: {
-						id: true,
-						name: true,
-						pillar: true,
-					},
-				},
+				project: { select: { id: true, name: true, pillar: true } },
 				comments: {
 					include: {
-						user: {
-							select: {
-								id: true,
-								first_name: true,
-								last_name: true,
-							},
-						},
+						user: { select: { id: true, first_name: true, last_name: true } },
 					},
 				},
 				ratedBy: {
-					select: {
-						id: true,
-						first_name: true,
-						last_name: true,
-					},
+					select: { id: true, first_name: true, last_name: true },
 				},
 				assignees: {
 					include: {
@@ -4175,99 +4134,87 @@ app.get("/api/tasks", authMiddleware, async (req: any, res) => {
 					},
 				},
 			},
-			orderBy: {
-				created_at: "desc",
-			},
+			orderBy: { created_at: "desc" },
 		});
 
-		console.log(" [TASKS]  Tasks found:", tasks.length);
-		console.log(
-			" [TASKS] Task IDs:",
-			tasks.map((t: any) => t.id),
-		);
-		console.log(
-			" [TASKS] Task pillars:",
-			tasks.map((t: any) => ({
-				id: t.id,
-				pillar: t.pillar,
-				assigned_to: t.assigned_to,
-			})),
-		);
+		const mappedTasks = tasks.map((task: any) => {
+			const groupKey = task.assigned_group?.trim()?.toLowerCase();
+			const teamCoord =
+				task.assigned_type === "team" && groupKey
+					? teamCoordinatorByName.get(groupKey)
+					: undefined;
 
-		const mappedTasks = tasks.map((task: any) => ({
-			id: task.id.toString(),
-			title: task.title,
-			description: task.description,
-			status: task.status || "todo",
-			priority: task.priority || "medium",
-			assignedTo: task.assigned_to?.toString() || "",
-			assignedToName: task.assignedTo
-				? `${task.assignedTo.first_name || ""} ${task.assignedTo.last_name || ""}`.trim()
-				: "Nieprzypisany",
-			assignedUsers: task.assigned_users ? JSON.parse(task.assigned_users) : [],
-			createdBy: task.created_by?.toString() || "",
-			createdByName: task.createdBy
-				? `${task.createdBy.first_name || ""} ${task.createdBy.last_name || ""}`.trim()
-				: "Nieznany",
-			projectId: task.project_id?.toString() || null,
-			projectName: task.project?.name || null,
-			projectPillar: task.project?.pillar || null,
-			pillar: task.pillar || null,
-			assignedType: task.assigned_type || "user",
-			assignedGroup: task.assigned_group || null,
-			dueDate: task.due_date?.toISOString() || "",
-			createdAt: task.created_at.toISOString(),
-			updatedAt: task.updated_at.toISOString(),
-			tags: task.tags ? JSON.parse(task.tags) : [],
-			requiresFeedback: task.requires_feedback || false,
-			feedbackType: task.feedback_type || "text",
-			feedbackText: task.feedback_text || null,
-			feedbackFile: task.feedback_file || null,
-			feedbackFileName: task.feedback_file_name || null,
-			feedbackFileSize: task.feedback_file_size || null,
-			feedbackFileType: task.feedback_file_type || null,
-			feedbackSubmittedAt: task.feedback_submitted_at?.toISOString() || null,
-			attachments: task.attachments ? JSON.parse(task.attachments) : [],
-			comments:
-				task.comments?.map((c: any) => ({
-					id: c.id.toString(),
-					userId: c.user_id.toString(),
-					userName: c.user
-						? `${c.user.first_name || ""} ${c.user.last_name || ""}`.trim()
-						: "Nieznany",
-					content: c.content,
-					createdAt: c.created_at.toISOString(),
-				})) || [],
-			rating: task.rating ?? null,
-			rating_comment: task.rating_comment ?? null,
-			rated_at: task.rated_at?.toISOString() ?? null,
-			rated_by: task.rated_by?.toString() ?? null,
-			rated_by_name: task.ratedBy
-				? `${task.ratedBy.first_name || ""} ${task.ratedBy.last_name || ""}`.trim()
-				: null,
-			assignees:
-				task.assignees?.map((a: any) => ({
-					id: a.id.toString(),
-					userId: a.user_id.toString(),
-					userName: a.user
-						? `${a.user.first_name || ""} ${a.user.last_name || ""}`.trim()
-						: "Nieznany",
-					status: a.status,
-					startedAt: a.started_at?.toISOString() || null,
-					completedAt: a.completed_at?.toISOString() || null,
-				})) || [],
-		}));
-
-		console.log(" [TASKS] === END ===");
-		console.log(" [TASKS] Returning:", mappedTasks.length, "tasks");
-		console.log(
-			" [TASKS] First task IDs:",
-			mappedTasks.slice(0, 5).map((t: any) => t.id),
-		);
+			return {
+				id: task.id.toString(),
+				title: task.title,
+				description: task.description,
+				status: task.status || "todo",
+				priority: task.priority || "medium",
+				assignedTo: task.assigned_to?.toString() || "",
+				assignedToName: task.assignedTo
+					? `${task.assignedTo.first_name || ""} ${task.assignedTo.last_name || ""}`.trim()
+					: "Nieprzypisany",
+				assignedUsers: task.assigned_users
+					? JSON.parse(task.assigned_users)
+					: [],
+				createdBy: task.created_by?.toString() || "",
+				createdByName: task.createdBy
+					? `${task.createdBy.first_name || ""} ${task.createdBy.last_name || ""}`.trim()
+					: "Nieznany",
+				projectId: task.project_id?.toString() || null,
+				projectName: task.project?.name || null,
+				projectPillar: task.project?.pillar || null,
+				pillar: task.pillar || null,
+				assignedType: task.assigned_type || "user",
+				assignedGroup: task.assigned_group || null,
+				coordinatorId: teamCoord?.coordinatorId || null,
+				coordinatorName: teamCoord?.coordinatorName || null,
+				dueDate: task.due_date?.toISOString() || "",
+				createdAt: task.created_at.toISOString(),
+				updatedAt: task.updated_at.toISOString(),
+				tags: task.tags ? JSON.parse(task.tags) : [],
+				requiresFeedback: task.requires_feedback || false,
+				feedbackType: task.feedback_type || "text",
+				feedbackText: task.feedback_text || null,
+				feedbackFile: task.feedback_file || null,
+				feedbackFileName: task.feedback_file_name || null,
+				feedbackFileSize: task.feedback_file_size || null,
+				feedbackFileType: task.feedback_file_type || null,
+				feedbackSubmittedAt: task.feedback_submitted_at?.toISOString() || null,
+				attachments: task.attachments ? JSON.parse(task.attachments) : [],
+				comments:
+					task.comments?.map((c: any) => ({
+						id: c.id.toString(),
+						userId: c.user_id.toString(),
+						userName: c.user
+							? `${c.user.first_name || ""} ${c.user.last_name || ""}`.trim()
+							: "Nieznany",
+						content: c.content,
+						createdAt: c.created_at.toISOString(),
+					})) || [],
+				rating: task.rating ?? null,
+				rating_comment: task.rating_comment ?? null,
+				rated_at: task.rated_at?.toISOString() ?? null,
+				rated_by: task.rated_by?.toString() ?? null,
+				rated_by_name: task.ratedBy
+					? `${task.ratedBy.first_name || ""} ${task.ratedBy.last_name || ""}`.trim()
+					: null,
+				assignees:
+					task.assignees?.map((a: any) => ({
+						id: a.id.toString(),
+						userId: a.user_id.toString(),
+						userName: a.user
+							? `${a.user.first_name || ""} ${a.user.last_name || ""}`.trim()
+							: "Nieznany",
+						status: a.status,
+						startedAt: a.started_at?.toISOString() || null,
+						completedAt: a.completed_at?.toISOString() || null,
+					})) || [],
+			};
+		});
 
 		res.json(mappedTasks);
 	} catch (error) {
-		console.error(" [TASKS] ERROR:", error);
 		logger.error(" Błąd pobierania zadań:", error);
 		res.status(500).json({ error: "Nie udało się pobrać zadań" });
 	}
@@ -9750,9 +9697,11 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 			assigned_type,
 			assignedGroup,
 			assigned_group,
+			coordinatorId,
+			coordinator_id,
 		} = req.body;
 
-		if (!title || !assignedTo || !dueDate) {
+		if (!title || !dueDate) {
 			return res
 				.status(400)
 				.json({ error: "Wszystkie wymagane pola muszą być wypełnione" });
@@ -9766,10 +9715,90 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 				? rawAssignedGroup.trim() || null
 				: null;
 
-		const parsedAssignedTo = parseInt(String(assignedTo), 10);
+		let teamLeaderId: number | null = null;
+		if (resolvedAssignedType === "team" && resolvedAssignedGroup) {
+			const matchedTeam = await prisma.team.findFirst({
+				where: {
+					name: resolvedAssignedGroup,
+				},
+				select: { id: true },
+			});
+
+			const teamIdToLookup = matchedTeam?.id
+				? matchedTeam.id
+				: (() => {
+						const allTeamsPromise = prisma.team.findMany({
+							select: { id: true, name: true },
+						});
+						return allTeamsPromise;
+					})();
+
+			let targetTeamId: number | null = matchedTeam?.id ?? null;
+			if (!targetTeamId) {
+				const allTeams = await prisma.team.findMany({
+					select: { id: true, name: true },
+				});
+				const needle = resolvedAssignedGroup.trim().toLowerCase();
+				const found = allTeams.find(
+					(t: any) =>
+						String(t.name || "")
+							.trim()
+							.toLowerCase() === needle,
+				);
+				targetTeamId = found?.id ?? null;
+			}
+
+			if (targetTeamId) {
+				const teamLeader = await prisma.teamMember.findFirst({
+					where: {
+						team_id: targetTeamId,
+						is_leader: true,
+					},
+					select: { user_id: true },
+				});
+				if (teamLeader?.user_id) {
+					teamLeaderId = Number(teamLeader.user_id);
+				}
+			}
+		}
+
+		const explicitCoordinatorId = coordinatorId ?? coordinator_id ?? null;
+		const parsedCoordinatorId =
+			explicitCoordinatorId !== null && explicitCoordinatorId !== ""
+				? parseInt(String(explicitCoordinatorId), 10)
+				: NaN;
+
+		const resolvedCoordinatorId =
+			resolvedAssignedType === "team"
+				? (teamLeaderId ??
+					(!Number.isNaN(parsedCoordinatorId) ? parsedCoordinatorId : null))
+				: !Number.isNaN(parsedCoordinatorId)
+					? parsedCoordinatorId
+					: null;
+
+		const rawAssignedTo =
+			resolvedAssignedType === "team" && resolvedCoordinatorId
+				? resolvedCoordinatorId
+				: assignedTo;
+
+		const parsedAssignedTo = parseInt(String(rawAssignedTo ?? ""), 10);
 		if (Number.isNaN(parsedAssignedTo)) {
 			return res.status(400).json({ error: "Nieprawidłowy wykonawca" });
 		}
+
+		const baseAssignedUsers: (string | number)[] =
+			Array.isArray(assignedUsers) && assignedUsers.length > 0
+				? assignedUsers
+				: [parsedAssignedTo];
+
+		const normalizedAssignedUsers: string[] =
+			resolvedAssignedType === "team" && resolvedCoordinatorId
+				? [String(resolvedCoordinatorId)]
+				: Array.from(
+						new Set(
+							baseAssignedUsers.map((id) => String(id).trim()).filter(Boolean),
+						),
+					);
 
 		// 1. Utwórz zadanie
 		const task = await prisma.task.create({
@@ -9779,7 +9808,10 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 				status: status || "todo",
 				priority: priority || "medium",
 				assigned_to: parsedAssignedTo,
-				assigned_users: assignedUsers ? JSON.stringify(assignedUsers) : null,
+				assigned_users:
+					normalizedAssignedUsers.length > 0
+						? JSON.stringify(normalizedAssignedUsers)
+						: null,
 				created_by: parseInt(String(userId), 10),
 				project_id: projectId ? parseInt(String(projectId), 10) : null,
 				due_date: new Date(dueDate),
@@ -9792,28 +9824,30 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 			},
 		});
 
-		const allUserIds: (string | number)[] =
-			assignedUsers && assignedUsers.length > 0
-				? (assignedUsers as (string | number)[])
-				: [assignedTo];
-
-		if (allUserIds.length > 1) {
+		if (normalizedAssignedUsers.length > 1) {
 			await prisma.taskAssignee.createMany({
-				data: allUserIds.map((uid) => ({
+				data: normalizedAssignedUsers.map((uid) => ({
 					task_id: task.id,
-					user_id: parseInt(String(uid), 10),
+					user_id: parseInt(uid, 10),
 					status: "todo",
 				})),
 			});
 		}
 
-		// 2. Wyślij maile do wszystkich przypisanych (w tle)
+		// 2. Wyślij maile do koordynatora / przypisanych (w tle)
 		try {
-			const uniqueUserIds: number[] = Array.from(
-				new Set(allUserIds.map((id) => parseInt(String(id), 10))),
-			).filter((id) => !Number.isNaN(id));
+			const mailTargetIds: number[] =
+				resolvedAssignedType === "team" && resolvedCoordinatorId
+					? [resolvedCoordinatorId]
+					: Array.from(
+							new Set([
+								parsedAssignedTo,
+								...normalizedAssignedUsers.map((id) => parseInt(id, 10)),
+							]),
+						).filter((id) => !Number.isNaN(id));
+
 			const recipients = await prisma.user.findMany({
-				where: { id: { in: uniqueUserIds } },
+				where: { id: { in: mailTargetIds } },
 				select: { id: true, first_name: true, email: true },
 			});
 
@@ -9860,6 +9894,9 @@ app.post("/api/tasks", authMiddleware, async (req: any, res) => {
 			feedbackType: task.feedback_type || "text",
 			assignedType: task.assigned_type || "user",
 			assignedGroup: task.assigned_group || null,
+			coordinatorId: resolvedCoordinatorId
+				? String(resolvedCoordinatorId)
+				: null,
 			pillar: task.pillar || null,
 		});
 	} catch (error) {
