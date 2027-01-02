@@ -14889,7 +14889,7 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 			return res.status(403).json({ error: "Brak uprawnień" });
 		}
 
-		// Filtry okresu dla frekwencji (na podstawie att_meetings.meeting_date)
+		// Filtry okresu dla frekwencji (na podstawie attendance_meetings.meeting_date)
 		const rawPeriod = String(req.query.period || "all").toLowerCase();
 		const allowedPeriods = new Set(["all", "year", "month", "range"]);
 		const period = allowedPeriods.has(rawPeriod) ? rawPeriod : "all";
@@ -15006,10 +15006,21 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 			},
 		});
 
-		// 2. Frekwencja z bazy SM_Frekwencja (mysql2)
-		// Tylko jeśli to filar (zawiera "Filar") – inne zespoły nie mają frekwencji
-		let attendanceByEmail: Record<string, any> = {};
-		let availableYears: number[] = [];
+		// 2. Mapowanie zespołu na filar(y) w głównej bazie SM
+		const pillars = await prisma.attendancePillar.findMany({
+			where: {
+				OR: [
+					{ teamId: teamIdToUse },
+					...(team.name.startsWith("Filar ")
+						? [{ name: team.name.replace("Filar ", "").trim() }]
+						: []),
+				],
+			},
+			select: { id: true, name: true, teamId: true },
+		});
+
+		const pillarIds = pillars.map((p) => p.id);
+		const hasAttendance = pillarIds.length > 0;
 
 		const appliedFilter = {
 			period,
@@ -15019,85 +15030,89 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 			to: period === "range" ? toDate : null,
 		};
 
-		if (team.name.startsWith("Filar ")) {
-			const pillarName = team.name.replace("Filar ", "").trim();
-			let connection;
-			try {
-				connection = await getFrekwencjaConnection();
+		const statsByUserId = new Map<
+			number,
+			{
+				total_meetings: number;
+				present_count: number;
+				absent_count: number;
+				excused_count: number;
+				attendance_percentage: number;
+			}
+		>();
+		let availableYears: number[] = [];
 
-				// Dostępne lata spotkań dla tego filaru (do selecta na froncie)
-				const [yearRows] = await connection.execute(
-					`
-					SELECT DISTINCT YEAR(mt.meeting_date) AS yr
-					FROM att_pillars p
-					JOIN att_meetings mt ON mt.pillar_id = p.id
-					WHERE p.name = ? AND mt.meeting_date IS NOT NULL
-					ORDER BY yr DESC
-					`,
-					[pillarName],
+		if (hasAttendance) {
+			const allMeetings = await prisma.attendanceMeeting.findMany({
+				where: {
+					pillarId: { in: pillarIds },
+					attendanceChecked: true,
+				},
+				select: { id: true, meetingDate: true },
+			});
+
+			availableYears = Array.from(
+				new Set(
+					allMeetings
+						.map((m) => m.meetingDate.getUTCFullYear())
+						.filter((yr) => Number.isFinite(yr)),
+				),
+			).sort((a, b) => b - a);
+
+			let rangeStart: Date | null = null;
+			let rangeEnd: Date | null = null;
+
+			if (period === "year" && year) {
+				rangeStart = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
+				rangeEnd = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+			} else if (period === "month" && year && month) {
+				rangeStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
+				const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+				rangeEnd = new Date(
+					Date.UTC(year, month - 1, lastDay, 23, 59, 59, 999),
 				);
-				availableYears = (yearRows as any[])
-					.map((r) => Number(r.yr))
-					.filter((yr) => Number.isFinite(yr));
+			} else if (period === "range" && fromDate && toDate) {
+				rangeStart = new Date(`${fromDate}T00:00:00.000Z`);
+				rangeEnd = new Date(`${toDate}T23:59:59.999Z`);
+			}
 
-				const conditions: string[] = ["p.name = ?"];
-				const params: any[] = [pillarName];
+			const filteredMeetingIds = allMeetings
+				.filter((m) => {
+					if (!rangeStart || !rangeEnd) return true;
+					return m.meetingDate >= rangeStart && m.meetingDate <= rangeEnd;
+				})
+				.map((m) => m.id);
 
-				if (period === "year" && year) {
-					conditions.push("mt.meeting_date >= ? AND mt.meeting_date <= ?");
-					params.push(`${year}-01-01`, `${year}-12-31`);
-				} else if (period === "month" && year && month) {
-					const mm = String(month).padStart(2, "0");
-					const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-					conditions.push("mt.meeting_date >= ? AND mt.meeting_date <= ?");
-					params.push(
-						`${year}-${mm}-01`,
-						`${year}-${mm}-${String(lastDay).padStart(2, "0")}`,
-					);
-				} else if (period === "range" && fromDate && toDate) {
-					conditions.push("mt.meeting_date >= ? AND mt.meeting_date <= ?");
-					params.push(fromDate, toDate);
+			if (filteredMeetingIds.length > 0) {
+				const records = await prisma.attendanceRecord.findMany({
+					where: { meetingId: { in: filteredMeetingIds } },
+					select: { userId: true, status: true },
+				});
+
+				for (const r of records) {
+					const cur = statsByUserId.get(r.userId) ?? {
+						total_meetings: 0,
+						present_count: 0,
+						absent_count: 0,
+						excused_count: 0,
+						attendance_percentage: 0,
+					};
+					cur.total_meetings += 1;
+					const status = String(r.status).toLowerCase();
+					if (status === "present") cur.present_count += 1;
+					else if (status === "excused") cur.excused_count += 1;
+					else cur.absent_count += 1;
+					statsByUserId.set(r.userId, cur);
 				}
 
-				const [rows] = await connection.execute(
-					`
-					SELECT
-						m.id,
-						m.email,
-						COUNT(a.id) AS total_meetings,
-						SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present_count,
-						SUM(CASE WHEN a.status = 'absent'  THEN 1 ELSE 0 END) AS absent_count,
-						SUM(CASE WHEN a.status = 'excused' THEN 1 ELSE 0 END) AS excused_count,
-						ROUND(
-							SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END)
-							/ NULLIF(COUNT(a.id), 0) * 100,
-							2
-						) AS attendance_percentage
-					FROM att_pillars p
-					JOIN att_meetings mt        ON mt.pillar_id = p.id
-					LEFT JOIN att_attendance a  ON a.meeting_id = mt.id
-					LEFT JOIN att_members m     ON m.id = a.member_id
-					WHERE ${conditions.join(" AND ")}
-					GROUP BY m.id, m.email
-					`,
-					params,
-				);
-
-				(rows as any[]).forEach((r) => {
-					if (r.email) {
-						attendanceByEmail[r.email.toLowerCase().trim()] = {
-							total_meetings: Number(r.total_meetings ?? 0),
-							present_count: Number(r.present_count ?? 0),
-							absent_count: Number(r.absent_count ?? 0),
-							excused_count: Number(r.excused_count ?? 0),
-							attendance_percentage: Number(r.attendance_percentage ?? 0),
-						};
-					}
-				});
-			} catch (dbError) {
-				logger.error("[MY-TEAM] Błąd frekwencji:", dbError);
-			} finally {
-				if (connection) await connection.end();
+				for (const [, stat] of statsByUserId.entries()) {
+					stat.attendance_percentage =
+						stat.total_meetings > 0
+							? Number(
+									((stat.present_count / stat.total_meetings) * 100).toFixed(2),
+								)
+							: 0;
+				}
 			}
 		}
 
@@ -15106,8 +15121,7 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 			.filter((tm: any) => tm.user)
 			.map((tm: any) => {
 				const u = tm.user;
-				const emailKey = (u.email || "").toLowerCase().trim();
-				const att = attendanceByEmail[emailKey] || null;
+				const att = statsByUserId.get(u.id) || null;
 
 				return {
 					id: u.id,
@@ -15120,27 +15134,19 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 					status: u.status || null,
 					role_in_team: tm.role || null,
 					is_leader: tm.is_leader || false,
-					attendance: att
-						? {
-								total_meetings: att.total_meetings,
-								present_count: att.present_count,
-								absent_count: att.absent_count,
-								excused_count: att.excused_count,
-								attendance_percentage: att.attendance_percentage,
-							}
-						: null,
+					attendance: att,
 				};
 			})
 			.sort((a: any, b: any) => {
 				if (a.is_leader && !b.is_leader) return -1;
 				if (!a.is_leader && b.is_leader) return 1;
-				return (a.last_name || "").localeCompare(b.last_name || "");
+				return (a.last_name || "").localeCompare(b.last_name || "", "pl");
 			});
 
 		res.json({
 			team: { id: team.id, name: team.name },
 			members,
-			has_attendance: team.name.startsWith("Filar "),
+			has_attendance: hasAttendance,
 			available_years: availableYears,
 			filter: appliedFilter,
 		});
@@ -19030,14 +19036,15 @@ app.get(
 			return res.status(403).json({ error: "Brak uprawnień" });
 
 		try {
-			const meetingId = parseInt(req.params.id);
+			const meetingId = parseInt(req.params.id, 10);
 			if (isNaN(meetingId))
 				return res.status(400).json({ error: "Nieprawidłowe ID" });
 
 			const meeting = await prisma.attendanceMeeting.findUnique({
 				where: { id: meetingId },
 				include: {
-					pillar: { select: { id: true, name: true } },
+					pillar: { select: { id: true, name: true, teamId: true } },
+					subteam: { select: { id: true, name: true } },
 					records: {
 						include: {
 							user: {
@@ -19049,10 +19056,6 @@ app.get(
 								},
 							},
 						},
-						orderBy: [
-							{ user: { last_name: "asc" } },
-							{ user: { first_name: "asc" } },
-						],
 					},
 				},
 			});
@@ -19067,21 +19070,16 @@ app.get(
 				return res.status(403).json({ error: "Brak uprawnień do tego filaru" });
 			}
 
-			let records = meeting.records.map((r) => ({
-				id: r.id,
-				member_id: r.userId,
-				first_name: r.user.first_name,
-				last_name: r.user.last_name,
-				email: r.user.email || "",
-				status: r.status.toLowerCase() as "present" | "absent" | "excused",
-				is_late: r.isLate,
-				note: r.note || "",
-			}));
+			// 1. Zespół ze struktury (podzespół ma priorytet nad zespołem filaru)
+			const targetTeamId = meeting.subteamId ?? meeting.pillar.teamId ?? null;
 
-			if (records.length === 0 && meeting.pillarId) {
-				const pillarMembers = await (prisma as any).attendancePillarMember
-					.findMany({
-						where: { pillarId: meeting.pillarId },
+			// 2. Aktualny skład ze struktury (team_members)
+			const structureMembers = targetTeamId
+				? await prisma.teamMember.findMany({
+						where: {
+							team_id: targetTeamId,
+							user: { is_active: true },
+						},
 						include: {
 							user: {
 								select: {
@@ -19092,24 +19090,104 @@ app.get(
 								},
 							},
 						},
-						orderBy: [
-							{ user: { last_name: "asc" } },
-							{ user: { first_name: "asc" } },
-						],
 					})
-					.catch(() => []);
+				: [];
 
-				records = pillarMembers.map((m: any) => ({
-					id: 0,
-					member_id: m.user.id,
-					first_name: m.user.first_name ?? "",
-					last_name: m.user.last_name ?? "",
-					email: m.user.email ?? "",
-					status: "absent" as const,
-					is_late: false,
-					note: "",
-				}));
+			// 3. Fallback na attendance_pillar_members tylko gdy filar/spotkanie nie ma team_id
+			const fallbackMembers =
+				!targetTeamId && meeting.pillarId
+					? await (prisma as any).attendancePillarMember
+							.findMany({
+								where: { pillarId: meeting.pillarId },
+								include: {
+									user: {
+										select: {
+											id: true,
+											first_name: true,
+											last_name: true,
+											email: true,
+										},
+									},
+								},
+							})
+							.catch(() => [])
+					: [];
+
+			const structureUserIds = new Set<number>();
+			const usersById = new Map<
+				number,
+				{ id: number; first_name: string; last_name: string; email: string }
+			>();
+
+			for (const tm of structureMembers) {
+				if (!tm.user) continue;
+				structureUserIds.add(tm.user.id);
+				usersById.set(tm.user.id, {
+					id: tm.user.id,
+					first_name: tm.user.first_name ?? "",
+					last_name: tm.user.last_name ?? "",
+					email: tm.user.email ?? "",
+				});
 			}
+
+			for (const pm of fallbackMembers as any[]) {
+				if (!pm?.user) continue;
+				structureUserIds.add(pm.user.id);
+				if (!usersById.has(pm.user.id)) {
+					usersById.set(pm.user.id, {
+						id: pm.user.id,
+						first_name: pm.user.first_name ?? "",
+						last_name: pm.user.last_name ?? "",
+						email: pm.user.email ?? "",
+					});
+				}
+			}
+
+			// 4. Istniejące rekordy obecności (zawsze zachowujemy historię)
+			const recordsByUserId = new Map<
+				number,
+				(typeof meeting.records)[number]
+			>();
+			for (const r of meeting.records) {
+				recordsByUserId.set(r.userId, r);
+			}
+
+			// 5. Union: struktura + historyczne attendance_records
+			const allUserIds = new Set<number>([
+				...structureUserIds,
+				...recordsByUserId.keys(),
+			]);
+
+			const records = Array.from(allUserIds)
+				.map((userId) => {
+					const existing = recordsByUserId.get(userId);
+					const structUser = usersById.get(userId);
+					const user = structUser ?? existing?.user;
+					const inStructure = structureUserIds.has(userId);
+
+					return {
+						id: existing?.id ?? 0,
+						member_id: userId,
+						first_name: user?.first_name ?? "",
+						last_name: user?.last_name ?? "",
+						email: user?.email ?? "",
+						status: existing
+							? (existing.status.toLowerCase() as
+									| "present"
+									| "absent"
+									| "excused")
+							: ("absent" as const),
+						is_late: existing?.isLate ?? false,
+						note: existing?.note ?? "",
+						in_structure: inStructure,
+						removed_from_structure: Boolean(existing) && !inStructure,
+					};
+				})
+				.sort(
+					(a, b) =>
+						a.last_name.localeCompare(b.last_name, "pl") ||
+						a.first_name.localeCompare(b.first_name, "pl"),
+				);
 
 			res.json({
 				meeting: {
@@ -19117,6 +19195,8 @@ app.get(
 					pillar_id: meeting.pillarId,
 					pillar_name: meeting.pillar.name,
 					pillar_label: pillarLabel(meeting.pillar.name),
+					subteam_id: meeting.subteamId ?? null,
+					subteam_name: meeting.subteam?.name ?? null,
 					title: meeting.title,
 					meeting_date: meeting.meetingDate.toISOString().split("T")[0],
 					attendance_checked: meeting.attendanceChecked,
