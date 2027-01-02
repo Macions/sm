@@ -312,18 +312,44 @@ const canViewTask = (task: Task, user: CurrentUser): boolean => {
 
 	const norm = (v?: string | null) => (v || "").trim().toLowerCase();
 	const groupNorm = norm(task.assignedGroup);
-	const teamNorm = norm(user.teamName);
 	const pillarNorm = norm(user.pillarName);
 
-	if (task.assignedType === "team" && groupNorm) {
-		if (
-			(teamNorm &&
-				(groupNorm === teamNorm ||
-					groupNorm.includes(teamNorm) ||
-					teamNorm.includes(groupNorm))) ||
-			(user.teamId && task.assignedGroup === String(user.teamId))
-		) {
+	const userTeamNames = new Set<string>(
+		[user.teamName, ...(Array.isArray(user.teams) ? user.teams : [])]
+			.map((t) => norm(typeof t === "string" ? t : (t as any)?.name))
+			.filter(Boolean),
+	);
+
+	const userTeamIds = new Set<string>(
+		[
+			user.teamId,
+			...(Array.isArray(user.teamIds) ? user.teamIds : []),
+			...(Array.isArray(user.teams)
+				? user.teams.map((t) =>
+						typeof t === "object" && t !== null
+							? ((t as any).id ?? (t as any).team_id)
+							: undefined,
+					)
+				: []),
+		]
+			.filter((id) => id !== undefined && id !== null && String(id) !== "")
+			.map((id) => String(id)),
+	);
+
+	if (task.assignedType === "team") {
+		if (task.assignedGroup && userTeamIds.has(String(task.assignedGroup))) {
 			return true;
+		}
+		if (groupNorm && userTeamNames.size > 0) {
+			for (const teamNorm of userTeamNames) {
+				if (
+					groupNorm === teamNorm ||
+					groupNorm.includes(teamNorm) ||
+					teamNorm.includes(groupNorm)
+				) {
+					return true;
+				}
+			}
 		}
 	}
 
@@ -2904,14 +2930,43 @@ export default function Tasks() {
 			}
 			const userData = await userRes.json();
 
+			const rawTeams = Array.isArray(userData.teams)
+				? userData.teams
+				: Array.isArray(userData.user_teams)
+					? userData.user_teams
+					: [];
+
+			const teamNames: string[] = rawTeams
+				.map((t: any) => (typeof t === "string" ? t : t?.name || t?.team_name))
+				.filter(Boolean);
+
+			const teamIds: string[] = [
+				...(Array.isArray(userData.teamIds) ? userData.teamIds : []),
+				...(Array.isArray(userData.team_ids) ? userData.team_ids : []),
+				...rawTeams.map((t: any) =>
+					typeof t === "object" && t !== null ? (t.id ?? t.team_id) : undefined,
+				),
+			]
+				.filter(
+					(id: any) => id !== undefined && id !== null && String(id) !== "",
+				)
+				.map((id: any) => String(id));
+
+			const primaryTeamId =
+				(userData.teamId ?? userData.team_id)?.toString() || teamIds[0];
+			const primaryTeamName =
+				userData.teamName ?? userData.team_name ?? teamNames[0];
+
 			const resolvedUser: CurrentUser = {
 				id: userData.id?.toString() || "",
 				name:
 					`${userData.firstName || ""} ${userData.lastName || ""}`.trim() ||
 					"Użytkownik",
 				role: userData.role || "member",
-				teamId: (userData.teamId ?? userData.team_id)?.toString(),
-				teamName: userData.teamName ?? userData.team_name,
+				teamId: primaryTeamId,
+				teamName: primaryTeamName,
+				teams: teamNames,
+				teamIds,
 				pillarId: userData.pillarId?.toString(),
 				pillarName: userData.pillarName,
 				isLeader: userData.isLeader === true,

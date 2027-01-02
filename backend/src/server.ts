@@ -37,6 +37,7 @@ import {
 	newTaskEmail,
 	leaveDecisionEmail,
 	overdueTaskReminderEmail,
+	attendanceReminderEmail,
 } from "./emails/templates";
 import fs from "fs";
 import multer from "multer";
@@ -5419,7 +5420,639 @@ app.post("/api/vacancies", authMiddleware, async (req: any, res) => {
 		res.status(500).json({ error: "Nie udało się utworzyć wakatu" });
 	}
 });
+type RemovalTicketScope = "PILLAR_EXIT" | "ORGANIZATION_EXIT";
 
+const isRemovalBoardOrAdmin = (role?: string) =>
+	["admin", "board", "zarząd", "prezes", "wiceprezes"].includes(
+		String(role || "")
+			.trim()
+			.toLowerCase(),
+	);
+
+const isRemovalItOrAdmin = (role?: string) =>
+	["admin", "it"].includes(
+		String(role || "")
+			.trim()
+			.toLowerCase(),
+	);
+
+function buildRemovalTicketNumber(): string {
+	const year = new Date().getFullYear();
+	const suffix = crypto.randomBytes(3).toString("hex").toUpperCase();
+	return `REM-${year}-${suffix}`;
+}
+
+function buildRemovalItEmail(params: {
+	ticketNumber: string;
+	scope: RemovalTicketScope;
+	reporterName: string;
+	reporterRole: string;
+	teamName: string | null;
+	reason: string | null;
+	users: Array<{ id: number; name: string; email: string | null }>;
+}) {
+	const isOrg = params.scope === "ORGANIZATION_EXIT";
+	const checklist = isOrg
+		? [
+				"Workspace (Google Workspace / konta grupowe)",
+				"System (dezaktywacja / usunięcie konta w panelu)",
+				"Składki (rozliczenie / zamknięcie naliczeń)",
+				"Frekwencja (usunięcie z list obecności / archiwizacja)",
+			]
+		: [
+				"Wypięcie z filaru / zespołu w systemie",
+				"Jeśli osoba jest usuwana z dostępu — pamiętaj o usunięciu z: systemu, workspace oraz frekwencji",
+			];
+
+	const rowsHtml = params.users
+		.map(
+			(u) =>
+				`<li><strong>${u.name}</strong> (${u.email || "brak e-maila"}, ID: ${u.id})</li>`,
+		)
+		.join("");
+
+	const checklistHtml = checklist.map((item) => `<li>${item}</li>`).join("");
+
+	const subject = isOrg
+		? `[TICKET ${params.ticketNumber}] Wykreślenie ze stowarzyszenia (${params.users.length} os.)`
+		: `[TICKET ${params.ticketNumber}] Odejście z filaru/zespołu (${params.users.length} os.)`;
+
+	const html = `
+		<p>Zgłoszono nowy ticket: <strong>${params.ticketNumber}</strong></p>
+		<p><strong>Typ:</strong> ${isOrg ? "Wykreślenie z całego stowarzyszenia" : "Odejście z filaru / zespołu"}</p>
+		<p><strong>Zgłaszający:</strong> ${params.reporterName} (${params.reporterRole})</p>
+		<p><strong>Filar / zespół:</strong> ${params.teamName || "-"}</p>
+		${params.reason ? `<p><strong>Powód / komentarz:</strong> ${params.reason}</p>` : ""}
+		<p><strong>Osoby objęte zgłoszeniem:</strong></p>
+		<ul>${rowsHtml}</ul>
+		<p><strong>Checklista dla IT:</strong></p>
+		<ul>${checklistHtml}</ul>
+	`;
+
+	return { subject, html };
+}
+
+// POST /api/my-team/removal-tickets
+app.post(
+	"/api/my-team/removal-tickets",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const reporterId = Number(req.user?.id);
+			if (!reporterId || Number.isNaN(reporterId)) {
+				return res.status(401).json({ error: "Brak autoryzacji" });
+			}
+
+			const userIds = Array.isArray(req.body?.userIds)
+				? Array.from(
+						new Set(
+							req.body.userIds
+								.map(Number)
+								.filter((id: number) => !Number.isNaN(id) && id > 0),
+						),
+					)
+				: [];
+
+			if (userIds.length === 0) {
+				return res
+					.status(400)
+					.json({ error: "Wybierz co najmniej jedną osobę" });
+			}
+
+			const boardOrAdmin = isRemovalBoardOrAdmin(req.user?.role);
+			const requestedScope: RemovalTicketScope =
+				req.body?.scope === "ORGANIZATION_EXIT"
+					? "ORGANIZATION_EXIT"
+					: "PILLAR_EXIT";
+			const scope: RemovalTicketScope = boardOrAdmin
+				? requestedScope
+				: "PILLAR_EXIT";
+
+			const teamId =
+				req.body?.teamId !== undefined && req.body?.teamId !== null
+					? Number(req.body.teamId)
+					: null;
+
+			const safeReporterId =
+				typeof reporterId === "number" && Number.isInteger(reporterId)
+					? reporterId
+					: null;
+			const safeTeamId =
+				typeof teamId === "number" && Number.isInteger(teamId) ? teamId : null;
+			const safeUserIds = Array.isArray(userIds)
+				? userIds.filter(
+						(id): id is number =>
+							typeof id === "number" && Number.isInteger(id),
+					)
+				: [];
+
+			const [reporter, team, targetUsers] = await Promise.all([
+				safeReporterId !== null
+					? prisma.user.findUnique({
+							where: { id: safeReporterId },
+							select: {
+								id: true,
+								first_name: true,
+								last_name: true,
+								email: true,
+							},
+						})
+					: Promise.resolve(null),
+				safeTeamId !== null
+					? prisma.team.findUnique({
+							where: { id: safeTeamId },
+							select: { id: true, name: true },
+						})
+					: Promise.resolve(null),
+				safeUserIds.length > 0
+					? prisma.user.findMany({
+							where: { id: { in: safeUserIds } },
+							select: {
+								id: true,
+								first_name: true,
+								last_name: true,
+								email: true,
+							},
+						})
+					: Promise.resolve([]),
+			]);
+
+			if (!reporter) {
+				return res.status(404).json({ error: "Nie znaleziono zgłaszającego" });
+			}
+			if (targetUsers.length === 0) {
+				return res
+					.status(404)
+					.json({ error: "Nie znaleziono wskazanych osób" });
+			}
+
+			const reason =
+				typeof req.body?.reason === "string" && req.body.reason.trim()
+					? req.body.reason.trim()
+					: null;
+			const pillarName =
+				typeof req.body?.pillarName === "string" && req.body.pillarName.trim()
+					? req.body.pillarName.trim()
+					: team?.name || null;
+
+			const ticketNumber = buildRemovalTicketNumber();
+			const normalizedRole = String(req.user?.role || "")
+				.trim()
+				.toLowerCase();
+			const reporterRole = boardOrAdmin
+				? normalizedRole === "admin"
+					? "admin"
+					: "board"
+				: "coordinator";
+
+			const ticket = await prisma.$transaction(async (tx) =>
+				tx.membershipRemovalTicket.create({
+					data: {
+						ticket_number: ticketNumber,
+						scope,
+						status: "open",
+						reporter_role: reporterRole,
+						reported_by_id: reporterId,
+						team_id: team?.id ?? null,
+						pillar_name: pillarName,
+						reason,
+						items: {
+							create: targetUsers.map((u) => ({
+								user_id: u.id,
+								user_email_snapshot: u.email,
+								user_name_snapshot:
+									`${u.first_name || ""} ${u.last_name || ""}`.trim() ||
+									`Użytkownik #${u.id}`,
+								item_status: "pending",
+							})),
+						},
+					},
+					include: { items: true },
+				}),
+			);
+
+			const itEmail = process.env.IT_TICKET_EMAIL || process.env.IT_EMAIL;
+			let emailQueued = false;
+
+			if (itEmail) {
+				const reporterName =
+					`${reporter.first_name || ""} ${reporter.last_name || ""}`.trim() ||
+					reporter.email ||
+					`ID ${reporter.id}`;
+
+				const { subject, html } = buildRemovalItEmail({
+					ticketNumber,
+					scope,
+					reporterName,
+					reporterRole,
+					teamName: pillarName,
+					reason,
+					users: targetUsers.map((u) => ({
+						id: u.id,
+						name:
+							`${u.first_name || ""} ${u.last_name || ""}`.trim() || `#${u.id}`,
+						email: u.email,
+					})),
+				});
+
+				try {
+					enqueueMail({ to: itEmail, subject, html });
+					emailQueued = true;
+					await prisma.membershipRemovalTicket.update({
+						where: { id: ticket.id },
+						data: { it_email_sent_at: new Date(), it_email_error: null },
+					});
+				} catch (mailErr: any) {
+					logger.error(
+						"[REMOVAL TICKET] Błąd kolejkowania maila do IT:",
+						mailErr,
+					);
+					await prisma.membershipRemovalTicket.update({
+						where: { id: ticket.id },
+						data: { it_email_error: String(mailErr?.message || mailErr) },
+					});
+				}
+			} else {
+				logger.warn(
+					"[REMOVAL TICKET] Brak IT_TICKET_EMAIL / IT_EMAIL w env — pominięto wysyłkę",
+				);
+			}
+
+			return res.status(201).json({
+				id: ticket.id,
+				ticketNumber: ticket.ticket_number,
+				scope: ticket.scope,
+				status: ticket.status,
+				emailQueued,
+				itemsCount: ticket.items.length,
+			});
+		} catch (error) {
+			logger.error("[REMOVAL TICKET POST] Błąd:", error);
+			return res.status(500).json({ error: "Nie udało się utworzyć ticketa" });
+		}
+	},
+);
+
+// GET /api/my-team/removal-tickets
+app.get(
+	"/api/my-team/removal-tickets",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const reporterId = Number(req.user?.id);
+			const privileged =
+				isRemovalBoardOrAdmin(req.user?.role) ||
+				isRemovalItOrAdmin(req.user?.role);
+
+			const teamIdParam = req.query?.teamId ? Number(req.query.teamId) : null;
+			const statusParam =
+				typeof req.query?.status === "string" && req.query.status.trim()
+					? req.query.status.trim()
+					: null;
+
+			const where: any = {};
+			if (!privileged) where.reported_by_id = reporterId;
+			if (teamIdParam && !Number.isNaN(teamIdParam))
+				where.team_id = teamIdParam;
+			if (statusParam) where.status = statusParam;
+
+			const tickets = await prisma.membershipRemovalTicket.findMany({
+				where,
+				orderBy: { created_at: "desc" },
+				take: 100,
+				include: {
+					items: true,
+					team: { select: { id: true, name: true } },
+					reported_by: {
+						select: {
+							id: true,
+							first_name: true,
+							last_name: true,
+							email: true,
+						},
+					},
+				},
+			});
+
+			return res.json({ tickets });
+		} catch (error) {
+			logger.error("[REMOVAL TICKET GET] Błąd:", error);
+			return res.status(500).json({ error: "Nie udało się pobrać ticketów" });
+		}
+	},
+);
+app.post(
+	"/api/my-team/attendance/remind",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			const authUser = req.user;
+			if (!authUser?.id) {
+				return res.status(401).json({ error: "Brak autoryzacji" });
+			}
+
+			const teamId = Number(req.body?.teamId);
+			const rawUserIds: unknown[] = Array.isArray(req.body?.userIds)
+				? req.body.userIds
+				: [];
+			const userIds = Array.from(
+				new Set(
+					rawUserIds
+						.map((id) => Number(id))
+						.filter((id) => Number.isInteger(id) && id > 0),
+				),
+			);
+
+			if (!Number.isInteger(teamId) || teamId <= 0 || userIds.length === 0) {
+				return res.status(400).json({
+					error: "Podaj poprawny teamId oraz niepustą tablicę userIds",
+				});
+			}
+
+			const now = new Date();
+			const rawYear = req.body?.year;
+			const rawMonth = req.body?.month;
+
+			const periodYear =
+				rawYear !== undefined && rawYear !== null && rawYear !== ""
+					? Number(rawYear)
+					: now.getUTCFullYear();
+			const periodMonth =
+				rawMonth !== undefined && rawMonth !== null && rawMonth !== ""
+					? Number(rawMonth)
+					: now.getUTCMonth() + 1;
+
+			if (
+				!Number.isInteger(periodYear) ||
+				periodYear < 2000 ||
+				periodYear > 2100 ||
+				!Number.isInteger(periodMonth) ||
+				periodMonth < 1 ||
+				periodMonth > 12
+			) {
+				return res.status(400).json({
+					error: "Nieprawidłowy rok lub miesiąc okresu upomnienia",
+				});
+			}
+
+			const [team, recipients] = await Promise.all([
+				prisma.team.findUnique({
+					where: { id: teamId },
+					select: { id: true, name: true },
+				}),
+				prisma.user.findMany({
+					where: { id: { in: userIds } },
+					select: {
+						id: true,
+						email: true,
+						first_name: true,
+						last_name: true,
+						attendance_percentage: true,
+					},
+				}),
+			]);
+
+			if (!team) {
+				return res.status(404).json({ error: "Nie znaleziono zespołu" });
+			}
+
+			const roleLower = String(authUser.role || "").toLowerCase();
+			const isPrivileged = roleLower === "admin" || roleLower === "board";
+			if (!isPrivileged) {
+				const membership = await prisma.teamMember.findFirst({
+					where: {
+						team_id: teamId,
+						user_id: Number(authUser.id),
+						is_leader: true,
+					},
+					select: { id: true },
+				});
+				if (!membership && roleLower !== "coordinator") {
+					return res.status(403).json({ error: "Brak uprawnień" });
+				}
+			}
+
+			const remindedById = Number(authUser.id);
+			const insertedAt = new Date();
+
+			await prisma.attendanceReminder.createMany({
+				data: userIds.map((userId) => ({
+					team_id: teamId,
+					user_id: userId,
+					period_year: periodYear,
+					period_month: periodMonth,
+					reminded_at: insertedAt,
+					reminded_by: remindedById,
+				})),
+			});
+
+			const grouped = await prisma.attendanceReminder.groupBy({
+				by: ["user_id"],
+				where: {
+					team_id: teamId,
+					period_year: periodYear,
+					period_month: periodMonth,
+					user_id: { in: userIds },
+				},
+				_count: { id: true },
+				_max: { reminded_at: true },
+			});
+
+			const statsMap = new Map(
+				grouped.map((row) => [
+					row.user_id,
+					{
+						reminders_count: row._count.id,
+						last_reminded_at: row._max.reminded_at
+							? row._max.reminded_at.toISOString()
+							: insertedAt.toISOString(),
+					},
+				]),
+			);
+
+			const periodLabel = `${String(periodMonth).padStart(2, "0")}.${periodYear}`;
+			const teamName = team.name || `Zespół #${teamId}`;
+			const panelUrl = `${process.env.APP_URL || "https://panel.silamlodych.pl"}/my-team`;
+
+			let emailedCount = 0;
+			let skippedNoEmail = 0;
+
+			for (const recipient of recipients) {
+				if (!recipient.email) {
+					skippedNoEmail += 1;
+					continue;
+				}
+
+				const memberName =
+					[recipient.first_name, recipient.last_name]
+						.filter(Boolean)
+						.join(" ") || "Członku zespołu";
+				const stat = statsMap.get(recipient.id);
+				const attendancePercentage =
+					recipient.attendance_percentage !== null &&
+					recipient.attendance_percentage !== undefined
+						? Number(recipient.attendance_percentage)
+						: null;
+
+				const mail = attendanceReminderEmail({
+					memberName,
+					teamName,
+					periodLabel,
+					remindersCount: stat?.reminders_count ?? 1,
+					attendancePercentage:
+						attendancePercentage !== null &&
+						Number.isFinite(attendancePercentage)
+							? attendancePercentage
+							: null,
+					panelUrl,
+				});
+
+				try {
+					enqueueMail({
+						to: recipient.email,
+						subject: mail.subject,
+						html: mail.html,
+					});
+					emailedCount += 1;
+				} catch (mailError) {
+					logger.error(
+						"[ATTENDANCE REMIND] Błąd kolejkowania maila:",
+						mailError,
+					);
+				}
+			}
+
+			const updated = userIds.map((userId) => {
+				const stat = statsMap.get(userId);
+				return {
+					userId,
+					reminders_count: stat?.reminders_count ?? 1,
+					last_reminded_at: stat?.last_reminded_at ?? insertedAt.toISOString(),
+				};
+			});
+
+			return res.json({
+				ok: true,
+				period: { year: periodYear, month: periodMonth },
+				emailedCount,
+				skippedNoEmail,
+				updated,
+			});
+		} catch (error) {
+			logger.error("[ATTENDANCE REMIND] Błąd:", error);
+			return res.status(500).json({ error: "Nie udało się zapisać upomnień" });
+		}
+	},
+);
+// PATCH /api/my-team/removal-tickets/:id/items/:itemId
+app.patch(
+	"/api/my-team/removal-tickets/:id/items/:itemId",
+	authMiddleware,
+	async (req: any, res) => {
+		try {
+			if (
+				!isRemovalBoardOrAdmin(req.user?.role) &&
+				!isRemovalItOrAdmin(req.user?.role)
+			) {
+				return res.status(403).json({ error: "Brak uprawnień" });
+			}
+
+			const ticketId = Number(req.params.id);
+			const itemId = Number(req.params.itemId);
+			const actorId = Number(req.user?.id);
+
+			const existing = await prisma.membershipRemovalTicketItem.findFirst({
+				where: { id: itemId, ticket_id: ticketId },
+			});
+			if (!existing) {
+				return res
+					.status(404)
+					.json({ error: "Nie znaleziono pozycji ticketa" });
+			}
+
+			const boolOrKeep = (v: unknown, fallback: boolean) =>
+				typeof v === "boolean" ? v : fallback;
+
+			const updatedItem = await prisma.membershipRemovalTicketItem.update({
+				where: { id: itemId },
+				data: {
+					item_status:
+						typeof req.body?.item_status === "string"
+							? req.body.item_status
+							: existing.item_status,
+					removed_from_pillar: boolOrKeep(
+						req.body?.removed_from_pillar,
+						existing.removed_from_pillar,
+					),
+					removed_from_system: boolOrKeep(
+						req.body?.removed_from_system,
+						existing.removed_from_system,
+					),
+					removed_from_workspace: boolOrKeep(
+						req.body?.removed_from_workspace,
+						existing.removed_from_workspace,
+					),
+					removed_from_dues: boolOrKeep(
+						req.body?.removed_from_dues,
+						existing.removed_from_dues,
+					),
+					removed_from_attendance: boolOrKeep(
+						req.body?.removed_from_attendance,
+						existing.removed_from_attendance,
+					),
+					completed_by_id:
+						req.body?.item_status === "done"
+							? actorId
+							: existing.completed_by_id,
+					completed_at:
+						req.body?.item_status === "done"
+							? new Date()
+							: existing.completed_at,
+				},
+			});
+
+			const siblings = await prisma.membershipRemovalTicketItem.findMany({
+				where: { ticket_id: ticketId },
+				select: { item_status: true },
+			});
+
+			const allDone =
+				siblings.length > 0 &&
+				siblings.every(
+					(s) => s.item_status === "done" || s.item_status === "skipped",
+				);
+			const anyProgress = siblings.some(
+				(s) => s.item_status === "done" || s.item_status === "in_progress",
+			);
+
+			const nextTicketStatus = allDone
+				? "resolved"
+				: anyProgress
+					? "in_progress"
+					: "open";
+
+			await prisma.membershipRemovalTicket.update({
+				where: { id: ticketId },
+				data: {
+					status: nextTicketStatus,
+					reviewed_by_id: actorId,
+					resolved_at: allDone ? new Date() : null,
+					it_notes:
+						typeof req.body?.it_notes === "string"
+							? req.body.it_notes
+							: undefined,
+				},
+			});
+
+			return res.json({ item: updatedItem, ticketStatus: nextTicketStatus });
+		} catch (error) {
+			logger.error("[REMOVAL TICKET PATCH] Błąd:", error);
+			return res
+				.status(500)
+				.json({ error: "Nie udało się zaktualizować pozycji" });
+		}
+	},
+);
 app.put("/api/vacancies/:id", authMiddleware, async (req: any, res) => {
 	try {
 		const { id } = req.params;
@@ -14201,10 +14834,10 @@ async function getSmConnection() {
  */
 app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 	try {
-		const userId = req.user?.id ? parseInt(req.user.id) : null;
+		const userId = req.user?.id ? parseInt(req.user.id, 10) : null;
 		const userRole = req.user?.role;
 		const queryTeamId = req.query.teamId
-			? parseInt(req.query.teamId as string)
+			? parseInt(req.query.teamId as string, 10)
 			: null;
 
 		if (!userId) return res.status(401).json({ error: "Brak autoryzacji" });
@@ -14217,6 +14850,55 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 
 		if (!isAdmin && !isBoard && !isCoordinator) {
 			return res.status(403).json({ error: "Brak uprawnień" });
+		}
+
+		// Filtry okresu dla frekwencji (na podstawie att_meetings.meeting_date)
+		const rawPeriod = String(req.query.period || "all").toLowerCase();
+		const allowedPeriods = new Set(["all", "year", "month", "range"]);
+		const period = allowedPeriods.has(rawPeriod) ? rawPeriod : "all";
+
+		const parsedYear = req.query.year
+			? Number.parseInt(String(req.query.year), 10)
+			: null;
+		const parsedMonth = req.query.month
+			? Number.parseInt(String(req.query.month), 10)
+			: null;
+		const rawFrom =
+			typeof req.query.from === "string" &&
+			/^\d{4}-\d{2}-\d{2}$/.test(req.query.from)
+				? req.query.from
+				: null;
+		const rawTo =
+			typeof req.query.to === "string" &&
+			/^\d{4}-\d{2}-\d{2}$/.test(req.query.to)
+				? req.query.to
+				: null;
+
+		const year =
+			parsedYear &&
+			Number.isFinite(parsedYear) &&
+			parsedYear >= 1970 &&
+			parsedYear <= 2100
+				? parsedYear
+				: null;
+		const month =
+			parsedMonth &&
+			Number.isFinite(parsedMonth) &&
+			parsedMonth >= 1 &&
+			parsedMonth <= 12
+				? parsedMonth
+				: null;
+
+		let fromDate: string | null = null;
+		let toDate: string | null = null;
+		if (period === "range" && rawFrom && rawTo) {
+			if (rawFrom <= rawTo) {
+				fromDate = rawFrom;
+				toDate = rawTo;
+			} else {
+				fromDate = rawTo;
+				toDate = rawFrom;
+			}
 		}
 
 		// Wybierz zespół
@@ -14246,7 +14928,19 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 		}
 
 		if (!teamIdToUse) {
-			return res.json({ team: null, members: [] });
+			return res.json({
+				team: null,
+				members: [],
+				has_attendance: false,
+				available_years: [],
+				filter: {
+					period: "all",
+					year: null,
+					month: null,
+					from: null,
+					to: null,
+				},
+			});
 		}
 
 		const team = await prisma.team.findUnique({
@@ -14278,12 +14972,55 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 		// 2. Frekwencja z bazy SM_Frekwencja (mysql2)
 		// Tylko jeśli to filar (zawiera "Filar") – inne zespoły nie mają frekwencji
 		let attendanceByEmail: Record<string, any> = {};
+		let availableYears: number[] = [];
+
+		const appliedFilter = {
+			period,
+			year: period === "year" || period === "month" ? year : null,
+			month: period === "month" ? month : null,
+			from: period === "range" ? fromDate : null,
+			to: period === "range" ? toDate : null,
+		};
 
 		if (team.name.startsWith("Filar ")) {
 			const pillarName = team.name.replace("Filar ", "").trim();
 			let connection;
 			try {
 				connection = await getFrekwencjaConnection();
+
+				// Dostępne lata spotkań dla tego filaru (do selecta na froncie)
+				const [yearRows] = await connection.execute(
+					`
+					SELECT DISTINCT YEAR(mt.meeting_date) AS yr
+					FROM att_pillars p
+					JOIN att_meetings mt ON mt.pillar_id = p.id
+					WHERE p.name = ? AND mt.meeting_date IS NOT NULL
+					ORDER BY yr DESC
+					`,
+					[pillarName],
+				);
+				availableYears = (yearRows as any[])
+					.map((r) => Number(r.yr))
+					.filter((yr) => Number.isFinite(yr));
+
+				const conditions: string[] = ["p.name = ?"];
+				const params: any[] = [pillarName];
+
+				if (period === "year" && year) {
+					conditions.push("mt.meeting_date >= ? AND mt.meeting_date <= ?");
+					params.push(`${year}-01-01`, `${year}-12-31`);
+				} else if (period === "month" && year && month) {
+					const mm = String(month).padStart(2, "0");
+					const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+					conditions.push("mt.meeting_date >= ? AND mt.meeting_date <= ?");
+					params.push(
+						`${year}-${mm}-01`,
+						`${year}-${mm}-${String(lastDay).padStart(2, "0")}`,
+					);
+				} else if (period === "range" && fromDate && toDate) {
+					conditions.push("mt.meeting_date >= ? AND mt.meeting_date <= ?");
+					params.push(fromDate, toDate);
+				}
 
 				const [rows] = await connection.execute(
 					`
@@ -14303,10 +15040,10 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 					JOIN att_meetings mt        ON mt.pillar_id = p.id
 					LEFT JOIN att_attendance a  ON a.meeting_id = mt.id
 					LEFT JOIN att_members m     ON m.id = a.member_id
-					WHERE p.name = ?
+					WHERE ${conditions.join(" AND ")}
 					GROUP BY m.id, m.email
 					`,
-					[pillarName],
+					params,
 				);
 
 				(rows as any[]).forEach((r) => {
@@ -14367,6 +15104,8 @@ app.get("/api/my-team/attendance", authMiddleware, async (req: any, res) => {
 			team: { id: team.id, name: team.name },
 			members,
 			has_attendance: team.name.startsWith("Filar "),
+			available_years: availableYears,
+			filter: appliedFilter,
 		});
 	} catch (error) {
 		logger.error("[MY-TEAM-ATTENDANCE] Błąd:", error);
@@ -15431,90 +16170,155 @@ app.post("/api/game/scores", authMiddleware, async (req: any, res) => {
 	}
 });
 
+function normalizePillarKey(raw: string | null | undefined): string {
+	if (!raw) return "";
+	const cleaned = raw
+		.toLowerCase()
+		.replace(/^filar\s+/i, "")
+		.replace(/\s+/g, " ")
+		.trim();
+
+	// Najpierw twarde kanoniczne aliasy (żeby PILLAR_LABEL_MAP nie rozjeżdżał kluczy)
+	if (
+		cleaned === "simulation" ||
+		cleaned === "symulacyjny" ||
+		cleaned.startsWith("simulat") ||
+		cleaned.startsWith("symul")
+	) {
+		return "simulation";
+	}
+	if (
+		cleaned === "projects" ||
+		cleaned === "projektowy" ||
+		cleaned.startsWith("projekt")
+	) {
+		return "projects";
+	}
+
+	// Potem dopasowanie po PILLAR_LABEL_MAP (klucz lub etykieta)
+	if (typeof PILLAR_LABEL_MAP === "object" && PILLAR_LABEL_MAP) {
+		for (const [key, label] of Object.entries(PILLAR_LABEL_MAP)) {
+			const k = String(key)
+				.toLowerCase()
+				.replace(/^filar\s+/i, "")
+				.trim();
+			const l = String(label)
+				.toLowerCase()
+				.replace(/^filar\s+/i, "")
+				.trim();
+			if (cleaned === k || cleaned === l) {
+				if (
+					k.startsWith("simulat") ||
+					k.startsWith("symul") ||
+					l.startsWith("simulat") ||
+					l.startsWith("symul")
+				) {
+					return "simulation";
+				}
+				return k;
+			}
+		}
+	}
+
+	return cleaned;
+}
+
 app.get(
 	"/api/my-team/member/:userId/tasks",
 	authMiddleware,
 	async (req: any, res) => {
 		try {
 			const userRole = req.user?.role;
-			const targetUserId = parseInt(req.params.userId);
-			if (isNaN(targetUserId))
+			const targetUserId = parseInt(req.params.userId, 10);
+			if (Number.isNaN(targetUserId)) {
 				return res.status(400).json({ error: "Nieprawidłowe ID użytkownika" });
+			}
 
 			if (
 				userRole !== "admin" &&
 				userRole !== "board" &&
 				userRole !== "coordinator"
 			) {
-				const userId = req.user?.id ? parseInt(req.user.id) : null;
+				const userId = req.user?.id ? parseInt(req.user.id, 10) : null;
 				const leaderPillars = userId ? await getLeaderPillars(userId) : [];
-				if (leaderPillars.length === 0)
+				if (leaderPillars.length === 0) {
 					return res.status(403).json({ error: "Brak uprawnień" });
-			}
-
-			const teamIdParam = req.query.teamId
-				? parseInt(req.query.teamId as string)
-				: null;
-
-			let pillarNameForTasks: string | null = null;
-			if (teamIdParam) {
-				const team = await prisma.team.findUnique({
-					where: { id: teamIdParam },
-					select: { name: true },
-				});
-				if (team?.name.startsWith("Filar ")) {
-					pillarNameForTasks = team.name.replace("Filar ", "").trim();
 				}
 			}
 
-			const taskWhereOR: any[] = [];
-			if (pillarNameForTasks) {
-				taskWhereOR.push({
-					AND: [
-						{ assigned_to: targetUserId },
-						{ pillar: { not: null } },
-						{ pillar: { not: "" } },
-						{ pillar: { contains: pillarNameForTasks } },
-					],
-				});
-				taskWhereOR.push({
-					AND: [
-						{ assigned_to: targetUserId },
-						{ project: { is: { pillar: { not: null } } } },
-						{ project: { is: { pillar: { contains: pillarNameForTasks } } } },
-					],
-				});
-				taskWhereOR.push({
-					AND: [
-						{ assigned_users: { contains: `"${targetUserId}"` } },
-						{ pillar: { not: null } },
-						{ pillar: { not: "" } },
-						{ pillar: { contains: pillarNameForTasks } },
-					],
-				});
-				taskWhereOR.push({
-					AND: [
-						{ assigned_users: { contains: `"${targetUserId}"` } },
-						{ project: { is: { pillar: { not: null } } } },
-						{ project: { is: { pillar: { contains: pillarNameForTasks } } } },
-					],
-				});
-			} else {
-				taskWhereOR.push({ assigned_to: targetUserId });
-				taskWhereOR.push({ assigned_users: { contains: `"${targetUserId}"` } });
-			}
+			const teamIdParam = req.query.teamId
+				? parseInt(String(req.query.teamId), 10)
+				: null;
+			const showAll = req.query.all === "1" || req.query.all === "true";
 
-			const tasks = await prisma.task.findMany({
-				where: taskWhereOR.length > 0 ? { OR: taskWhereOR } : { id: -1 },
-				include: {
-					project: { select: { id: true, name: true, pillar: true } },
-					ratedBy: { select: { id: true, first_name: true, last_name: true } },
-				},
-				orderBy: { updated_at: "desc" },
-				take: 200,
+			const teamRow =
+				teamIdParam && !Number.isNaN(teamIdParam)
+					? await prisma.team.findUnique({
+							where: { id: teamIdParam },
+							select: { id: true, name: true },
+						})
+					: null;
+
+			const targetPillarKey = teamRow?.name
+				? normalizePillarKey(teamRow.name)
+				: "";
+			const targetTeamLower = teamRow?.name?.toLowerCase().trim() || "";
+
+			const [tasks, assigneeRows] = await Promise.all([
+				prisma.task.findMany({
+					where: {
+						OR: [
+							{ assigned_to: targetUserId },
+							{ assignees: { some: { user_id: targetUserId } } },
+							{ assigned_users: { contains: `${targetUserId}` } },
+						],
+					},
+					include: {
+						project: { select: { id: true, name: true, pillar: true } },
+						ratedBy: {
+							select: { id: true, first_name: true, last_name: true },
+						},
+					},
+					orderBy: [{ updated_at: "desc" }, { id: "desc" }],
+					take: 500,
+				}),
+				prisma.taskAssignee.findMany({
+					where: { user_id: targetUserId },
+					select: { task_id: true },
+				}),
+			]);
+
+			const assigneeTaskIds = new Set(assigneeRows.map((r) => r.task_id));
+			const idRegex = new RegExp(`(^|[^0-9])${targetUserId}([^0-9]|$)`);
+			const seenIds = new Set<number>();
+
+			const filteredTasks = tasks.filter((t: any) => {
+				if (seenIds.has(t.id)) return false;
+
+				const matchesUser =
+					t.assigned_to === targetUserId ||
+					assigneeTaskIds.has(t.id) ||
+					(typeof t.assigned_users === "string" &&
+						idRegex.test(t.assigned_users));
+				if (!matchesUser) return false;
+				if (!showAll && targetPillarKey) {
+					const taskPillarKey = normalizePillarKey(t.pillar);
+					const projectPillarKey = normalizePillarKey(t.project?.pillar);
+					const groupKey = normalizePillarKey(t.assigned_group);
+
+					const matchesPillar =
+						taskPillarKey === targetPillarKey ||
+						projectPillarKey === targetPillarKey ||
+						(groupKey && groupKey === targetPillarKey);
+
+					if (!matchesPillar) return false;
+				}
+
+				seenIds.add(t.id);
+				return true;
 			});
 
-			const mappedTasks = tasks.map((t: any) => {
+			const mappedTasks = filteredTasks.map((t: any) => {
 				const createdAt = new Date(t.created_at);
 				const updatedAt = new Date(t.updated_at);
 				const daysToComplete = Math.max(
@@ -15528,22 +16332,32 @@ app.get(
 					: t.ratedBy
 						? `${t.ratedBy.first_name || ""} ${t.ratedBy.last_name || ""}`.trim()
 						: null;
+
+				const rawPillar = t.pillar || t.project?.pillar || null;
+				const normalizedKey = normalizePillarKey(rawPillar);
+				const normalizedPillar = rawPillar
+					? PILLAR_LABEL_MAP[rawPillar] ||
+						PILLAR_LABEL_MAP[normalizedKey] ||
+						(normalizedKey === "simulation" ? "Symulacyjny" : rawPillar)
+					: null;
+
 				return {
 					id: t.id,
 					title: t.title,
+					status: t.status,
 					project_name: t.project?.name || null,
-					pillar: t.pillar || t.project?.pillar || null,
+					pillar: normalizedPillar,
 					priority: t.priority || "medium",
 					difficulty: t.difficulty ?? null,
 					rating: t.rating ?? null,
 					rating_comment: t.rating_comment ?? null,
-					completed_at: t.status === "done" ? t.updated_at.toISOString() : null,
+					completed_at: t.status === "done" ? updatedAt.toISOString() : null,
 					days_to_complete: daysToComplete,
 					rated_by_name: ratedByName,
 				};
 			});
 
-			const completed = mappedTasks.filter((t: any) => t.completed_at);
+			const completed = mappedTasks.filter((t: any) => t.status === "done");
 			const rated = mappedTasks.filter(
 				(t: any) => t.rating !== null && t.rating !== undefined,
 			);
@@ -15567,6 +16381,20 @@ app.get(
 								diff.length
 							: null,
 				},
+			});
+			logger.info("[MY-TEAM TASKS DEBUG]", {
+				targetUserId,
+				teamIdParam,
+				teamName: teamRow?.name ?? null,
+				targetPillarKey,
+				fetchedCount: tasks.length,
+				filteredCount: filteredTasks.length,
+				ids: filteredTasks.map((t: any) => ({
+					id: t.id,
+					pillar: t.pillar,
+					projectPillar: t.project?.pillar,
+					assigned_to: t.assigned_to,
+				})),
 			});
 		} catch (error) {
 			logger.error("[MY-TEAM] Błąd historii:", error);

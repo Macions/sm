@@ -387,6 +387,67 @@ export function leaveDecisionEmail(params: LeaveDecisionParams): EmailTemplate {
 	};
 }
 
+/* ---------- UPOMNIENIE FREKWENCYJNE ---------- */
+export interface AttendanceReminderParams {
+	memberName: string;
+	teamName: string;
+	periodLabel: string;
+	remindersCount?: number;
+	attendancePercentage?: number | null;
+	absentCount?: number | null;
+	panelUrl?: string;
+}
+
+export function attendanceReminderEmail(
+	params: AttendanceReminderParams,
+): EmailTemplate {
+	const {
+		memberName,
+		teamName,
+		periodLabel,
+		remindersCount,
+		attendancePercentage,
+		absentCount,
+		panelUrl,
+	} = params;
+
+	return {
+		subject: `Upomnienie frekwencyjne (${periodLabel}) – ${teamName}`,
+		html: layout({
+			preheader: `Odnotowano upomnienie frekwencyjne za ${periodLabel} (${teamName}).`,
+			title: "Upomnienie frekwencyjne",
+			subtitle: `Cześć ${memberName}, przypominamy o weryfikacji i uzupełnieniu frekwencji w zespole ${teamName}.`,
+			bodyHtml: `
+        ${detailsCard([
+					{ label: "Zespół", value: `<strong>${teamName}</strong>` },
+					{ label: "Okres", value: badge(periodLabel, "brand") },
+					typeof remindersCount === "number"
+						? {
+								label: "Upomnienia w okresie",
+								value: badge(`${remindersCount}`, "outline"),
+							}
+						: null,
+					typeof attendancePercentage === "number"
+						? {
+								label: "Frekwencja",
+								value: `${attendancePercentage.toFixed(1)}%`,
+							}
+						: null,
+					typeof absentCount === "number"
+						? { label: "Nieobecności", value: `${absentCount}` }
+						: null,
+				])}
+        ${callout(
+					"Jeśli uważasz, że wpis jest błędny lub masz usprawiedliwienie, skontaktuj się z koordynatorem.",
+					"info",
+				)}
+      `,
+			ctaText: "Otwórz panel zespołu",
+			ctaUrl: panelUrl || `${APP_URL}/my-team`,
+		}),
+	};
+}
+
 /* ---------- ZBIORCZY EXPORT ---------- */
 export const templates = {
 	newTask: newTaskEmail,
@@ -398,6 +459,7 @@ export const templates = {
 	taskStatusChanged: taskStatusChangedEmail,
 	weeklyDigest: weeklyDigestEmail,
 	leaveDecision: leaveDecisionEmail,
+	attendanceReminder: attendanceReminderEmail,
 } as const;
 
 export type TemplateName = keyof typeof templates;

@@ -116,6 +116,12 @@ model User {
   courtCaseEventsAuthored               CourtCaseEvent[]               @relation("CourtEventActor")
   plenipotentiaryAppointments           PlenipotentiaryAppointment[]   @relation("PlenipotentiaryUser")
   plenipotentiaryAppointmentsCreated    PlenipotentiaryAppointment[]   @relation("PlenipotentiaryCreator")
+  removalTicketsCreated                 MembershipRemovalTicket[]      @relation("RemovalTicketReporter")
+  removalTicketsReviewed                MembershipRemovalTicket[]      @relation("RemovalTicketReviewer")
+  removalTicketItemsTarget              MembershipRemovalTicketItem[]  @relation("RemovalTicketTargetUser")
+  removalTicketItemsCompleted           MembershipRemovalTicketItem[]  @relation("RemovalTicketCompletedBy")
+  attendanceRemindersReceived           AttendanceReminder[]           @relation("AttendanceReminderTarget")
+  attendanceRemindersSent               AttendanceReminder[]           @relation("AttendanceReminderAuthor")
 
   @@index([role_id], map: "idx_users_role_id")
   @@index([status], map: "idx_users_status")
@@ -262,22 +268,24 @@ model TaskComment {
 }
 
 model Team {
-  id                       Int                   @id @default(autoincrement())
-  name                     String                @db.VarChar(100)
-  role                     String                @db.VarChar(100)
-  description              String?               @db.Text
-  icon                     String?               @default("Users") @db.VarChar(50)
-  status                   String?               @default("active") @db.VarChar(20)
+  id                       Int                       @id @default(autoincrement())
+  name                     String                    @db.VarChar(100)
+  role                     String                    @db.VarChar(100)
+  description              String?                   @db.Text
+  icon                     String?                   @default("Users") @db.VarChar(50)
+  status                   String?                   @default("active") @db.VarChar(20)
   parent_id                Int?
-  email                    String?               @db.VarChar(255)
-  created_at               DateTime              @default(now()) @db.Timestamp(0)
+  email                    String?                   @db.VarChar(255)
+  created_at               DateTime                  @default(now()) @db.Timestamp(0)
   members                  TeamMember[]
-  parent                   Team?                 @relation("TeamParent", fields: [parent_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "teams_ibfk_1")
-  childTeams               Team[]                @relation("TeamParent")
-  pillarChangeRequestsFrom PillarChangeRequest[] @relation("FromPillar")
-  pillarChangeRequestsTo   PillarChangeRequest[] @relation("ToPillar")
+  parent                   Team?                     @relation("TeamParent", fields: [parent_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "teams_ibfk_1")
+  childTeams               Team[]                    @relation("TeamParent")
+  pillarChangeRequestsFrom PillarChangeRequest[]     @relation("FromPillar")
+  pillarChangeRequestsTo   PillarChangeRequest[]     @relation("ToPillar")
   attendancePillars        AttendancePillar[]
-  meetings                 AttendanceMeeting[]   @relation("MeetingSubteam") // ⬅️ NOWE
+  meetings                 AttendanceMeeting[]       @relation("MeetingSubteam") // ⬅️ NOWE
+  removalTickets           MembershipRemovalTicket[] @relation("RemovalTicketTeam")
+  attendanceReminders      AttendanceReminder[]      @relation("AttendanceReminderTeam")
 
   @@index([parent_id], map: "parent_id")
   @@map("teams")
@@ -1719,4 +1727,80 @@ model PlenipotentiaryAppointment {
   @@index([ends_at, status])
   @@index([role_key])
   @@map("plenipotentiary_appointments")
+}
+
+model MembershipRemovalTicket {
+  id               Int       @id @default(autoincrement())
+  ticket_number    String    @unique(map: "uq_removal_tickets_number") @db.VarChar(32)
+  scope            String    @db.VarChar(32) // "PILLAR_EXIT" | "ORGANIZATION_EXIT"
+  status           String    @default("open") @db.VarChar(32) // "open" | "in_progress" | "resolved" | "rejected"
+  reporter_role    String    @db.VarChar(32) // "coordinator" | "board" | "admin"
+  reported_by_id   Int
+  team_id          Int?
+  pillar_name      String?   @db.VarChar(100)
+  reason           String?   @db.Text
+  it_notes         String?   @db.Text
+  it_email_sent_at DateTime? @db.DateTime(0)
+  it_email_error   String?   @db.Text
+  reviewed_by_id   Int?
+  resolved_at      DateTime? @db.DateTime(0)
+  created_at       DateTime  @default(now()) @db.Timestamp(0)
+  updated_at       DateTime  @default(now()) @updatedAt @db.Timestamp(0)
+
+  reported_by User                          @relation("RemovalTicketReporter", fields: [reported_by_id], references: [id], onUpdate: Restrict, map: "removal_tickets_reporter_fk")
+  reviewed_by User?                         @relation("RemovalTicketReviewer", fields: [reviewed_by_id], references: [id], onUpdate: Restrict, map: "removal_tickets_reviewer_fk")
+  team        Team?                         @relation("RemovalTicketTeam", fields: [team_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "removal_tickets_team_fk")
+  items       MembershipRemovalTicketItem[]
+
+  @@index([status], map: "idx_removal_tickets_status")
+  @@index([scope], map: "idx_removal_tickets_scope")
+  @@index([team_id], map: "idx_removal_tickets_team_id")
+  @@index([reported_by_id], map: "idx_removal_tickets_reported_by")
+  @@map("membership_removal_tickets")
+}
+
+model MembershipRemovalTicketItem {
+  id                      Int       @id @default(autoincrement())
+  ticket_id               Int
+  user_id                 Int?
+  user_email_snapshot     String?   @db.VarChar(100)
+  user_name_snapshot      String    @db.VarChar(150)
+  item_status             String    @default("pending") @db.VarChar(32) // "pending" | "in_progress" | "done" | "skipped"
+  removed_from_pillar     Boolean   @default(false)
+  removed_from_system     Boolean   @default(false)
+  removed_from_workspace  Boolean   @default(false)
+  removed_from_dues       Boolean   @default(false) // składki
+  removed_from_attendance Boolean   @default(false) // frekwencja
+  completed_by_id         Int?
+  completed_at            DateTime? @db.DateTime(0)
+  created_at              DateTime  @default(now()) @db.Timestamp(0)
+
+  ticket       MembershipRemovalTicket @relation(fields: [ticket_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "removal_ticket_items_ticket_fk")
+  user         User?                   @relation("RemovalTicketTargetUser", fields: [user_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "removal_ticket_items_user_fk")
+  completed_by User?                   @relation("RemovalTicketCompletedBy", fields: [completed_by_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "removal_ticket_items_completed_by_fk")
+
+  @@unique([ticket_id, user_name_snapshot, user_email_snapshot], map: "uq_removal_ticket_item_snapshot")
+  @@index([ticket_id], map: "idx_removal_items_ticket_id")
+  @@index([user_id], map: "idx_removal_items_user_id")
+  @@index([item_status], map: "idx_removal_items_status")
+  @@map("membership_removal_ticket_items")
+}
+
+model AttendanceReminder {
+  id           Int      @id @default(autoincrement())
+  team_id      Int
+  user_id      Int
+  period_year  Int      @db.SmallInt
+  period_month Int      @db.TinyInt
+  reminded_at  DateTime @default(now()) @db.DateTime(3)
+  reminded_by  Int?
+
+  team       Team  @relation("AttendanceReminderTeam", fields: [team_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user       User  @relation("AttendanceReminderTarget", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  remindedBy User? @relation("AttendanceReminderAuthor", fields: [reminded_by], references: [id], onUpdate: Restrict)
+
+  @@index([team_id, period_year, period_month, user_id], map: "idx_att_rem_lookup")
+  @@index([user_id, period_year, period_month], map: "idx_att_rem_user")
+  @@index([reminded_by], map: "idx_att_rem_author")
+  @@map("attendance_reminders")
 }
